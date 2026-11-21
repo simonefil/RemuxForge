@@ -2176,20 +2176,24 @@ namespace RemuxForge.Web.Services.Toolbox
 
                 if (mux)
                 {
-                    // Il mux corsia dopo corsia: ogni corsia dopo la prima muxa dal Risultato della precedente
+                    // Prima le traduzioni e gli export di tutte le corsie, poi il mux corsia dopo corsia
                     this.SavePhase(project, ProjectRunPhase.Mux);
+                    Dictionary<string, List<ProjectElement>> rewrite = new Dictionary<string, List<ProjectElement>>(StringComparer.Ordinal);
                     foreach (ProjectLane lane in project.Lanes)
                     {
-                        List<ProjectElement> rewrite = this.TranslateAndExport(project, lane, mode);
+                        rewrite[lane.Id] = this.TranslateAndExport(project, lane, mode);
                         if (this.IsStopRequested())
                         {
                             this.AppendLog(AppText.T(TEXT_PREFIX + ".runStopped"));
                             return;
                         }
+                    }
+                    foreach (ProjectLane lane in project.Lanes)
+                    {
                         if (!this.UseRemuxLaneOrStop(project, lane))
                             return;
                         List<ProjectElement> candidates = this.ElementsIn(project, lane, ProjectStepStatus.Analyzed)
-                            .Union(this.ElementsIn(project, lane, ProjectStepStatus.Superseded)).Union(rewrite).ToList();
+                            .Union(this.ElementsIn(project, lane, ProjectStepStatus.Superseded)).Union(rewrite[lane.Id]).ToList();
                         if (!this.MuxLane(project, lane, candidates))
                             return;
                     }
@@ -3321,6 +3325,18 @@ namespace RemuxForge.Web.Services.Toolbox
                 lock (this.StateLock)
                 {
                     elements = elements.Where(element => !HeldForTranslation(element, lane)).ToList();
+                    if (position > 0)
+                    {
+                        // Dopo la prima corsia il mux parte solo dal Risultato fatto della precedente: senza il suo file l'episodio si
+                        // ferma invece di muxare dal Source
+                        ProjectLane previous = project.Lanes[position - 1];
+                        elements = elements.FindAll(element => StateOf(element, previous.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done);
+                        foreach (ProjectElement element in elements.FindAll(item => ExistingResultPath(item, previous).Length == 0))
+                        {
+                            SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Error, AppText.T(TEXT_PREFIX + ".resultMissing"));
+                            elements.Remove(element);
+                        }
+                    }
                     inputs = elements.Select(element => (RecordIndexOf(this._merge, element, MatchOf(element, lane.Id).LangPath),
                         element.Artifacts.Where(artifact => artifact.LaneId == lane.Id && artifact.ProducedBy == ProjectStepKind.Translation && artifact.State == ProjectArtifactState.Valid)
                             .Select(artifact => new ExternalSubtitle
@@ -3480,10 +3496,15 @@ namespace RemuxForge.Web.Services.Toolbox
                             => (ProjectStepStatus.WaitingForUser, record.ErrorMessage ?? ""),
                         _ => (ProjectStepStatus.Error, record.ErrorMessage ?? "")
                     };
+                    // Il file scritto dal remux, se è nuovo rispetto al Risultato dell'episodio
+                    FileInfo written = record.Status == FileStatus.Done && !string.IsNullOrEmpty(record.ResultFilePath) ? new FileInfo(record.ResultFilePath) : null;
+                    ProjectArtifact result = element.Artifacts.Find(item => item.Role == ProjectArtifactRole.Result && item.LaneId == lane.Id);
+                    bool fresh = written != null && written.Exists && !(result != null && result.Path == record.ResultFilePath && result.Size == written.Length &&
+                        result.ModifiedAt == new DateTimeOffset(written.LastWriteTimeUtc));
                     // Un episodio muxato prima della riapertura resta fatto: la card lo ha ricaricato in attesa. Uno superato dal rimux della
-                    // corsia precedente resta superato finché non si rimuxa
-                    if (!held && !(state.Status is ProjectStepStatus.Done or ProjectStepStatus.Superseded && status is ProjectStepStatus.Pending or ProjectStepStatus.Done) &&
-                        (state.Status != status || state.Reason != reason))
+                    // corsia precedente resta superato finché il suo mux non scrive un file nuovo
+                    if (!held && !(state.Status is ProjectStepStatus.Done or ProjectStepStatus.Superseded && status == ProjectStepStatus.Pending) &&
+                        !(state.Status == ProjectStepStatus.Superseded && status == ProjectStepStatus.Done && !fresh) && (state.Status != status || state.Reason != reason))
                     {
                         // Il remux di un episodio finito che riparte supera i Risultati delle corsie che seguono e gli step in fondo, che si
                         // rifanno sul file nuovo
@@ -3501,43 +3522,37 @@ namespace RemuxForge.Web.Services.Toolbox
                     }
 
                     // Il file scritto dal remux diventa il Risultato dell'episodio, con dimensione e data per riconoscerlo alla riapertura
-                    if (record.Status == FileStatus.Done && !string.IsNullOrEmpty(record.ResultFilePath))
+                    if (fresh)
                     {
-                        FileInfo file = new FileInfo(record.ResultFilePath);
-                        ProjectArtifact result = element.Artifacts.Find(item => item.Role == ProjectArtifactRole.Result && item.LaneId == lane.Id);
-                        DateTimeOffset modified = new DateTimeOffset(file.LastWriteTimeUtc);
-                        if (file.Exists && !(result != null && result.Path == record.ResultFilePath && result.Size == file.Length && result.ModifiedAt == modified))
+                        // Il Risultato superato, rinominato altrove, si cancella solo ora che il mux nuovo è riuscito
+                        if (result != null && result.Path != record.ResultFilePath && File.Exists(result.Path))
                         {
-                            // Il Risultato superato, rinominato altrove, si cancella solo ora che il mux nuovo è riuscito
-                            if (result != null && result.Path != record.ResultFilePath && File.Exists(result.Path))
+                            try
                             {
-                                try
-                                {
-                                    File.Delete(result.Path);
-                                }
-                                catch (Exception ex)
-                                {
-                                    if (!(ex is IOException || ex is UnauthorizedAccessException))
-                                        throw;
-                                    logs.Add(AppText.F(TEXT_PREFIX + ".oldResultKept", this.ElementLabel(element), result.Path, ex.Message));
-                                }
+                                File.Delete(result.Path);
                             }
-                            element.Artifacts.RemoveAll(item => item.Role == ProjectArtifactRole.Result && item.LaneId == lane.Id);
-                            element.Artifacts.Add(new ProjectArtifact
+                            catch (Exception ex)
                             {
-                                Id = Guid.NewGuid().ToString("N"),
-                                Kind = ProjectArtifactKind.Video,
-                                Role = ProjectArtifactRole.Result,
-                                Format = MediaContainerFormats.OUTPUT_EXTENSION.TrimStart('.'),
-                                LaneId = lane.Id,
-                                ProducedBy = ProjectStepKind.Remux,
-                                Path = record.ResultFilePath,
-                                Size = file.Length,
-                                ModifiedAt = modified,
-                                State = ProjectArtifactState.Valid
-                            });
-                            changed = true;
+                                if (!(ex is IOException || ex is UnauthorizedAccessException))
+                                    throw;
+                                logs.Add(AppText.F(TEXT_PREFIX + ".oldResultKept", this.ElementLabel(element), result.Path, ex.Message));
+                            }
                         }
+                        element.Artifacts.RemoveAll(item => item.Role == ProjectArtifactRole.Result && item.LaneId == lane.Id);
+                        element.Artifacts.Add(new ProjectArtifact
+                        {
+                            Id = Guid.NewGuid().ToString("N"),
+                            Kind = ProjectArtifactKind.Video,
+                            Role = ProjectArtifactRole.Result,
+                            Format = MediaContainerFormats.OUTPUT_EXTENSION.TrimStart('.'),
+                            LaneId = lane.Id,
+                            ProducedBy = ProjectStepKind.Remux,
+                            Path = record.ResultFilePath,
+                            Size = written.Length,
+                            ModifiedAt = new DateTimeOffset(written.LastWriteTimeUtc),
+                            State = ProjectArtifactState.Valid
+                        });
+                        changed = true;
                     }
                     if (!this._unrestored.Contains(key))
                         changed |= this.CaptureWork(element, lane, record);
