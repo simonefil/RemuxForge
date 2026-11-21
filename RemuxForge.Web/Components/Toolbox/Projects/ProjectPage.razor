@@ -283,7 +283,17 @@
                                 <Template Context="kind">
                                     @if (kind == ProjectStepKind.Extraction)
                                     {
-                                        <span class="rf-project-summary">@ExtractionSummary(lane.Extraction)</span>
+                                        // Vista, quante tracce da quanti video e le tracce diverse per tipo, lingua, formato e nome
+                                        List<ProjectExtractionTrack> tracks = lane.Extraction.Videos.SelectMany(video => video.Tracks).ToList();
+                                        IEnumerable<string> kinds = tracks.Select(track => AppText.T(track.Kind == TrackExtractionKind.Audio ? "web.toolbox.trackExtraction.kindAudio" : "web.toolbox.trackExtraction.kindSubtitles") +
+                                            " " + track.Language + " " + track.Format + (track.Name.Length > 0 ? " «" + track.Name + "»" : "")).Distinct();
+                                        string[] summary =
+                                        {
+                                            AppText.T(lane.Extraction.Settings.View == TrackExtractionView.ByFile ? "web.toolbox.trackExtraction.viewByFile" : "web.toolbox.trackExtraction.viewByType"),
+                                            AppText.Count("web.toolbox.project.extractionTracks", tracks.Count, lane.Extraction.Videos.Count(video => video.Tracks.Count > 0)),
+                                            string.Join(", ", kinds)
+                                        };
+                                        <span class="rf-project-summary">@string.Join(" · ", summary.Where(part => part.Length > 0))</span>
                                     }
                                     else if (lane.Remux == null)
                                     {
@@ -1026,24 +1036,6 @@
         if (await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.project.removeStep"), AppText.T("web.toolbox.project.removeExtractionMessage"),
                 AppText.T("web.toolbox.project.removeStepConfirm"), AppText.T("web.common.cancel")))
             this.Orchestrator.RemoveExtraction(lane.Id);
-    }
-
-    /// <summary>
-    /// Riepilogo dell'estrazione salvata: vista, quante tracce da quanti video e le tracce diverse per tipo, lingua, formato e nome
-    /// </summary>
-    /// <param name="configuration">Estrazione salvata</param>
-    /// <returns>Riepilogo</returns>
-    private static string ExtractionSummary(ProjectExtractionConfiguration configuration)
-    {
-        List<ProjectExtractionTrack> tracks = configuration.Videos.SelectMany(video => video.Tracks).ToList();
-        IEnumerable<string> kinds = tracks.Select(track => AppText.T(track.Kind == TrackExtractionKind.Audio ? "web.toolbox.trackExtraction.kindAudio" : "web.toolbox.trackExtraction.kindSubtitles") +
-            " " + track.Language + " " + track.Format + (track.Name.Length > 0 ? " «" + track.Name + "»" : "")).Distinct();
-        return string.Join(" · ", new[]
-        {
-            AppText.T(configuration.Settings.View == TrackExtractionView.ByFile ? "web.toolbox.trackExtraction.viewByFile" : "web.toolbox.trackExtraction.viewByType"),
-            AppText.Count("web.toolbox.project.extractionTracks", tracks.Count, configuration.Videos.Count(video => video.Tracks.Count > 0)),
-            string.Join(", ", kinds)
-        }.Where(part => part.Length > 0));
     }
 
     /// <summary>
