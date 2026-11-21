@@ -1,7 +1,9 @@
 using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media;
+using RemuxForge.Core.Metadata;
 using RemuxForge.Core.Models;
+using RemuxForge.Core.Toolbox.Projects;
 using RemuxForge.Core.Tools;
 using RemuxForge.Web.Components.Metadata;
 using RemuxForge.Web.Components.Shared;
@@ -17,6 +19,8 @@ using Microsoft.JSInterop;
 using Radzen;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -327,6 +331,9 @@ namespace RemuxForge.Web.Components.Pages
             this._selection = new RowSelectionState();
             this._splitSelection = new RowSelectionState();
 
+            // Il contesto del Project vive col circuito: una card Metadata rimasta sui file di un Project di un circuito chiuso torna vuota
+            this.MetadataOrchestrator.LeavePlannedFiles();
+
             // Carica stato corrente dall'orchestratore
             this._records = this.Orchestrator.GetRecords();
             this._remuxMuxKind = RemuxPresetUiHelper.MuxKindOf(this.Orchestrator.CurrentOptions);
@@ -613,6 +620,17 @@ namespace RemuxForge.Web.Components.Pages
                         this.Orchestrator.Log(AppText.F("web.toolbox.project.remuxOpened", session.ProjectName, session.ElementLabel));
                     }
                 }
+                else if (session.CardId == Options.MODE_METADATA)
+                {
+                    // La card mostra i file che il Project creerà, con il preset del Project
+                    List<MkvMetadataRecord> planned = this.ProjectOrchestrator.PlannedMetadataRecords();
+                    Project project = this.ProjectOrchestrator.CurrentProject;
+                    this.MetadataOrchestrator.LoadPlannedFiles(planned, project?.DestinationFolder ?? "", project?.Preset?.SourcePath ?? "",
+                        AppText.F("web.toolbox.project.metadataOpened", session.ProjectName, planned.Count));
+                    this._metadataPresetFiles = this.MetadataOrchestrator.GetPresetFiles();
+                    this._metadataRecords = this.MetadataOrchestrator.GetRecords();
+                    this.SyncSelectedFromMetadataOrchestrator();
+                }
                 this.StateHasChanged();
             });
         }
@@ -820,21 +838,25 @@ namespace RemuxForge.Web.Components.Pages
             }
             else if (this._currentCardId == Options.MODE_METADATA)
             {
+                // Con i file di un Project restano il preset, il salvataggio nel Project e lo stop
+                bool project = this.MetadataInProject;
                 if (key == "F3")
                     await this.ShowMetadataPresetAsync();
-                else if (key == "F4")
+                else if (key == "F4" && !project)
                     await this.ShowMetadataManualEditAsync();
-                else if (key == "F5")
+                else if (key == "F5" && !project)
                     await this.DoScanAsync();
-                else if (key == "F6")
+                else if (key == "F6" && !project)
                     this.DoAnalyzeAll();
-                else if (key == "F9")
+                else if (key == "F9" && !project)
                     this.DoMergeSelected();
+                else if (key == "F10" && project)
+                    await this.SavePresetToProjectAsync();
                 else if (key == "F10")
                     this.DoMergeAll();
                 else if (key == "F12")
                     this.DoStop();
-                else if (ctrl && string.Equals(key, "l", StringComparison.OrdinalIgnoreCase))
+                else if (ctrl && string.Equals(key, "l", StringComparison.OrdinalIgnoreCase) && !project)
                     await this.DoClearAsync();
                 else if (key == "Escape")
                     this.CloseAllDialogs();
@@ -1797,8 +1819,18 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private void ReturnToProject()
         {
-            this.ProjectCardContext.Close();
+            this.LeaveProjectCard();
             this.OpenCard(ToolboxCatalog.PROJECT_CARD_ID);
+        }
+
+        /// <summary>
+        /// Chiude il contesto del Project; la card Metadata che mostrava i file del Project torna vuota
+        /// </summary>
+        private void LeaveProjectCard()
+        {
+            if (this.MetadataInProject)
+                this.MetadataOrchestrator.LeavePlannedFiles();
+            this.ProjectCardContext.Close();
         }
 
         /// <summary>
@@ -1814,7 +1846,7 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private void GoHome()
         {
-            this.ProjectCardContext.Close();
+            this.LeaveProjectCard();
             this._homeFocusCardId = this._currentCardId;
             this._currentCardId = null;
             this._toolPageHost = null;
@@ -2310,8 +2342,10 @@ namespace RemuxForge.Web.Components.Pages
         private void AddMetadataUiCommands(List<UiCommandDefinition> commands, bool busy)
         {
             UiCommandPlacement allSurfaces = UiCommandPlacement.Menu | UiCommandPlacement.Toolbar;
+            // Con i file di un Project la card sceglie solo il preset e l'abbinamento al catalogo e li salva nel Project
+            bool project = this.MetadataInProject;
 
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.clear"), "Ctrl+L", "", UiCommandPlacement.Menu, UiCommandMenuSection.File, busy, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.clear"), "Ctrl+L", "", UiCommandPlacement.Menu, UiCommandMenuSection.File, busy || project, null)
             {
                 AsyncCallback = this.DoClearAsync
             });
@@ -2321,7 +2355,7 @@ namespace RemuxForge.Web.Components.Pages
                 ToolbarLabel = AppText.T("web.status.metadata.preset"),
                 ToolbarOrder = 20
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.metadata.ai.toolbar"), "", "auto_awesome", UiCommandPlacement.Toolbar, UiCommandMenuSection.Actions, busy || this._metadataRecords == null || this._metadataRecords.Count == 0 || !this._aiConfigured, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.metadata.ai.toolbar"), "", "auto_awesome", UiCommandPlacement.Toolbar, UiCommandMenuSection.Actions, busy || project || this._metadataRecords == null || this._metadataRecords.Count == 0 || !this._aiConfigured, null)
             {
                 AsyncCallback = this.ShowMetadataAiWizardAsync,
                 ToolbarOrder = 25
@@ -2331,23 +2365,30 @@ namespace RemuxForge.Web.Components.Pages
                 AsyncCallback = this.ShowMediaCatalogMatchAsync,
                 ToolbarOrder = 26
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.manualEdit"), "F4", "edit_note", allSurfaces, UiCommandMenuSection.Actions, busy, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.manualEdit"), "F4", "edit_note", allSurfaces, UiCommandMenuSection.Actions, busy || project, null)
             {
                 AsyncCallback = this.ShowMetadataManualEditAsync,
                 ToolbarLabel = AppText.T("web.status.metadata.manualEdit"),
                 ToolbarOrder = 40
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.scanInput"), "F5", "folder_open", allSurfaces, UiCommandMenuSection.Actions, busy, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.scanInput"), "F5", "folder_open", allSurfaces, UiCommandMenuSection.Actions, busy || project, null)
             {
                 AsyncCallback = this.DoScanAsync,
                 ToolbarLabel = AppText.T("web.status.scan"),
                 ToolbarOrder = 10
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.analyze"), "F6", "manage_search", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoAnalyzeAll)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.analyze"), "F6", "manage_search", allSurfaces, UiCommandMenuSection.Actions, busy || project, this.DoAnalyzeAll)
             {
                 ToolbarLabel = AppText.T("web.status.metadata.analyze"),
                 ToolbarOrder = 30
             });
+            if (project)
+            {
+                UiCommandDefinition save = ProjectCardContext.CreateSaveCommand(busy, this.SavePresetToProjectAsync);
+                save.ToolbarOrder = 60;
+                commands.Add(save);
+                return;
+            }
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.applySelected"), "F9", "publish", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoMergeSelected)
             {
                 ToolbarOrder = 60
@@ -3030,11 +3071,51 @@ namespace RemuxForge.Web.Components.Pages
 
             if (this._currentCardId != Options.MODE_METADATA || this.MetadataOrchestrator.IsBusy)
                 return;
+            if (this.MetadataInProject)
+            {
+                if (await ProjectPage.ConfigureCatalogAsync(this.DialogService, this.ProjectOrchestrator))
+                    this.NotificationService.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.project.stepName.Catalog"), AppText.T("web.toolbox.project.catalogSavedNotify"), 6000);
+                return;
+            }
 
             parameters = new Dictionary<string, object>();
             parameters.Add(nameof(MediaCatalogMatchDialogComponent.Files), this.MetadataOrchestrator.GetRecords().ConvertAll(record => record.InputFile));
             await this.OpenAppDialogAsync<MediaCatalogMatchDialogComponent>(open => this._showMediaCatalogMatch = open, AppText.T("web.mediaCatalogMatch.title"), parameters,
                 AppDialogs.CreateOptions(AppDialogs.WIDTH_AI_WIZARD, null, this._jsModule));
+        }
+
+        /// <summary>
+        /// Salva nel Project il preset scelto nella card; un preset che rimuove o riordina tracce, e quindi rimuxa, chiede conferma
+        /// </summary>
+        private async Task SavePresetToProjectAsync()
+        {
+            string path = this.GetMetadataOptions().PresetPath;
+            string title = AppText.T("web.toolbox.project.saveToProject");
+            MkvMetadataPreset preset;
+
+            if (string.IsNullOrEmpty(path))
+            {
+                this.NotificationService.Notify(NotificationSeverity.Warning, title, AppText.T("web.toolbox.project.presetRequired"), 6000);
+                return;
+            }
+            try
+            {
+                preset = new MetadataPresetService(AppSettingsService.Instance.ConfigFolder).Load(path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is ArgumentException || ex is JsonException)
+            {
+                this.NotificationService.Notify(NotificationSeverity.Error, title, ex.Message, 8000);
+                return;
+            }
+            if (ProjectPresetConfiguration.RemuxesTracks(preset) && !await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.project.presetRemuxTitle"),
+                    AppText.T("web.toolbox.project.presetRemuxMessage"), AppText.T("web.toolbox.project.saveToProject"), AppText.T("web.common.cancel")))
+                return;
+
+            string error = this.ProjectOrchestrator.SavePreset(path, string.IsNullOrWhiteSpace(preset.Name) ? Path.GetFileNameWithoutExtension(path) : preset.Name);
+            if (error.Length > 0)
+                this.NotificationService.Notify(NotificationSeverity.Error, title, error, 8000);
+            else
+                this.NotificationService.Notify(NotificationSeverity.Success, title, AppText.T("web.toolbox.project.presetSavedNotify"), 6000);
         }
 
         /// <summary>
@@ -3464,6 +3545,14 @@ namespace RemuxForge.Web.Components.Pages
         #endregion
 
         #region Proprietà
+
+        /// <summary>
+        /// True se la card Metadata mostra i file di un Project per configurarne il preset
+        /// </summary>
+        private bool MetadataInProject
+        {
+            get { return this.ProjectCardContext.For(Options.MODE_METADATA) != null; }
+        }
 
         /// <summary>
         /// True se la card Remux è aperta da un Project su un suo episodio: i comandi del lotto restano spenti

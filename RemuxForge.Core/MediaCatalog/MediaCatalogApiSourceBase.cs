@@ -122,6 +122,9 @@ namespace RemuxForge.Core.MediaCatalog
         /// <returns>Film</returns>
         public abstract Task<MediaCatalogMovie> GetMovieAsync(string key, string language, CancellationToken cancellationToken);
 
+        /// <inheritdoc />
+        public abstract Task<MediaCatalogSearchHit> ResolveUrlAsync(Uri url, CancellationToken cancellationToken);
+
         #endregion
 
         #region Metodi protetti

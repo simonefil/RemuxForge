@@ -216,6 +216,7 @@ namespace RemuxForge.Core.Infrastructure
             else if (status == MkvMetadataStatus.DryRun) { result = AppText.T("web.metadata.status.dryRun"); }
             else if (status == MkvMetadataStatus.Error) { result = AppText.T("web.metadata.status.error"); }
             else if (status == MkvMetadataStatus.Skipped) { result = AppText.T("web.metadata.status.skipped"); }
+            else if (status == MkvMetadataStatus.Planned) { result = AppText.T("web.metadata.status.planned"); }
 
             return result;
         }

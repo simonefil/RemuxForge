@@ -361,6 +361,26 @@ namespace RemuxForge.Core.MediaCatalog
         }
 
         /// <summary>
+        /// Il sito usa come chiave l'indirizzo pubblico della pagina: basta riconoscerne la sezione, senza richieste
+        /// </summary>
+        /// <param name="url">Indirizzo della pagina della serie o del film</param>
+        /// <param name="cancellationToken">Token di annullamento</param>
+        /// <returns>Risultato con la pagina canonica come chiave</returns>
+        public Task<MediaCatalogSearchHit> ResolveUrlAsync(Uri url, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            (string section, string name) = MediaCatalogUrl.TitleSegments(url);
+            if ((section != "series" && section != "movies") || name.Length == 0)
+                throw new MediaCatalogException(AppText.F("mediaCatalog.error.urlNotTitle", DISPLAY_NAME));
+
+            return Task.FromResult(new MediaCatalogSearchHit
+            {
+                Key = PageUrl("https://thetvdb.com/" + section + "/" + Uri.EscapeDataString(name), section).AbsoluteUri,
+                Kind = section == "series" ? MediaCatalogKind.Series : MediaCatalogKind.Movie
+            });
+        }
+
+        /// <summary>
         /// Carica il film limitandosi ai dati del contratto
         /// </summary>
         /// <param name="key">URL pubblico restituito dalla ricerca</param>

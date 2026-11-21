@@ -26,6 +26,11 @@ namespace RemuxForge.Web.Services
         /// </summary>
         private List<MkvMetadataRecord> _records;
 
+        /// <summary>
+        /// Opzioni della card messe da parte mentre mostra i file di un Project, null fuori dal Project
+        /// </summary>
+        private Options _optionsBeforeProject;
+
         #endregion
 
         #region Eventi
@@ -266,6 +271,54 @@ namespace RemuxForge.Web.Services
             // La sovrascrittura non ha ritorno, e una rimozione di traccia non ce l'ha nemmeno
             // scrivendo su un percorso di output: la traccia nel file prodotto non c'è più
             return fileCount > 0 && (inPlace || trackRemovalCount > 0) && !this._options.Metadata.DryRun;
+        }
+
+        /// <summary>
+        /// Mostra i file che un Project creerà come righe «Da creare»: sorgente nella destinazione e scrittura sul posto, preset del
+        /// Project. L'elenco della card è sostituito e le sue opzioni restano da parte fino all'uscita dal Project
+        /// </summary>
+        /// <param name="planned">Righe dei file da creare</param>
+        /// <param name="destination">Cartella di destinazione del Project</param>
+        /// <param name="presetPath">Preset del Project, vuoto senza preset</param>
+        /// <param name="logLine">Riga del log che dice da dove vengono i file</param>
+        public void LoadPlannedFiles(List<MkvMetadataRecord> planned, string destination, string presetPath, string logLine)
+        {
+            Options options = new Options();
+            options.Mode = Options.MODE_METADATA;
+            options.SourceFolder = destination;
+            options.Recursive = true;
+            options.Overwrite = true;
+            options.Metadata = new MkvMetadataOptions();
+            options.Metadata.SourcePath = destination;
+            options.Metadata.PresetPath = presetPath;
+
+            lock (this.StateLock)
+            {
+                if (this._optionsBeforeProject == null)
+                    this._optionsBeforeProject = this._options;
+                this._options = options;
+                this._records = planned;
+                this.SelectedIndexState = planned.Count > 0 ? 0 : -1;
+            }
+
+            this.AppendLog(logLine);
+            this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// Esce dal Project: la card torna vuota con le sue opzioni di prima
+        /// </summary>
+        public void LeavePlannedFiles()
+        {
+            lock (this.StateLock)
+            {
+                if (this._optionsBeforeProject == null)
+                    return;
+                this._options = this._optionsBeforeProject;
+                this._optionsBeforeProject = null;
+            }
+
+            this.Clear();
         }
 
         /// <summary>
@@ -684,7 +737,7 @@ namespace RemuxForge.Web.Services
                     return;
                 }
 
-                this.AppendLog(AppText.F("web.metadata.manualEdit.completed", this.ExecuteDirectChanges(selectedIndex, changes)));
+                this.AppendLog(AppText.F("web.metadata.manualEdit.completed", this.WriteRecordChanges(selectedIndex, changes)));
             }
             catch (Exception ex)
             {
@@ -735,7 +788,7 @@ namespace RemuxForge.Web.Services
                         if (index < 0)
                             throw new InvalidOperationException(AppText.T("web.dashboard.noFileSelected"));
 
-                        this.AppendLog(AppText.F("web.metadata.catalog.fileWritten", this.ExecuteDirectChanges(index, edits[i].Changes)));
+                        this.AppendLog(AppText.F("web.metadata.catalog.fileWritten", this.WriteRecordChanges(index, edits[i].Changes)));
                         successCount++;
                     }
                     catch (Exception ex)
@@ -763,101 +816,12 @@ namespace RemuxForge.Web.Services
         /// <param name="index">Indice record</param>
         /// <param name="changes">Modifiche dirette</param>
         /// <returns>File scritto</returns>
-        private string ExecuteDirectChanges(int index, List<MkvMetadataChange> changes)
+        private string WriteRecordChanges(int index, List<MkvMetadataChange> changes)
         {
             MkvMetadataRecord sourceRecord;
-            MkvMetadataRecord manualRecord;
-            MkvMetadataOptions runtimeOptions;
-            MkvMetadataExecutionResult result;
-            MetadataExecutionService executor;
-            MetadataFileScanner scanner;
-            List<MkvMetadataRecord> refreshedRecords;
-            string mediaInfoPath;
-            string outputFile;
-
-            for (int i = 0; i < changes.Count; i++)
-            {
-                MkvMetadataChange change = changes[i];
-                bool isPosition = change.OperationType == MkvMetadataOperationType.SetField && MetadataTrackPositionHelper.IsPositionField(change.FieldKey);
-
-                // L'unico remux ammesso dall'editor manuale e' lo spostamento di una
-                // traccia dentro il suo tipo: rimuovere tracce resta lavoro da preset
-                if ((change.RequiresRemux && !isPosition) || change.OperationType == MkvMetadataOperationType.RemoveTrack)
-                    throw new InvalidOperationException(AppText.T("web.metadata.manualEdit.remuxNotAllowed"));
-
-                if (change.OperationType == MkvMetadataOperationType.SetTagField || change.OperationType == MkvMetadataOperationType.ClearTagField)
-                {
-                    MetadataTagDefinition tag;
-                    string normalizedValue;
-                    string errorMessage;
-                    if (!MetadataTagRegistry.ValidateWritable(change.FieldKey, change.Scope, out errorMessage))
-                        throw new InvalidOperationException(errorMessage);
-
-                    if (change.OperationType == MkvMetadataOperationType.SetTagField)
-                    {
-                        if (!MetadataTagRegistry.TryGet(change.FieldKey, out tag))
-                            throw new InvalidOperationException(AppText.F("metadata.validation.tagNotWritable", change.FieldKey));
-
-                        if (!MetadataTagRegistry.ValidateWritableValue(change.FieldKey, change.Scope, change.AfterValue, tag.IsClearable, out normalizedValue, out errorMessage))
-                            throw new InvalidOperationException(errorMessage);
-
-                        change.AfterValue = normalizedValue;
-                    }
-
-                    continue;
-                }
-
-                if (change.OperationType == MkvMetadataOperationType.SetField || change.OperationType == MkvMetadataOperationType.ClearField)
-                {
-                    MetadataFieldDefinition field;
-                    string errorMessage;
-                    string normalizedValue;
-                    if (!MetadataFieldRegistry.TryGet(change.FieldKey, out field))
-                        throw new InvalidOperationException(AppText.F("metadata.validation.unknownField", change.FieldKey));
-
-                    if (!MetadataFieldRegistry.ValidateWritable(change.FieldKey, out errorMessage))
-                        throw new InvalidOperationException(errorMessage);
-
-                    if (change.OperationType == MkvMetadataOperationType.ClearField && !field.IsClearable)
-                        throw new InvalidOperationException(AppText.F("web.metadata.manualEdit.fieldNotClearable", field.Label));
-
-                    if (change.OperationType == MkvMetadataOperationType.SetField)
-                    {
-                        if (!MetadataFieldRegistry.ValidateWritableValue(change.FieldKey, change.AfterValue, field.IsClearable, out normalizedValue, out errorMessage))
-                            throw new InvalidOperationException(errorMessage);
-
-                        change.AfterValue = normalizedValue;
-                    }
-
-                    continue;
-                }
-
-                if (change.OperationType == MkvMetadataOperationType.EditChapters)
-                {
-                    HashSet<string> uids = new HashSet<string>(StringComparer.Ordinal);
-                    for (int c = 0; c < change.Chapters.Count; c++)
-                    {
-                        MkvMetadataChapterInfo chapter = change.Chapters[c];
-                        if (string.IsNullOrEmpty(chapter.Uid) || !uids.Add(chapter.Uid) || chapter.StartNs < 0 || chapter.EditionIndex < 0)
-                            throw new InvalidOperationException(AppText.T("web.metadata.manualEdit.chaptersInvalid"));
-                    }
-
-                    continue;
-                }
-
-                if (change.OperationType == MkvMetadataOperationType.SetAttachment)
-                {
-                    if (change.Scope != MkvMetadataTargetScope.Container || string.IsNullOrEmpty(change.AttachmentName))
-                        throw new InvalidOperationException(AppText.T("web.metadata.manualEdit.operationNotAllowed"));
-
-                    if (string.IsNullOrEmpty(change.AttachmentSourcePath) || !File.Exists(change.AttachmentSourcePath))
-                        throw new InvalidOperationException(AppText.F("metadata.execution.attachmentSourceMissing", change.AttachmentSourcePath));
-
-                    continue;
-                }
-
-                throw new InvalidOperationException(AppText.T("web.metadata.manualEdit.operationNotAllowed"));
-            }
+            MetadataDirectChangeService service = new MetadataDirectChangeService(AppSettingsService.Instance.Settings.Tools.MkvMergePath,
+                AppSettingsService.Instance.Settings.Tools.MkvPropEditPath, AppSettingsService.Instance.Settings.Tools.MkvExtractPath,
+                AppSettingsService.Instance.Settings.Tools.MediaInfoPath);
 
             lock (this.StateLock)
             {
@@ -867,94 +831,22 @@ namespace RemuxForge.Web.Services
                 sourceRecord = this._records[index];
                 sourceRecord.Status = MkvMetadataStatus.Running;
                 sourceRecord.ErrorMessage = "";
-
-                manualRecord = new MkvMetadataRecord();
-                manualRecord.InputFile = sourceRecord.InputFile;
-                manualRecord.FileSize = sourceRecord.FileSize;
-                manualRecord.RelativeFolder = sourceRecord.RelativeFolder;
-                manualRecord.Status = sourceRecord.Status;
-                manualRecord.AnalysisStatus = MkvMetadataAnalysisStatus.Analyzed;
-                manualRecord.ExecutionMode = this._options.Metadata.OutputPolicy == MkvMetadataOutputPolicy.OutputPath ? MkvMetadataExecutionMode.CopyPropEdit : MkvMetadataExecutionMode.PropEdit;
-                manualRecord.FileInfo = MetadataModelCloner.CloneFileInfo(sourceRecord.OriginalFileInfo != null ? sourceRecord.OriginalFileInfo : sourceRecord.FileInfo);
-                manualRecord.OriginalFileInfo = MetadataModelCloner.CloneFileInfo(manualRecord.FileInfo);
-                manualRecord.Changes = new List<MkvMetadataChange>(changes);
-                manualRecord.ChangeCount = changes.Count;
-                manualRecord.MatchCount = 0;
-            }
-
-            // Le posizioni si applicano al modello come fa l'analisi: l'esecuzione ricava
-            // --track-order dall'ordine in cui le tracce restano in FileInfo
-            foreach (string trackKind in new string[] { "video", "audio", "subtitles" })
-            {
-                Dictionary<string, int> requested = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                for (int i = 0; i < changes.Count; i++)
-                {
-                    int position;
-                    if (changes[i].OperationType != MkvMetadataOperationType.SetField || changes[i].TrackKind != trackKind || !MetadataTrackPositionHelper.IsPositionField(changes[i].FieldKey))
-                        continue;
-
-                    if (!int.TryParse(changes[i].AfterValue, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out position))
-                        throw new InvalidOperationException(AppText.F("metadata.error.trackPositionInvalid", changes[i].TrackSelector, changes[i].AfterValue));
-
-                    requested[changes[i].TrackSelector] = position;
-                }
-
-                if (requested.Count == 0)
-                    continue;
-
-                MetadataTrackPositionHelper.Apply(manualRecord.FileInfo, trackKind, requested, null);
-                manualRecord.ExecutionMode = MkvMetadataExecutionMode.MkvMerge;
             }
 
             this.NotifyRecordsChanged();
+            MkvMetadataExecutionResult result = service.Execute(sourceRecord, changes, this._options.Metadata);
 
-            runtimeOptions = new MkvMetadataOptions();
-            runtimeOptions.SourcePath = this._options.Metadata.SourcePath;
-            runtimeOptions.PresetPath = this._options.Metadata.PresetPath;
-            runtimeOptions.OutputPolicy = this._options.Metadata.OutputPolicy;
-            runtimeOptions.OutputDir = this._options.Metadata.OutputDir;
-            runtimeOptions.Recursive = this._options.Metadata.Recursive;
-            runtimeOptions.PreserveFolderStructure = this._options.Metadata.PreserveFolderStructure;
-            runtimeOptions.OverwriteOutput = this._options.Metadata.OverwriteOutput;
-            runtimeOptions.DryRun = false;
-
-            outputFile = MetadataExecutionService.BuildOutputFile(manualRecord, runtimeOptions);
-            if (runtimeOptions.OutputPolicy == MkvMetadataOutputPolicy.OutputPath && !runtimeOptions.OverwriteOutput && File.Exists(outputFile))
-                throw new InvalidOperationException(AppText.F("metadata.error.outputExists", outputFile));
-
-            executor = new MetadataExecutionService(
-                AppSettingsService.Instance.Settings.Tools.MkvMergePath,
-                AppSettingsService.Instance.Settings.Tools.MkvPropEditPath,
-                AppSettingsService.Instance.Settings.Tools.MkvExtractPath);
-
-            result = executor.Execute(manualRecord, runtimeOptions);
-            if (result.ExitCode != 0)
-                throw new InvalidOperationException(result.ErrorMessage);
-
-            if (runtimeOptions.OutputPolicy == MkvMetadataOutputPolicy.Overwrite)
+            // In sovrascrittura il file su disco non è più quello letto: si rilegge
+            MkvMetadataRecord refreshed = this._options.Metadata.OutputPolicy == MkvMetadataOutputPolicy.Overwrite ? service.Read(sourceRecord.InputFile) : null;
+            if (refreshed != null)
             {
-                mediaInfoPath = AppSettingsService.Instance.Settings.Tools.MediaInfoPath;
-                if (string.IsNullOrEmpty(mediaInfoPath))
-                    mediaInfoPath = "mediainfo";
-
-                scanner = new MetadataFileScanner(new MetadataMediaInfoReader(mediaInfoPath));
-                refreshedRecords = scanner.Scan(manualRecord.InputFile, false);
-                if (refreshedRecords.Count > 0)
+                refreshed.Status = MkvMetadataStatus.Completed;
+                lock (this.StateLock)
                 {
-                    executor.PopulateExistingTags(refreshedRecords[0]);
-                    new MetadataContainerReader(AppSettingsService.Instance.Settings.Tools.MkvMergePath, AppSettingsService.Instance.Settings.Tools.MkvExtractPath).PopulateContainerInfo(refreshedRecords[0]);
-                    refreshedRecords[0].Status = MkvMetadataStatus.Completed;
-                    lock (this.StateLock)
-                    {
-                        this._records[index] = refreshedRecords[0];
-                    }
+                    this._records[index] = refreshed;
+                }
 
-                    this.NotifyRecordsChanged();
-                }
-                else
-                {
-                    this.UpdateRecordStatus(index, MkvMetadataStatus.Completed, "");
-                }
+                this.NotifyRecordsChanged();
             }
             else
             {

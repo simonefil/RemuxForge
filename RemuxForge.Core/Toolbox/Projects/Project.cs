@@ -186,6 +186,16 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         public ProjectRunPhase RunPhase { get; set; }
 
+        /// <summary>
+        /// Abbinamento al catalogo, null finché non è configurato
+        /// </summary>
+        public ProjectCatalogMatch Catalog { get; set; }
+
+        /// <summary>
+        /// Preset dei metadati, null finché non è configurato
+        /// </summary>
+        public ProjectPresetConfiguration Preset { get; set; }
+
         #endregion
     }
 

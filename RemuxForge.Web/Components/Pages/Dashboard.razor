@@ -112,6 +112,7 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
                     <MetadataWorkspaceComponent Options="@MetadataOrchestrator.CurrentOptions"
                                     PresetFiles="@_metadataPresetFiles"
                                     Records="@_metadataRecords"
+                                    ProjectLocked="@MetadataInProject"
                                     SelectedRecord="@_selectedMetadataRecord"
                                     SelectedIndex="@MetadataOrchestrator.SelectedIndex"
                                     TrackSummaryBuilder="BuildMetadataTrackSummary"

@@ -1,5 +1,10 @@
+using RemuxForge.Core.Configuration;
+using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media;
+using RemuxForge.Core.Media.Mkv;
+using RemuxForge.Core.MediaCatalog;
+using RemuxForge.Core.Metadata;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
 using RemuxForge.Core.Toolbox.Projects;
@@ -26,6 +31,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Prefisso delle chiavi di testo della card
         /// </summary>
         private const string TEXT_PREFIX = "web.toolbox.project";
+
+        /// <summary>
+        /// Corsia degli stati degli step in fondo, che lavorano sul risultato e non su una corsia
+        /// </summary>
+        private const string FINAL_LANE_ID = "";
 
         #endregion
 
@@ -59,6 +69,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Card Remux, di cui il Project riprende strumenti e opzioni correnti alla prima configurazione
         /// </summary>
         private readonly MergeOrchestrator _merge;
+
+        /// <summary>
+        /// Scaricatore delle copertine del catalogo
+        /// </summary>
+        private readonly MediaCatalogImageDownloader _downloader;
 
         /// <summary>
         /// Project aperto, null con l'elenco
@@ -119,10 +134,12 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         /// <param name="store">Project salvati</param>
         /// <param name="merge">Card Remux</param>
-        public ProjectOrchestrator(ProjectStore store, MergeOrchestrator merge) : base(TEXT_PREFIX)
+        /// <param name="downloader">Scaricatore delle copertine del catalogo</param>
+        public ProjectOrchestrator(ProjectStore store, MergeOrchestrator merge, MediaCatalogImageDownloader downloader) : base(TEXT_PREFIX)
         {
             this._store = store;
             this._merge = merge;
+            this._downloader = downloader;
             this._project = null;
             this._langFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             this._previews = new Dictionary<string, (RemuxPreviewRequest Request, RemuxPreviewSnapshot Snapshot)>(StringComparer.Ordinal);
@@ -426,6 +443,28 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
+        /// Legge le tracce di una corsia con la configurazione del remux salvata quando in questa apertura manca una lettura che valga:
+        /// servono alle tracce previste dei file che il Project creerà
+        /// </summary>
+        /// <param name="laneId">Corsia</param>
+        public async Task ReadPreviewAsync(string laneId)
+        {
+            ProjectLane lane = this.CurrentProject?.Lanes.Find(item => item.Id == laneId);
+            if (lane?.Remux == null)
+                return;
+            Options options = this.BuildRemuxOptions(laneId);
+            if (this.PreviewFor(laneId, options) != null)
+                return;
+
+            RemuxPreviewRequest request = RemuxPreviewRequest.FromOptions(options);
+            RemuxPreviewSnapshot snapshot = await new RemuxConfigurationPreviewService(this._merge.CurrentOptions.MkvMergePath).PreviewAsync(request);
+            lock (this.StateLock)
+            {
+                this._previews[laneId] = (request, snapshot);
+            }
+        }
+
+        /// <summary>
         /// Valida e salva nel Project la configurazione del remux costruita dal wizard, senza toccare la card Remux
         /// </summary>
         /// <param name="laneId">Corsia</param>
@@ -568,7 +607,7 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null || !this.OwnsRemux)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            bool started = this.TryRunExclusive(() => this.RunRetry(project, elementId));
+            bool started = this.TryRunExclusive(() => this.RunRetry(project, elementId, ProjectStepKind.Remux));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -585,7 +624,9 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (element == null || this.BusyState)
                     return;
                 foreach (ProjectLane lane in this._project.Lanes)
-                    SetState(element, lane.Id, ProjectStepStatus.Excluded, "");
+                    SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Excluded, "");
+                foreach (ProjectFinalStep step in this._project.FinalSteps)
+                    SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Excluded, "");
                 label = this.ElementLabel(element);
                 this.SaveRunState(this._project, this.IdleRunState(this._project));
             }
@@ -609,6 +650,305 @@ namespace RemuxForge.Web.Services.Toolbox
             }
 
             this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// Accende o spegne uno step in fondo
+        /// </summary>
+        /// <param name="kind">Step</param>
+        /// <param name="enabled">True per eseguirlo</param>
+        public void SetFinalStepEnabled(ProjectStepKind kind, bool enabled)
+        {
+            this.Change(project =>
+            {
+                ProjectFinalStep step = project.FinalSteps.Find(item => item.Kind == kind);
+                if (step == null)
+                    return;
+                step.Enabled = enabled;
+                // A giro avviato uno step acceso è lavoro da fare con «Prosegui», uno spento non ferma più nessuno
+                if (project.RunState != ProjectRunState.NotStarted && project.RunState != ProjectRunState.Stopped)
+                    project.RunState = this.IdleRunState(project);
+                this.ProgressState.IdleStatus = RunStateLabel(project.RunState);
+            });
+        }
+
+        /// <summary>
+        /// Ordine di catalogo e preset: per default il catalogo prima, così le regole del preset vedono i suoi tag
+        /// </summary>
+        /// <param name="presetFirst">True per il preset prima del catalogo</param>
+        public void SetPresetFirst(bool presetFirst)
+        {
+            this.Change(project =>
+            {
+                ProjectFinalStep catalog = project.FinalSteps.Find(item => item.Kind == ProjectStepKind.Catalog);
+                ProjectFinalStep preset = project.FinalSteps.Find(item => item.Kind == ProjectStepKind.Preset);
+                if (catalog == null || preset == null || (project.FinalSteps.IndexOf(preset) < project.FinalSteps.IndexOf(catalog)) == presetFirst)
+                    return;
+                int first = Math.Min(project.FinalSteps.IndexOf(catalog), project.FinalSteps.IndexOf(preset));
+                int second = Math.Max(project.FinalSteps.IndexOf(catalog), project.FinalSteps.IndexOf(preset));
+                (project.FinalSteps[first], project.FinalSteps[second]) = (project.FinalSteps[second], project.FinalSteps[first]);
+            });
+        }
+
+        /// <summary>
+        /// Episodi del Project per l'abbinamento al catalogo: percorso del Source e identità, spuntati e non esclusi, nell'ordine
+        /// dell'elenco
+        /// </summary>
+        /// <returns>Percorso e identità di ogni episodio</returns>
+        public List<KeyValuePair<string, string>> CatalogElements()
+        {
+            lock (this.StateLock)
+            {
+                if (this._project == null)
+                    return new List<KeyValuePair<string, string>>();
+                return this._project.Elements.Where(item => item.Included && !IsExcluded(item, this._project.Lanes[0]))
+                    .Select(element => new KeyValuePair<string, string>(element.SourcePath, element.Id)).ToList();
+            }
+        }
+
+        /// <summary>
+        /// Salva l'abbinamento unico al catalogo; gli episodi fermi nel catalogo tornano in attesa
+        /// </summary>
+        /// <param name="match">Abbinamento dal dialog</param>
+        public void SaveCatalog(ProjectCatalogMatch match)
+        {
+            int matched = 0;
+            int total = 0;
+            this.Change(project =>
+            {
+                project.Catalog = match;
+                foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, project.Lanes[0])))
+                {
+                    total++;
+                    if (match.IsMatched(element.Id))
+                        matched++;
+                    if (StateOf(element, FINAL_LANE_ID, ProjectStepKind.Catalog).Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
+                        SetState(element, FINAL_LANE_ID, ProjectStepKind.Catalog, ProjectStepStatus.Pending, "");
+                }
+                if (project.RunState != ProjectRunState.NotStarted)
+                    project.RunState = this.IdleRunState(project);
+                this.ProgressState.IdleStatus = RunStateLabel(project.RunState);
+            });
+
+            this.AppendLog(AppText.F(TEXT_PREFIX + ".catalogSaved", matched, total));
+        }
+
+        /// <summary>
+        /// Salva il preset dei metadati con una sua copia nella cartella del Project, che il giro usa; gli episodi fermi nel preset tornano
+        /// in attesa
+        /// </summary>
+        /// <param name="presetPath">Preset scelto</param>
+        /// <param name="name">Nome del preset</param>
+        /// <returns>Motivo per cui non è salvato, vuoto se salvato</returns>
+        public string SavePreset(string presetPath, string name)
+        {
+            Project project = this.CurrentProject;
+            if (project == null)
+                return AppText.T(TEXT_PREFIX + ".noProject");
+            if (this.IsBusy)
+                return AppText.T(TEXT_PREFIX + ".busy");
+            try
+            {
+                string folder = this._store.GetFolder(project.Id);
+                Directory.CreateDirectory(folder);
+                File.Copy(presetPath, Path.Combine(folder, ProjectPresetConfiguration.COPY_FILE), true);
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException))
+                    throw;
+                return ex.Message;
+            }
+
+            this.Change(item =>
+            {
+                item.Preset = new ProjectPresetConfiguration { Name = name, SourcePath = presetPath };
+                foreach (ProjectElement element in item.Elements.Where(element => element.Included))
+                {
+                    if (StateOf(element, FINAL_LANE_ID, ProjectStepKind.Preset).Status == ProjectStepStatus.Error)
+                        SetState(element, FINAL_LANE_ID, ProjectStepKind.Preset, ProjectStepStatus.Pending, "");
+                }
+                if (item.RunState != ProjectRunState.NotStarted)
+                    item.RunState = this.IdleRunState(item);
+                this.ProgressState.IdleStatus = RunStateLabel(item.RunState);
+            });
+            this.AppendLog(AppText.F(TEXT_PREFIX + ".presetSaved", name));
+            return "";
+        }
+
+        /// <summary>
+        /// Rifà uno step in fondo di un episodio fermo, e quelli che lo seguono
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="step">Step in fondo</param>
+        /// <returns>Motivo per cui non parte, vuoto se è partito</returns>
+        public string RetryFinalStep(string elementId, ProjectStepKind step)
+        {
+            Project project = this.CurrentProject;
+            if (project == null)
+                return AppText.T(TEXT_PREFIX + ".noProject");
+            bool started = this.TryRunExclusive(() => this.RunRetry(project, elementId, step));
+            return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
+        }
+
+        /// <summary>
+        /// Step in fondo accesi, nell'ordine di esecuzione
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <returns>Step accesi</returns>
+        public static List<ProjectFinalStep> ActiveFinalSteps(Project project)
+        {
+            // La rinomina in fondo non ha ancora un'esecuzione
+            return project.FinalSteps.Where(step => step.Enabled && step.Kind != ProjectStepKind.Rename).ToList();
+        }
+
+        /// <summary>
+        /// Episodi del catalogo abbinati a un episodio, come «S01E01 · Titolo»
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <returns>Testo, vuoto senza abbinamento</returns>
+        public string CatalogLabel(ProjectElement element)
+        {
+            ProjectCatalogMatch match = this.CurrentProject?.Catalog;
+            if (match == null)
+                return "";
+            if (match.Movie != null)
+                return match.MovieElementId == element.Id ? match.Movie.Title : "";
+
+            List<MediaCatalogEpisode> episodes = match.EpisodesOf(element.Id);
+            if (episodes.Count == 0)
+                return "";
+            string code = "S" + episodes[0].SeasonNumber.ToString("00") + "E" + episodes[0].EpisodeNumber.ToString("00") +
+                (episodes.Count > 1 ? "-E" + episodes[episodes.Count - 1].EpisodeNumber.ToString("00") : "");
+            return code + " · " + string.Join(MediaCatalogPlaceholders.TITLE_SEPARATOR, episodes.Select(episode => episode.Title));
+        }
+
+        /// <summary>
+        /// Primo step fermo di un episodio: il remux in errore o in attesa, oppure, a remux fatto, il primo step in fondo acceso che non è
+        /// finito, se è fermo
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="element">Episodio</param>
+        /// <param name="lane">Corsia</param>
+        /// <returns>Stato dello step fermo, null se l'episodio non è fermo</returns>
+        public static ProjectStepState StuckState(Project project, ProjectElement element, ProjectLane lane)
+        {
+            ProjectStepState remux = StateOf(element, lane.Id, ProjectStepKind.Remux);
+            if (remux.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
+                return remux;
+            if (remux.Status != ProjectStepStatus.Done)
+                return null;
+            foreach (ProjectFinalStep step in ActiveFinalSteps(project))
+            {
+                ProjectStepState state = StateOf(element, FINAL_LANE_ID, step.Kind);
+                if (state.Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings)
+                    continue;
+                return state.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser ? state : null;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Nome di uno step per tabella, log e toast; il remux con la sua corsia
+        /// </summary>
+        /// <param name="state">Stato dello step</param>
+        /// <returns>Nome</returns>
+        public string StepName(ProjectStepState state)
+        {
+            if (state.Step != ProjectStepKind.Remux)
+                return AppText.T(TEXT_PREFIX + ".stepName." + state.Step);
+            ProjectLane lane = this.CurrentProject?.Lanes.Find(item => item.Id == state.LaneId);
+            return AppText.T("web.toolbox.cards.remux.title") + (lane != null ? " " + this.LaneLabel(lane) : "");
+        }
+
+        /// <summary>
+        /// File che il Project creerà, come righe «Da creare» della card Metadata: percorso nella destinazione e tracce audio e sottotitoli
+        /// previste dalla configurazione del remux sull'ultima lettura delle tracce della corsia
+        /// </summary>
+        /// <returns>Righe, vuoto senza Project</returns>
+        public List<MkvMetadataRecord> PlannedMetadataRecords()
+        {
+            List<MkvMetadataRecord> records = new List<MkvMetadataRecord>();
+            Project project = this.CurrentProject;
+            if (project == null)
+                return records;
+            ProjectLane lane = project.Lanes[0];
+            RemuxPreviewSnapshot snapshot;
+            lock (this.StateLock)
+            {
+                snapshot = this._previews.TryGetValue(lane.Id, out (RemuxPreviewRequest Request, RemuxPreviewSnapshot Snapshot) preview) ? preview.Snapshot : null;
+            }
+            Options options = lane.Remux?.Options;
+            MkvToolsService tools = new MkvToolsService(this._merge.CurrentOptions.MkvMergePath);
+            string[] langCodecs = options == null || options.AudioCodec.Count == 0 ? null
+                : options.AudioCodec.SelectMany(codec => CodecMapping.GetCodecPatterns(codec) ?? Array.Empty<string>()).Distinct().ToArray();
+            string[] sourceCodecs = options == null || options.KeepSourceAudioCodec.Count == 0 ? null
+                : options.KeepSourceAudioCodec.SelectMany(codec => CodecMapping.GetCodecPatterns(codec) ?? Array.Empty<string>()).Distinct().ToArray();
+
+            foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, lane)))
+            {
+                string relative = this.FinalName(element, lane);
+                string path = Path.Combine(project.DestinationFolder, relative);
+                MkvMetadataRecord record = new MkvMetadataRecord
+                {
+                    InputFile = path,
+                    RelativeFolder = Path.GetDirectoryName(relative) ?? "",
+                    Status = MkvMetadataStatus.Planned
+                };
+                record.FileInfo.FilePath = path;
+                record.FileInfo.FileName = Path.GetFileName(path);
+                records.Add(record);
+                if (snapshot == null || options == null)
+                    continue;
+
+                // Tracce della coppia nella lettura, risolte con la selezione del remux come fa il mux: prima l'audio, poi i sottotitoli,
+                // il Source prima del Lang
+                string lang = MatchOf(element, lane.Id).LangPath;
+                string pairKey = snapshot.Pairs.FirstOrDefault(pair => pair.SourceFilePath == element.SourcePath && pair.LangFilePath == lang)?.PairKey;
+                if (pairKey == null)
+                    continue;
+                List<TrackInfo> sourceTracks = snapshot.Groups.Where(group => group.Side == RemuxTrackSide.Source).SelectMany(group => group.Members)
+                    .Where(member => member.PairKey == pairKey).Select(member => member.Track).OrderBy(track => track.Id).ToList();
+                List<TrackInfo> langTracks = snapshot.Groups.Where(group => group.Side == RemuxTrackSide.Lang).SelectMany(group => group.Members)
+                    .Where(member => member.PairKey == pairKey).Select(member => member.Track).OrderBy(track => track.Id).ToList();
+                FileProcessingRecord pairRecord = new FileProcessingRecord
+                {
+                    SourceFilePath = element.SourcePath,
+                    LangFilePath = lang,
+                    ExplicitTrackSelection = options.ExplicitTrackSelection?.Pairs.Find(pair => pair.PairKey == RemuxPairTrackSelection.CreatePairKey(element.SourcePath, lang))
+                };
+                ResolvedRemuxTracks resolved;
+                try
+                {
+                    resolved = PipelineTrackSelectionResolver.Resolve(pairRecord, options, sourceTracks, langTracks, tools, langCodecs, sourceCodecs);
+                }
+                catch (InvalidOperationException)
+                {
+                    continue;
+                }
+
+                List<(string Kind, TrackInfo Track)> tracks = new List<(string Kind, TrackInfo Track)>();
+                tracks.AddRange(sourceTracks.Where(track => resolved.SourceAudioIds.Contains(track.Id)).Select(track => ("audio", track)));
+                tracks.AddRange(resolved.LangAudioTracks.Select(track => ("audio", track)));
+                tracks.AddRange(sourceTracks.Where(track => resolved.SourceSubIds.Contains(track.Id)).Select(track => ("subtitles", track)));
+                tracks.AddRange(resolved.LangSubTracks.Select(track => ("subtitles", track)));
+                foreach ((string kind, TrackInfo track) in tracks)
+                {
+                    int index = record.FileInfo.Tracks.Count(item => item.TrackKind == kind) + 1;
+                    record.FileInfo.Tracks.Add(new MkvMetadataTrackInfo
+                    {
+                        TrackKind = kind,
+                        TypeIndex = index,
+                        TrackSelector = "track:" + (kind == "audio" ? "a" : "s") + index,
+                        Format = track.Codec ?? "",
+                        Language = track.Language ?? "",
+                        Title = track.Name ?? ""
+                    });
+                }
+            }
+
+            return records;
         }
 
         /// <summary>
@@ -981,6 +1321,11 @@ namespace RemuxForge.Web.Services.Toolbox
                 return AppText.F(TEXT_PREFIX + ".remuxNotConfigured", this.LaneLabel(lane));
             if (!project.Elements.Exists(element => element.Included))
                 return AppText.T(TEXT_PREFIX + ".noEpisodes");
+            foreach (ProjectFinalStep step in ActiveFinalSteps(project))
+            {
+                if ((step.Kind == ProjectStepKind.Catalog && project.Catalog == null) || (step.Kind == ProjectStepKind.Preset && project.Preset == null))
+                    return AppText.F(TEXT_PREFIX + ".finalNotConfigured", AppText.T(TEXT_PREFIX + ".stepName." + step.Kind));
+            }
 
             bool started = this.TryRunExclusive(() => this.ExecuteRun(project, mode));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
@@ -1012,9 +1357,11 @@ namespace RemuxForge.Web.Services.Toolbox
                             element.RemuxWork.RemoveAll(work => work.LaneId == lane.Id);
                             element.Artifacts.RemoveAll(artifact => artifact.LaneId == lane.Id && artifact.ProducedBy == ProjectStepKind.Remux);
                             if (MatchOf(element, lane.Id).LangPath.Length == 0)
-                                SetState(element, lane.Id, ProjectStepStatus.WaitingForUser, AppText.T(TEXT_PREFIX + ".missingLang"));
+                                SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.WaitingForUser, AppText.T(TEXT_PREFIX + ".missingLang"));
                             else
-                                SetState(element, lane.Id, ProjectStepStatus.Pending, "");
+                                SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Pending, "");
+                            foreach (ProjectFinalStep step in project.FinalSteps)
+                                SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Pending, "");
                         }
                         this._unrestored.Clear();
                         this._interrupted.Clear();
@@ -1022,6 +1369,17 @@ namespace RemuxForge.Web.Services.Toolbox
                     }
                     else if (!this._remuxTaken)
                     {
+                        // Uno step in fondo interrotto dalla chiusura dell'app riparte da capo; il Risultato che stava scrivendo è cambiato per
+                        // mano sua e riprende dimensione e data, così il remux resta fatto
+                        foreach (ProjectElement element in project.Elements)
+                        {
+                            List<ProjectStepState> running = element.States.FindAll(item => item.LaneId == FINAL_LANE_ID && item.Status == ProjectStepStatus.Running);
+                            if (running.Count == 0)
+                                continue;
+                            StampResult(element, lane.Id);
+                            foreach (ProjectStepState state in running)
+                                state.Status = ProjectStepStatus.Pending;
+                        }
                         // Prima di riprendere la card Remux: gli episodi muxati il cui risultato (percorso, dimensione e data) è ancora
                         // quello restano fatti, gli altri già toccati tornano in attesa e la loro analisi si ricalcola; il lavoro a mano
                         // salvato aspetta di essere rimesso
@@ -1037,7 +1395,10 @@ namespace RemuxForge.Web.Services.Toolbox
                                 continue;
                             if (state.Status != ProjectStepStatus.Pending)
                                 recompute.Add(element);
-                            SetState(element, lane.Id, ProjectStepStatus.Pending, "");
+                            SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Pending, "");
+                            // Il file che nascerà dal nuovo mux riceve di nuovo gli step in fondo
+                            foreach (ProjectFinalStep step in project.FinalSteps)
+                                SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Pending, "");
                             ProjectRemuxWork work = element.RemuxWork.Find(item => item.LaneId == lane.Id);
                             if (work != null && (work.ManualMap != null || work.ManualAudioDelayMs != 0 || work.ManualSubDelayMs != 0))
                                 this._unrestored.Add(element.Id);
@@ -1111,11 +1472,18 @@ namespace RemuxForge.Web.Services.Toolbox
                     this.AppendLog(AppText.F(TEXT_PREFIX + ".muxDone", this.LaneLabel(lane), analyzed.Count - analyzed.Count(stuck.Contains), analyzed.Count(stuck.Contains)));
                 }
 
+                bool finals = !resumeIdle && this.RunFinalSteps(project, lane, "");
+                if (this.IsStopRequested())
+                {
+                    this.AppendLog(AppText.T(TEXT_PREFIX + ".runStopped"));
+                    return;
+                }
+
                 lock (this.StateLock)
                 {
                     final = resumeIdle && prior == ProjectRunState.Stopped ? ProjectRunState.Stopped : this.IdleRunState(project);
                 }
-                if (mux)
+                if (mux || finals)
                     this.NotifyEnd(project, lane, final);
             }
             catch (Exception ex)
@@ -1135,11 +1503,13 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Corpo della ripetizione del remux di un episodio, nel thread dell'operazione
+        /// Corpo della ripetizione di uno step di un episodio, nel thread dell'operazione: il remux, oppure uno step in fondo; poi gli step
+        /// in fondo che lo seguono
         /// </summary>
         /// <param name="project">Project aperto alla partenza</param>
         /// <param name="elementId">Episodio</param>
-        private void RunRetry(Project project, string elementId)
+        /// <param name="step">Step da rifare</param>
+        private void RunRetry(Project project, string elementId, ProjectStepKind step)
         {
             ProjectLane lane = project.Lanes[0];
             ProjectRunState final = ProjectRunState.Stopped;
@@ -1152,18 +1522,38 @@ namespace RemuxForge.Web.Services.Toolbox
                     element = project.Elements.Find(item => item.Id == elementId);
                     this.SaveRunState(project, ProjectRunState.Working);
                 }
-                FileProcessingRecord record = this._merge.GetRecord(element == null ? -1 : RecordIndexOf(this._merge, element, MatchOf(element, lane.Id).LangPath));
-                if (record == null)
+                if (element == null)
                     return;
+                if (step == ProjectStepKind.Remux)
+                {
+                    FileProcessingRecord record = this._merge.GetRecord(RecordIndexOf(this._merge, element, MatchOf(element, lane.Id).LangPath));
+                    if (record == null)
+                        return;
 
-                // Con l'analisi valida si rifà solo il mux, altrimenti si rianalizza e l'episodio aspetta «Prosegui» come gli altri
-                bool mux = record.Status == FileStatus.MuxError || record.Status == FileStatus.Analyzed;
-                if (!mux)
-                    this.SavePhase(project, ProjectRunPhase.Analysis);
-                this.AppendLog(AppText.F(TEXT_PREFIX + ".retry", this.ElementLabel(element)));
-                RemuxOperationOutcome outcome = this.RunRemuxOperation(project, lane, new List<ProjectElement> { element }, mux ? RemuxOperationKind.Merge : RemuxOperationKind.Analysis);
-                this.RestoreWork(project, lane);
-                if (outcome == null || outcome.Stopped || this.IsStopRequested())
+                    // Con l'analisi valida si rifà solo il mux, altrimenti si rianalizza e l'episodio aspetta «Prosegui» come gli altri
+                    bool mux = record.Status == FileStatus.MuxError || record.Status == FileStatus.Analyzed;
+                    if (!mux)
+                        this.SavePhase(project, ProjectRunPhase.Analysis);
+                    this.AppendLog(AppText.F(TEXT_PREFIX + ".retry", this.ElementLabel(element)));
+                    RemuxOperationOutcome outcome = this.RunRemuxOperation(project, lane, new List<ProjectElement> { element }, mux ? RemuxOperationKind.Merge : RemuxOperationKind.Analysis);
+                    this.RestoreWork(project, lane);
+                    if (outcome == null || outcome.Stopped || this.IsStopRequested())
+                    {
+                        this.AppendLog(AppText.T(TEXT_PREFIX + ".runStopped"));
+                        return;
+                    }
+                }
+                else
+                {
+                    lock (this.StateLock)
+                    {
+                        SetState(element, FINAL_LANE_ID, step, ProjectStepStatus.Pending, "");
+                    }
+                    this.AppendLog(AppText.F(TEXT_PREFIX + ".retryFinal", AppText.T(TEXT_PREFIX + ".stepName." + step), this.ElementLabel(element)));
+                }
+
+                this.RunFinalSteps(project, lane, element.Id);
+                if (this.IsStopRequested())
                 {
                     this.AppendLog(AppText.T(TEXT_PREFIX + ".runStopped"));
                     return;
@@ -1189,6 +1579,155 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
                 this.SetBusy(false, "");
                 this.NotifyRecordsChanged();
+            }
+        }
+
+        /// <summary>
+        /// Esegue gli step in fondo accesi, nell'ordine scelto, sugli episodi con il remux fatto: per episodio la catena si ferma al primo
+        /// step che non finisce. Dopo ogni scrittura il Risultato riprende dimensione e data, così alla riapertura resta fatto
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="lane">Corsia</param>
+        /// <param name="elementId">Solo questo episodio, vuoto per tutti</param>
+        /// <returns>True se almeno uno step è partito</returns>
+        private bool RunFinalSteps(Project project, ProjectLane lane, string elementId)
+        {
+            List<ProjectFinalStep> steps;
+            List<ProjectElement> elements;
+            lock (this.StateLock)
+            {
+                steps = ActiveFinalSteps(project);
+                elements = project.Elements.Where(element => element.Included && (elementId.Length == 0 || element.Id == elementId) &&
+                    StateOf(element, lane.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done &&
+                    steps.Select(step => StateOf(element, FINAL_LANE_ID, step.Kind).Status)
+                        .FirstOrDefault(status => status is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings), ProjectStepStatus.Done) == ProjectStepStatus.Pending).ToList();
+            }
+
+            MetadataDirectChangeService service = new MetadataDirectChangeService(AppSettingsService.Instance.Settings.Tools.MkvMergePath,
+                AppSettingsService.Instance.Settings.Tools.MkvPropEditPath, AppSettingsService.Instance.Settings.Tools.MkvExtractPath,
+                AppSettingsService.Instance.Settings.Tools.MediaInfoPath);
+            for (int i = 0; i < elements.Count && !this.IsStopRequested(); i++)
+            {
+                ProjectElement element = elements[i];
+                ProjectArtifact result;
+                lock (this.StateLock)
+                {
+                    result = element.Artifacts.Find(item => item.Role == ProjectArtifactRole.Result && item.LaneId == lane.Id);
+                }
+                this.ReportProgress(i, elements.Count, this.ElementLabel(element));
+
+                foreach (ProjectFinalStep step in steps)
+                {
+                    lock (this.StateLock)
+                    {
+                        ProjectStepStatus current = StateOf(element, FINAL_LANE_ID, step.Kind).Status;
+                        if (current is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings)
+                            continue;
+                        if (current != ProjectStepStatus.Pending)
+                            break;
+                        SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Running, "");
+                        this._store.Save(project);
+                    }
+                    this.NotifyRecordsChanged();
+
+                    ProjectStepStatus status;
+                    string reason = "";
+                    if (result == null || !File.Exists(result.Path))
+                    {
+                        status = ProjectStepStatus.Error;
+                        reason = AppText.T(TEXT_PREFIX + ".resultMissing");
+                    }
+                    else if (step.Kind == ProjectStepKind.Catalog)
+                    {
+                        (status, reason) = this.WriteCatalog(project, element, result.Path, service);
+                    }
+                    else
+                    {
+                        // Il preset si legge dalla copia del Project a ogni episodio: una copia guasta ferma lo step con il motivo
+                        try
+                        {
+                            MetadataPresetService presets = new MetadataPresetService(AppSettingsService.Instance.ConfigFolder);
+                            MkvMetadataPreset preset = presets.Load(Path.Combine(this._store.GetFolder(project.Id), ProjectPresetConfiguration.COPY_FILE));
+                            MkvMetadataRecord record = service.ApplyPreset(result.Path, preset);
+                            status = record.ExecutionMode == MkvMetadataExecutionMode.MkvMerge ? ProjectStepStatus.DoneWithWarnings : ProjectStepStatus.Done;
+                            reason = status == ProjectStepStatus.DoneWithWarnings ? AppText.T(TEXT_PREFIX + ".presetRemuxed") : "";
+                        }
+                        catch (Exception ex)
+                        {
+                            if (!(ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is ArgumentException || ex is JsonException))
+                                throw;
+                            status = ProjectStepStatus.Error;
+                            reason = ex.Message;
+                        }
+                    }
+
+                    lock (this.StateLock)
+                    {
+                        SetState(element, FINAL_LANE_ID, step.Kind, status, reason);
+                        StampResult(element, lane.Id);
+                        this._store.Save(project);
+                    }
+                    if (status != ProjectStepStatus.Pending)
+                        this.AppendLog(AppText.F(TEXT_PREFIX + ".finalStepLog", AppText.T(TEXT_PREFIX + ".stepName." + step.Kind), this.ElementLabel(element),
+                            AppText.T(TEXT_PREFIX + ".status." + status) + (reason.Length > 0 ? " · " + reason : "")));
+                    this.NotifyRecordsChanged();
+                    if (status is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings))
+                        break;
+                }
+            }
+
+            return elements.Count > 0;
+        }
+
+        /// <summary>
+        /// Scrive sul Risultato di un episodio i dati del catalogo dell'abbinamento salvato, con la copertina scaricata
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="element">Episodio</param>
+        /// <param name="resultPath">File del Risultato</param>
+        /// <param name="service">Scrittura diretta dei metadati</param>
+        /// <returns>Stato dello step e motivo; in attesa se lo stop arriva durante lo scaricamento</returns>
+        private (ProjectStepStatus Status, string Reason) WriteCatalog(Project project, ProjectElement element, string resultPath, MetadataDirectChangeService service)
+        {
+            ProjectCatalogMatch saved;
+            lock (this.StateLock)
+            {
+                saved = project.Catalog;
+            }
+            if (saved == null || !saved.IsMatched(element.Id))
+                return (ProjectStepStatus.WaitingForUser, AppText.T(TEXT_PREFIX + ".catalogUnmatched"));
+
+            // L'abbinamento si rimette sul percorso del Risultato al momento della scrittura
+            MediaCatalogMatch match = saved.ToMatch(id => id == element.Id ? resultPath : "");
+            MediaCatalogEdits edits = null;
+            try
+            {
+                MkvMetadataRecord record = service.Read(resultPath);
+                if (record == null)
+                    return (ProjectStepStatus.Error, AppText.F("metadata.error.unreadableFile", resultPath));
+                edits = MediaCatalogChangeBuilder.BuildEditsAsync(match, new List<MkvMetadataRecord> { record }, saved.TitleTemplate, this._downloader,
+                    this.OperationCancellationToken).GetAwaiter().GetResult();
+                if (edits.Files.Count > 0)
+                    service.Execute(record, edits.Files[0].Changes, new MkvMetadataOptions { SourcePath = resultPath });
+                return edits.CoverDiscarded ? (ProjectStepStatus.DoneWithWarnings, AppText.T("web.mediaCatalogMatch.coverDiscarded")) : (ProjectStepStatus.Done, "");
+            }
+            catch (OperationCanceledException)
+            {
+                return (ProjectStepStatus.Pending, "");
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is MediaCatalogException || ex is InvalidOperationException || ex is IOException || ex is UnauthorizedAccessException))
+                    throw;
+                return (ProjectStepStatus.Error, ex.Message);
+            }
+            finally
+            {
+                if (edits != null)
+                {
+                    foreach (string tempFile in edits.TempFiles)
+                        FileHelper.DeleteTempFile(tempFile);
+                }
             }
         }
 
@@ -1292,7 +1831,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         ProjectStepStatus status = StateOf(element, lane.Id, ProjectStepKind.Remux).Status;
                         if (status == ProjectStepStatus.Done || status == ProjectStepStatus.Excluded || (kind == RemuxOperationKind.Analysis && status == ProjectStepStatus.Analyzed))
                             continue;
-                        SetState(element, lane.Id, resume, "");
+                        SetState(element, lane.Id, ProjectStepKind.Remux, resume, "");
                         this._interrupted.Add(element.Id);
                     }
                     this._store.Save(project);
@@ -1389,7 +1928,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     // Un episodio muxato prima della riapertura resta fatto: la card lo ha ricaricato in attesa
                     if (!held && !(state.Status == ProjectStepStatus.Done && status == ProjectStepStatus.Pending) && (state.Status != status || state.Reason != reason))
                     {
-                        SetState(element, lane.Id, status, reason);
+                        SetState(element, lane.Id, ProjectStepKind.Remux, status, reason);
                         changed = true;
                     }
 
@@ -1535,11 +2074,17 @@ namespace RemuxForge.Web.Services.Toolbox
             ProjectLane lane = project.Lanes[0];
             bool work = false;
             bool stuck = false;
+            List<ProjectFinalStep> steps = ActiveFinalSteps(project);
             foreach (ProjectElement element in project.Elements.Where(item => item.Included))
             {
                 ProjectStepStatus status = StateOf(element, lane.Id, ProjectStepKind.Remux).Status;
                 work |= status == ProjectStepStatus.Pending || status == ProjectStepStatus.Running || status == ProjectStepStatus.Analyzed;
-                stuck |= status == ProjectStepStatus.Error || status == ProjectStepStatus.WaitingForUser;
+                stuck |= StuckState(project, element, lane) != null;
+                // A remux fatto resta lavoro il primo step in fondo acceso non ancora fatto
+                if (status == ProjectStepStatus.Done)
+                    work |= steps.Select(step => StateOf(element, FINAL_LANE_ID, step.Kind).Status)
+                        .FirstOrDefault(final => final is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings), ProjectStepStatus.Done)
+                        is ProjectStepStatus.Pending or ProjectStepStatus.Running;
             }
 
             // Prima del mux la fermata dopo l'analisi attende sempre «Prosegui», anche con tutti gli episodi fermi
@@ -1590,7 +2135,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Episodi fermi nel remux: in errore o in attesa dell'utente
+        /// Episodi fermi in uno step: in errore o in attesa dell'utente
         /// </summary>
         /// <param name="project">Project</param>
         /// <param name="lane">Corsia</param>
@@ -1599,8 +2144,7 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             lock (this.StateLock)
             {
-                return project.Elements.Where(element => element.Included && StateOf(element, lane.Id, ProjectStepKind.Remux).Status is
-                    ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser).ToList();
+                return project.Elements.Where(element => element.Included && StuckState(project, element, lane) != null).ToList();
             }
         }
 
@@ -1617,9 +2161,14 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 detail = stuck.Count == 0
                     ? AppText.Count(TEXT_PREFIX + ".waitingAnalyzed", this.ElementsIn(project, lane, ProjectStepStatus.Analyzed).Count)
-                    : string.Join(" · ", stuck.Select(element => AppText.F(StateOf(element, lane.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.WaitingForUser &&
-                        MatchOf(element, lane.Id).LangPath.Length > 0 ? TEXT_PREFIX + ".waitingEditMap" : TEXT_PREFIX + ".waitingReason",
-                        this.ElementLabel(element), StateOf(element, lane.Id, ProjectStepKind.Remux).Reason)));
+                    : string.Join(" · ", stuck.Select(element =>
+                    {
+                        ProjectStepState state = StuckState(project, element, lane);
+                        if (state.Step == ProjectStepKind.Remux)
+                            return AppText.F(state.Status == ProjectStepStatus.WaitingForUser && MatchOf(element, lane.Id).LangPath.Length > 0 ? TEXT_PREFIX + ".waitingEditMap"
+                                : TEXT_PREFIX + ".waitingReason", this.ElementLabel(element), state.Reason);
+                        return AppText.F(TEXT_PREFIX + ".waitingReason", this.ElementLabel(element), AppText.F(TEXT_PREFIX + ".stepReason", this.StepName(state), state.Reason));
+                    }));
             }
 
             this.AppendLog(AppText.T(TEXT_PREFIX + ".run.WaitingForUser"));
@@ -1660,18 +2209,34 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Cambia lo stato di un episodio in uno step della corsia; da chiamare sotto StateLock
+        /// Cambia lo stato di un episodio in uno step; da chiamare sotto StateLock
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Corsia, vuota per gli step in fondo</param>
+        /// <param name="step">Step</param>
         /// <param name="status">Stato</param>
         /// <param name="reason">Motivo</param>
-        private static void SetState(ProjectElement element, string laneId, ProjectStepStatus status, string reason)
+        private static void SetState(ProjectElement element, string laneId, ProjectStepKind step, ProjectStepStatus status, string reason)
         {
-            ProjectStepState state = StateOf(element, laneId, ProjectStepKind.Remux);
+            ProjectStepState state = StateOf(element, laneId, step);
             state.Status = status;
             state.Reason = reason;
             state.UpdatedAt = DateTimeOffset.Now;
+        }
+
+        /// <summary>
+        /// Riprende dimensione e data del Risultato dal file, dopo una scrittura degli step in fondo; da chiamare sotto StateLock
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <param name="laneId">Corsia del remux</param>
+        private static void StampResult(ProjectElement element, string laneId)
+        {
+            ProjectArtifact result = element.Artifacts.Find(item => item.Role == ProjectArtifactRole.Result && item.LaneId == laneId);
+            FileInfo file = result != null ? new FileInfo(result.Path) : null;
+            if (file == null || !file.Exists)
+                return;
+            result.Size = file.Length;
+            result.ModifiedAt = new DateTimeOffset(file.LastWriteTimeUtc);
         }
 
         /// <summary>

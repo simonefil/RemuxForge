@@ -1,4 +1,5 @@
 @using RemuxForge.Core.Toolbox.Projects
+@using RemuxForge.Core.MediaCatalog
 @using System.Globalization
 @using System.IO
 @using System.Linq
@@ -7,6 +8,7 @@
 @inject ProjectOrchestrator Orchestrator
 @inject ProjectCardContext ProjectCardContext
 @inject ContextMenuService ContextMenuService
+@inject MetadataOrchestrator MetadataOrchestrator
 
 @{
     Project project = Orchestrator.CurrentProject;
@@ -299,10 +301,66 @@
                         </Columns>
                     </RadzenDataGrid>
                 }
+
+                ProjectFinalStep catalogStep = project.FinalSteps.Find(step => step.Kind == ProjectStepKind.Catalog);
+                ProjectFinalStep presetStep = project.FinalSteps.Find(step => step.Kind == ProjectStepKind.Preset);
+                <div class="rf-project-section">
+                    <span>@AppText.T("web.toolbox.project.finalTitle")</span>
+                    <span class="rf-project-order">
+                        <span>@AppText.T("web.toolbox.project.order")</span>
+                        <RadzenRadioButtonList TValue="bool" Value="@(project.FinalSteps.IndexOf(presetStep) < project.FinalSteps.IndexOf(catalogStep))" Disabled="@busy"
+                                               Orientation="Orientation.Horizontal" Change="@((bool value) => Orchestrator.SetPresetFirst(value))">
+                            <Items>
+                                <RadzenRadioButtonListItem TValue="bool" Text="@AppText.T("web.toolbox.project.orderCatalogFirst")" Value="false" />
+                                <RadzenRadioButtonListItem TValue="bool" Text="@AppText.T("web.toolbox.project.orderPresetFirst")" Value="true" />
+                            </Items>
+                        </RadzenRadioButtonList>
+                    </span>
+                </div>
+                <RadzenDataGrid TItem="ProjectFinalStep"
+                                Data="@project.FinalSteps.Where(step => step.Kind != ProjectStepKind.Rename).ToList()"
+                                class="rf-data-grid rf-tool-grid rf-project-grid"
+                                AllowAlternatingRows="false"
+                                AllowPaging="false"
+                                AllowSorting="false"
+                                Density="Density.Compact"
+                                GridLines="DataGridGridLines.Horizontal">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="ProjectFinalStep" Title="@AppText.T("web.toolbox.project.columnActive")" Width="8%">
+                            <Template Context="step">
+                                <RadzenSwitch Value="@step.Enabled" Disabled="@busy" aria-label="@AppText.T("web.toolbox.project.stepName." + step.Kind)"
+                                              Change="@((bool value) => Orchestrator.SetFinalStepEnabled(step.Kind, value))" />
+                            </Template>
+                        </RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="ProjectFinalStep" Title="@AppText.T("web.toolbox.project.columnStep")" Width="10%">
+                            <Template Context="step"><CellText Text="@AppText.T("web.toolbox.project.stepName." + step.Kind)" /></Template>
+                        </RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="ProjectFinalStep" Title="@AppText.T("web.toolbox.project.columnConfiguration")" Width="68%">
+                            <Template Context="step">
+                                @{ string summary = FinalStepSummary(project, step); }
+                                @if (summary.Length == 0)
+                                {
+                                    <span class="rf-project-muted">@AppText.T("web.toolbox.project.notConfigured")</span>
+                                }
+                                else
+                                {
+                                    <span class="rf-project-summary">@summary</span>
+                                }
+                            </Template>
+                        </RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="ProjectFinalStep" Width="14%" TextAlign="TextAlign.Right">
+                            <Template Context="step">
+                                <RadzenButton Text="@AppText.T("web.toolbox.project.configure")" Icon="settings" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
+                                              Size="ButtonSize.Small" Disabled="@busy" Click="@(() => ConfigureFinalStepAsync(step.Kind))" />
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
             }
             else
             {
                 ProjectLane lane = project.Lanes[0];
+                List<ProjectFinalStep> finalSteps = ProjectOrchestrator.ActiveFinalSteps(project);
                 bool plan = _step == 2;
                 <div class="rf-tool-options">
                     <div class="rf-tool-options-row rf-project-switches">
@@ -328,11 +386,11 @@
                     <Columns>
                         <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="16%">
                             <Template Context="element">
-                                @{ ProjectStepState state = ProjectOrchestrator.StateOf(element, lane.Id, ProjectStepKind.Remux); }
+                                @{ ProjectStepState state = ProjectOrchestrator.StuckState(project, element, lane); }
                                 <span class="rf-project-episode">@Orchestrator.ElementLabel(element)</span>
-                                @if (!plan && (state.Status == ProjectStepStatus.WaitingForUser || state.Status == ProjectStepStatus.Error) && state.Reason.Length > 0)
+                                @if (!plan && state != null && state.Reason.Length > 0)
                                 {
-                                    <span class="@(state.Status == ProjectStepStatus.Error ? "rf-translation-rejected" : "rf-project-wait")">@AppText.F("web.toolbox.project.stepReason", AppText.T("web.toolbox.cards.remux.title") + " " + Orchestrator.LaneLabel(lane), state.Reason)</span>
+                                    <span class="@(state.Status == ProjectStepStatus.Error ? "rf-translation-rejected" : "rf-project-wait")">@AppText.F("web.toolbox.project.stepReason", Orchestrator.StepName(state), state.Reason)</span>
                                 }
                             </Template>
                         </RadzenDataGridColumn>
@@ -358,9 +416,7 @@
                                         else
                                         {
                                             <span class="rf-project-you">
-                                                <RadzenBadge IsPill="true" Text="@AppText.T("web.toolbox.project.status." + state.Status)"
-                                                             BadgeStyle="@(state.Status switch { ProjectStepStatus.Running or ProjectStepStatus.Analyzed => BadgeStyle.Info, ProjectStepStatus.Done => BadgeStyle.Success, ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.WaitingForUser => BadgeStyle.Warning, ProjectStepStatus.Error => BadgeStyle.Danger, ProjectStepStatus.Superseded => BadgeStyle.Secondary, _ => BadgeStyle.Base })"
-                                                             Variant="@(state.Status is ProjectStepStatus.Analyzed or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded or ProjectStepStatus.Superseded ? Variant.Outlined : Variant.Filled)" />
+                                                @StatusBadge(state.Status)
                                                 @if (state.Status == ProjectStepStatus.WaitingForUser && match.LangPath.Length > 0)
                                                 {
                                                     <RadzenButton Text="EditMap" Icon="edit" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
@@ -372,6 +428,49 @@
                                 </RadzenDataGridColumn>
                             </Columns>
                         </RadzenDataGridColumn>
+                        @if (finalSteps.Count > 0)
+                        {
+                            <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.finalTitle")" HeaderCssClass="rf-project-group">
+                                <Columns>
+                                    @foreach (ProjectFinalStep step in finalSteps)
+                                    {
+                                        bool first = step == finalSteps[0];
+                                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.stepName." + step.Kind)" Width="14%"
+                                                              CssClass="@(first ? "rf-project-lane-start" : "")" HeaderCssClass="@(first ? "rf-project-lane-start" : "")">
+                                            <Template Context="element">
+                                                @{ ProjectStepState state = ProjectOrchestrator.StateOf(element, "", step.Kind); }
+                                                @if (plan && state.Status != ProjectStepStatus.Excluded)
+                                                {
+                                                    @if (step.Kind != ProjectStepKind.Catalog)
+                                                    {
+                                                        <RadzenIcon Icon="check" class="rf-project-muted" />
+                                                    }
+                                                    else if (Orchestrator.CatalogLabel(element) is string label && label.Length > 0)
+                                                    {
+                                                        <CellText Text="@label" />
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="rf-project-missing">@AppText.T("web.toolbox.project.catalogUnmatched")</span>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <span class="rf-project-you">
+                                                        @StatusBadge(state.Status)
+                                                        @if (state.Status == ProjectStepStatus.WaitingForUser && step.Kind == ProjectStepKind.Catalog)
+                                                        {
+                                                            <RadzenButton Text="@AppText.T("web.toolbox.project.matchAction")" Icon="travel_explore" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                                          class="rf-project-open" Disabled="@busy" Click="@ConfigureCatalogAsync" />
+                                                        }
+                                                    </span>
+                                                }
+                                            </Template>
+                                        </RadzenDataGridColumn>
+                                    }
+                                </Columns>
+                            </RadzenDataGridColumn>
+                        }
                         <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnFinalName")" CssClass="rf-project-lane-start" HeaderCssClass="rf-project-lane-start">
                             <Template Context="element">
                                 @{ ProjectStepStatus status = StatusOf(element, lane); }
@@ -649,7 +748,7 @@
     }
 
     /// <summary>
-    /// Menu della riga: apre il Remux sull'episodio, ripete il suo remux, lo esclude
+    /// Menu della riga: apre il Remux sull'episodio, ripete il suo remux o il suo catalogo, lo esclude
     /// </summary>
     /// <param name="args">Clic sul pulsante</param>
     /// <param name="element">Episodio</param>
@@ -660,11 +759,15 @@
         bool owned = this.Orchestrator.OwnsRemux;
         bool matched = ProjectOrchestrator.MatchOf(element, lane.Id).LangPath.Length > 0;
         ProjectStepStatus status = StatusOf(element, lane);
+        bool catalogActive = ProjectOrchestrator.ActiveFinalSteps(this.Orchestrator.CurrentProject).Exists(step => step.Kind == ProjectStepKind.Catalog);
+        ProjectStepStatus catalog = ProjectOrchestrator.StateOf(element, "", ProjectStepKind.Catalog).Status;
         List<ContextMenuItem> items = new List<ContextMenuItem>
         {
             new ContextMenuItem { Text = AppText.T("web.toolbox.project.openInRemux"), Icon = "movie", Value = 0, Disabled = busy || !owned || !matched || status == ProjectStepStatus.Excluded },
             new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryRemux"), Icon = "replay", Value = 1,
                 Disabled = busy || !owned || !matched || (status != ProjectStepStatus.Error && status != ProjectStepStatus.WaitingForUser) },
+            new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryCatalog"), Icon = "replay", Value = 3,
+                Disabled = busy || !catalogActive || (catalog != ProjectStepStatus.Error && catalog != ProjectStepStatus.WaitingForUser) },
             new ContextMenuItem { Text = AppText.T("web.toolbox.project.exclude"), Icon = "remove_circle_outline", Value = 2, Disabled = busy || status == ProjectStepStatus.Excluded }
         };
         this.ContextMenuService.Open(args, items, choice =>
@@ -676,7 +779,94 @@
                 this.NotifyRefusal(this.Orchestrator.RetryRemux(element.Id));
             else if (choice.Value is int exclude && exclude == 2)
                 this.Orchestrator.ExcludeElement(element.Id);
+            else if (choice.Value is int retryCatalog && retryCatalog == 3)
+                this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Catalog));
         });
+    }
+
+    /// <summary>
+    /// Stato di uno step come badge
+    /// </summary>
+    /// <param name="status">Stato</param>
+    /// <returns>Badge</returns>
+    private static RenderFragment StatusBadge(ProjectStepStatus status) =>
+        @<RadzenBadge IsPill="true" Text="@AppText.T("web.toolbox.project.status." + status)"
+                      BadgeStyle="@(status switch { ProjectStepStatus.Running or ProjectStepStatus.Analyzed => BadgeStyle.Info, ProjectStepStatus.Done => BadgeStyle.Success, ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.WaitingForUser => BadgeStyle.Warning, ProjectStepStatus.Error => BadgeStyle.Danger, ProjectStepStatus.Superseded => BadgeStyle.Secondary, _ => BadgeStyle.Base })"
+                      Variant="@(status is ProjectStepStatus.Analyzed or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded or ProjectStepStatus.Superseded ? Variant.Outlined : Variant.Filled)" />;
+
+    /// <summary>
+    /// Riepilogo della configurazione di uno step in fondo, su due righe; vuoto se non è configurato
+    /// </summary>
+    /// <param name="project">Project</param>
+    /// <param name="step">Step</param>
+    /// <returns>Riepilogo</returns>
+    private static string FinalStepSummary(Project project, ProjectFinalStep step)
+    {
+        if (step.Kind == ProjectStepKind.Preset)
+            return project.Preset?.Name ?? "";
+        ProjectCatalogMatch match = project.Catalog;
+        if (match == null)
+            return "";
+
+        string catalog = MediaCatalogProviderNames.GetCatalogName(match.Provider);
+        string template = AppText.T("web.mediaCatalogMatch.titleTemplate") + " " + match.TitleTemplate;
+        if (match.Movie != null)
+            return catalog + " · " + match.Movie.Title + (match.Movie.Year.HasValue ? " (" + match.Movie.Year.Value + ")" : "") + Environment.NewLine + template;
+
+        List<ProjectElement> elements = project.Elements.Where(element => element.Included &&
+            ProjectOrchestrator.StateOf(element, project.Lanes[0].Id, ProjectStepKind.Remux).Status != ProjectStepStatus.Excluded).ToList();
+        string seasons = match.Seasons.Count == 1 ? AppText.F("web.mediaCatalogMatch.seasonNumber", match.Seasons[0])
+            : AppText.F("web.toolbox.project.catalogSeasons", string.Join(", ", match.Seasons));
+        return AppText.F("web.toolbox.project.catalogSummary", catalog, match.Series.Title + (match.Series.Year.HasValue ? " (" + match.Series.Year.Value + ")" : ""),
+            seasons, elements.Count(element => match.IsMatched(element.Id)), elements.Count) + Environment.NewLine + template;
+    }
+
+    /// <summary>
+    /// Configura uno step in fondo: il catalogo nel suo dialog, il preset nella card Metadata aperta con i file del Project, che
+    /// sostituiscono quelli della card dopo la conferma
+    /// </summary>
+    /// <param name="kind">Step</param>
+    private async Task ConfigureFinalStepAsync(ProjectStepKind kind)
+    {
+        if (kind == ProjectStepKind.Catalog)
+        {
+            await this.ConfigureCatalogAsync();
+            return;
+        }
+
+        Project project = this.Orchestrator.CurrentProject;
+        if (string.IsNullOrWhiteSpace(project.DestinationFolder))
+        {
+            this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.stepName.Preset"), AppText.T("web.toolbox.project.destinationRequired"));
+            return;
+        }
+        if (this.MetadataOrchestrator.IsBusy)
+        {
+            this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.stepName.Preset"), AppText.T("web.toolbox.project.busy"));
+            return;
+        }
+        if (this.MetadataOrchestrator.GetRecords().Count > 0 && !await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.project.metadataInUseTitle"),
+                AppText.T("web.toolbox.project.metadataInUseMessage"), AppText.T("web.toolbox.project.configure"), AppText.T("web.common.cancel")))
+            return;
+
+        await this.Orchestrator.ReadPreviewAsync(project.Lanes[0].Id);
+        this.ProjectCardContext.Open(new ProjectCardSession
+        {
+            ProjectId = project.Id,
+            ProjectName = ProjectOrchestrator.DisplayName(project),
+            CardId = Options.MODE_METADATA,
+            Mode = ProjectCardMode.Configure,
+            Step = ProjectStepKind.Preset
+        });
+    }
+
+    /// <summary>
+    /// Apre il dialog del catalogo sull'abbinamento unico del Project
+    /// </summary>
+    private async Task ConfigureCatalogAsync()
+    {
+        if (await ConfigureCatalogAsync(this.DialogService, this.Orchestrator))
+            this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.project.stepName.Catalog"), AppText.T("web.toolbox.project.catalogSavedNotify"));
     }
 
     /// <summary>
@@ -806,6 +996,35 @@
                 { "ProjectMode", true }, { "ManualSources", manual }
             }, host);
         return (title, "", saved is bool done && done);
+    }
+
+    /// <summary>
+    /// Apre il dialog del catalogo in modalità Project, con i nomi dei Source come file: dall'abbinamento salvato se c'è, altrimenti dalla
+    /// ricerca; l'abbinamento confermato diventa quello unico del Project. Lo usano il passo Step, la cella del giro e la card Metadata
+    /// aperta dal Project
+    /// </summary>
+    /// <param name="dialogs">Servizio dei dialog</param>
+    /// <param name="orchestrator">Project</param>
+    /// <returns>True se l'abbinamento è salvato</returns>
+    public static async Task<bool> ConfigureCatalogAsync(DialogService dialogs, ProjectOrchestrator orchestrator)
+    {
+        Project project = orchestrator.CurrentProject;
+        if (project == null)
+            return false;
+
+        List<KeyValuePair<string, string>> elements = orchestrator.CatalogElements();
+        object result = await AppDialogs.OpenAsync<MediaCatalogMatchDialogComponent>(dialogs, AppText.F("web.toolbox.project.catalogTitle", ProjectOrchestrator.DisplayName(project)),
+            new Dictionary<string, object>
+            {
+                { nameof(MediaCatalogMatchDialogComponent.Files), elements.ConvertAll(item => item.Key) },
+                { nameof(MediaCatalogMatchDialogComponent.ProjectElements), elements.ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal) },
+                { nameof(MediaCatalogMatchDialogComponent.SavedMatch), project.Catalog }
+            }, AppDialogs.CreateOptions(AppDialogs.WIDTH_AI_WIZARD, null, null), null);
+        if (result is not ProjectCatalogMatch match)
+            return false;
+
+        orchestrator.SaveCatalog(match);
+        return true;
     }
 
     /// <summary>

@@ -128,3 +128,11 @@
     color: inherit;
     border-color: currentColor;
 }
+
+/* Ordine degli step in fondo accanto al titolo della sezione */
+.rf-project .rf-project-order {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--rz-gap);
+    margin-inline-start: var(--rz-gap);
+}

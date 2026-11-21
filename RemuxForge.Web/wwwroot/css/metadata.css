@@ -1076,6 +1076,17 @@ tr.metadata-diff-removed > td {
     max-height: 55vh;
 }
 
+.catalog-match-url {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.catalog-match-url > .rz-textbox {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .catalog-match-loading {
     display: flex;
     flex-direction: column;
