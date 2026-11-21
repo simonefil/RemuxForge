@@ -45,7 +45,7 @@ namespace RemuxForge.Web.Services.Toolbox
         public ProjectCardMode Mode { get; init; }
 
         /// <summary>
-        /// Corsia dello step, vuota per gli step in fondo
+        /// Fase dello step, vuota per gli step in fondo
         /// </summary>
         public string LaneId { get; init; } = "";
 
@@ -55,7 +55,7 @@ namespace RemuxForge.Web.Services.Toolbox
         public ProjectStepKind Step { get; init; }
 
         /// <summary>
-        /// Estrazione o traduzione della corsia, vuoto per una nuova e per gli altri step; il primo salvataggio di una nuova la riempie,
+        /// Estrazione o traduzione della fase, vuoto per una nuova e per gli altri step; il primo salvataggio di una nuova la riempie,
         /// così i salvataggi seguenti cambiano lo stesso step
         /// </summary>
         public string StepId { get; set; } = "";

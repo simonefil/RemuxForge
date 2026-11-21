@@ -3,7 +3,7 @@ using RemuxForge.Core.Models;
 namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
-    /// Configurazione del remux di una corsia come la salva il wizard: opzioni, tipo di mux, preset scelto e stato delle tracce
+    /// Configurazione del remux di una fase come la salva il wizard: opzioni, tipo di mux, preset scelto e stato delle tracce
     /// </summary>
     public class ProjectRemuxConfiguration
     {

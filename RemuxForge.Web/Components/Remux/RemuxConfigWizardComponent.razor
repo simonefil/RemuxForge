@@ -98,7 +98,7 @@
                         </RemuxFieldComponent>
                         @if (ExternalSubtitleSource.Length > 0)
                         {
-                            @* Nel Project i sottotitoli esterni li scrivono gli step delle corsie, sui tempi del video da cui vengono *@
+                            @* Nel Project i sottotitoli esterni li scrivono gli step delle fasi, sui tempi del video da cui vengono *@
                             <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitles")" Field="ExternalSubtitleFolder" HelpKey="externalSubtitles">
                                 <RadzenTextBox Name="ExternalSubtitleFolder" Value="@ExternalSubtitleSource" Disabled="true" Style="width:100%" />
                             </RemuxFieldComponent>

@@ -136,7 +136,7 @@
                     <RadzenButton Text="@AppText.T("web.toolbox.project.addLane")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small" Disabled="@filesLocked"
                                   Click="@Orchestrator.AddLane" />
                 </div>
-                @* Una copia a ogni rendering: aggiungere, spostare e togliere una corsia cambiano la lista sul posto *@
+                @* Una copia a ogni rendering: aggiungere, spostare e togliere una fase cambiano la lista sul posto *@
                 <RadzenDataGrid TItem="ProjectLane"
                                 Data="@project.Lanes.ToList()"
                                 class="rf-data-grid rf-tool-grid rf-project-grid"
@@ -184,7 +184,7 @@
                 @if (project.Elements.Count > 0)
                 {
                     int included = project.Elements.Count(element => element.Included);
-                    // Le colonne delle corsie si prendono spazio dal Source, che con più corsie si stringe
+                    // Le colonne delle fasi si prendono spazio dal Source, che con più fasi si stringe
                     int laneShare = project.Lanes.Count switch { 0 => 0, 1 => 34, _ => 56 };
                     <RadzenDataGrid TItem="ProjectElement"
                                     Data="@project.Elements"
@@ -231,7 +231,7 @@
                                     <Template Context="element">
                                         @{
                                             ProjectLaneMatch match = ProjectOrchestrator.MatchOf(element, lane.Id);
-                                            // Il file abbinato a mano fuori dalla cartella della corsia resta fra quelli proposti
+                                            // Il file abbinato a mano fuori dalla cartella della fase resta fra quelli proposti
                                             List<LangChoice> rowChoices = choices;
                                             if (match.LangPath.Length > 0 && !choices.Exists(choice => choice.Path == match.LangPath))
                                             {
@@ -255,7 +255,7 @@
                             <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.dashboard.status")" Width="12%">
                                 <Template Context="element">
                                     @{
-                                        // Lo stato della coppia guarda tutte le corsie: senza abbinamento se ne manca uno, a mano se uno lo è
+                                        // Lo stato della coppia guarda tutte le fasi: senza abbinamento se ne manca uno, a mano se uno lo è
                                         List<ProjectLaneMatch> matches = project.Lanes.ConvertAll(lane => ProjectOrchestrator.MatchOf(element, lane.Id));
                                     }
                                     @if (matches.Exists(state => state.LangPath.Length == 0))
@@ -281,7 +281,7 @@
                         <span>@AppText.F("web.toolbox.project.laneTitle", Orchestrator.LaneLabel(lane))</span>
                         <span class="rf-project-muted rf-project-path">@(lane == project.SourceLane ? project.SourcePath : lane.LangPath)</span>
                     </div>
-                    @* Gli step della corsia nell'ordine del giro: le estrazioni, le traduzioni, poi il remux della corsia; la corsia Source senza step
+                    @* Gli step della fase nell'ordine del giro: le estrazioni, le traduzioni, poi il remux della fase; la fase Source senza step
                        mostra solo i pulsanti per aggiungerli *@
                     List<object> steps = lane.Extractions.Cast<object>().Concat(lane.Translations).Concat(remuxLanes.Contains(lane) ? new object[] { lane } : Array.Empty<object>()).ToList();
                     if (steps.Count > 0)
@@ -342,7 +342,7 @@
                                             List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(lane.Remux.Options))
                                                 .Where(row => row.Section != 1 && row.Section != 5)
                                                 .Select(row => row.Value.Replace(Environment.NewLine, " · ")).ToList();
-                                            // I sottotitoli tradotti che il remux riceve: quelli della corsia e, nel primo, quelli tradotti dal Source
+                                            // I sottotitoli tradotti che il remux riceve: quelli della fase e, nel primo, quelli tradotti dal Source
                                             foreach (ProjectLane producer in new[] { lane == remuxLanes[0] && lane != project.SourceLane ? project.SourceLane : null, lane }.Where(item => item?.Translations.Count > 0))
                                                 parts.Insert(Math.Min(2, parts.Count), AppText.F(producer == project.SourceLane ? "web.toolbox.project.externalFromSourceTranslation" : "web.toolbox.project.externalFromTranslation",
                                                     string.Join(", ", producer.Translations.Select(item => item.Settings.TargetLanguage))));
@@ -359,7 +359,7 @@
                                                           Click="@(async () => { if (step is ProjectExtractionConfiguration extraction) await OpenExtractionAsync(lane, extraction.Id); else if (step is ProjectTranslationConfiguration translation) OpenTranslation(lane, translation.Id); else await ConfigureRemuxAsync(lane); })" />
                                             @if (step is not ProjectLane)
                                             {
-                                                @* L'ultima estrazione resta finché la corsia traduce *@
+                                                @* L'ultima estrazione resta finché la fase traduce *@
                                                 <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small"
                                                               Disabled="@(filesLocked || (step is ProjectExtractionConfiguration && lane.Extractions.Count == 1 && lane.Translations.Count > 0))"
                                                               title="@AppText.T("web.toolbox.project.removeStep")" aria-label="@AppText.T("web.toolbox.project.removeStep")"
@@ -574,9 +574,9 @@
                                         @{
                                             ProjectLaneMatch match = ProjectOrchestrator.MatchOf(element, lane.Id);
                                             ProjectStepState state = ProjectOrchestrator.StateOf(element, lane.Id, ProjectStepKind.Remux);
-                                            // Il remux della corsia Source parte dal Source da solo
+                                            // Il remux della fase Source parte dal Source da solo
                                             string input = lane == project.SourceLane ? "Source" : "Lang";
-                                            // I sottotitoli tradotti che il remux aspetta: quelli della corsia e, nel primo, quelli tradotti dal Source
+                                            // I sottotitoli tradotti che il remux aspetta: quelli della fase e, nel primo, quelli tradotti dal Source
                                             List<(ProjectLane Lane, ProjectTranslationConfiguration Translation)> incoming = new[] { lane == ProjectOrchestrator.RemuxLanes(project)[0] && lane != project.SourceLane ? project.SourceLane : null, lane }
                                                 .Where(producer => producer != null).SelectMany(producer => producer.Translations.Select(translation => (Lane: producer, Translation: translation)))
                                                 .Where(item => ProjectOrchestrator.TranslationState(element, item.Lane, item.Translation).Status != ProjectStepStatus.Excluded).ToList();
@@ -946,7 +946,7 @@
     /// Apre la card Remux sul lavoro del Project con l'episodio selezionato
     /// </summary>
     /// <param name="element">Episodio</param>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     private void OpenOnEpisode(ProjectElement element, ProjectLane lane)
     {
         Project project = this.Orchestrator.CurrentProject;
@@ -967,7 +967,7 @@
     /// Apre la card Traduzione sul lavoro del Project, sul file dell'episodio
     /// </summary>
     /// <param name="element">Episodio</param>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     /// <param name="stepId">Traduzione</param>
     private void OpenTranslationOnEpisode(ProjectElement element, ProjectLane lane, string stepId)
     {
@@ -992,7 +992,7 @@
     /// </summary>
     /// <param name="args">Clic sul pulsante</param>
     /// <param name="element">Episodio</param>
-    /// <param name="lane">Corsia della traduzione</param>
+    /// <param name="lane">Fase della traduzione</param>
     /// <param name="translation">Traduzione</param>
     private void OpenChooseMenu(MouseEventArgs args, ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
     {
@@ -1016,7 +1016,7 @@
     }
 
     /// <summary>
-    /// Menu della riga: per ogni corsia apre il Remux o la Traduzione sull'episodio e ripete il suo remux; ripete il catalogo o la
+    /// Menu della riga: per ogni fase apre il Remux o la Traduzione sull'episodio e ripete il suo remux; ripete il catalogo o la
     /// rinomina dell'episodio, lo riporta nel giro se è escluso, lo esclude
     /// </summary>
     /// <param name="args">Clic sul pulsante</param>
@@ -1046,7 +1046,7 @@
         List<ProjectLane> lanes = ProjectOrchestrator.StepLanes(project).FindAll(lane => lane.Translations.Count > 0 || remuxLanes.Contains(lane));
         foreach (ProjectLane lane in lanes)
         {
-            // Con più corsie ogni voce dice la sua
+            // Con più fasi ogni voce dice la sua
             string suffix = lanes.Count > 1 ? " · " + this.Orchestrator.LaneLabel(lane) : "";
             if (remuxLanes.Contains(lane))
                 Add(AppText.T("web.toolbox.project.openInRemux") + suffix, "movie",
@@ -1204,10 +1204,10 @@
     }
 
     /// <summary>
-    /// Apre la card Estrazione con i video della corsia, che sostituiscono quelli della card dopo la conferma: «Salva nel Project» crea o
-    /// cambia un'estrazione della corsia
+    /// Apre la card Estrazione con i video della fase, che sostituiscono quelli della card dopo la conferma: «Salva nel Project» crea o
+    /// cambia un'estrazione della fase
     /// </summary>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     /// <param name="stepId">Estrazione, vuoto per aggiungerne una</param>
     private async Task OpenExtractionAsync(ProjectLane lane, string stepId)
     {
@@ -1235,9 +1235,9 @@
     }
 
     /// <summary>
-    /// Toglie un'estrazione dalla corsia dopo la conferma
+    /// Toglie un'estrazione dalla fase dopo la conferma
     /// </summary>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     /// <param name="stepId">Estrazione</param>
     private async Task RemoveExtractionAsync(ProjectLane lane, string stepId)
     {
@@ -1247,10 +1247,10 @@
     }
 
     /// <summary>
-    /// Apre la card Traduzione sull'impostazione di una traduzione della corsia, con i sottotitoli che le estrazioni scriveranno: «Salva
+    /// Apre la card Traduzione sull'impostazione di una traduzione della fase, con i sottotitoli che le estrazioni scriveranno: «Salva
     /// nel Project» crea o cambia la traduzione. Il lavoro aperto nella card torna quando si esce
     /// </summary>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     /// <param name="stepId">Traduzione, vuoto per aggiungerne una</param>
     private void OpenTranslation(ProjectLane lane, string stepId)
     {
@@ -1274,9 +1274,9 @@
     }
 
     /// <summary>
-    /// Toglie una traduzione dalla corsia dopo la conferma
+    /// Toglie una traduzione dalla fase dopo la conferma
     /// </summary>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     /// <param name="stepId">Traduzione</param>
     private async Task RemoveTranslationAsync(ProjectLane lane, string stepId)
     {
@@ -1289,7 +1289,7 @@
     /// True se, nel piano, una traduzione avrà il sottotitolo dell'episodio da tradurre
     /// </summary>
     /// <param name="element">Episodio</param>
-    /// <param name="lane">Corsia della traduzione</param>
+    /// <param name="lane">Fase della traduzione</param>
     /// <param name="translation">Traduzione</param>
     /// <returns>True se il sottotitolo arriverà</returns>
     private static bool WillTranslate(ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
@@ -1312,7 +1312,7 @@
     /// Stato del remux di un episodio
     /// </summary>
     /// <param name="element">Episodio</param>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     /// <returns>Stato</returns>
     private static ProjectStepStatus StatusOf(ProjectElement element, ProjectLane lane)
     {
@@ -1358,9 +1358,9 @@
     }
 
     /// <summary>
-    /// Sceglie il file o la cartella Lang di una corsia
+    /// Sceglie il file o la cartella Lang di una fase
     /// </summary>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     private async Task BrowseLaneAsync(ProjectLane lane)
     {
         string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, lane.LangPath, true, true, new List<string>(MediaContainerFormats.Extensions));
@@ -1369,10 +1369,10 @@
     }
 
     /// <summary>
-    /// Abbina a mano a un episodio un file Lang scelto dal disco, anche fuori dalla cartella della corsia
+    /// Abbina a mano a un episodio un file Lang scelto dal disco, anche fuori dalla cartella della fase
     /// </summary>
     /// <param name="element">Episodio</param>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     private async Task BrowseMatchAsync(ProjectElement element, ProjectLane lane)
     {
         string current = ProjectOrchestrator.MatchOf(element, lane.Id).LangPath;
@@ -1392,13 +1392,13 @@
     }
 
     /// <summary>
-    /// Apre il wizard del remux in modalità Project sulla corsia: salva la configurazione nel Project; la card Remux ne ricalcola il
+    /// Apre il wizard del remux in modalità Project sulla fase: salva la configurazione nel Project; la card Remux ne ricalcola il
     /// lavoro solo se mostra quello del Project. Lo usano il passo Step e la card Remux con il lavoro del Project
     /// </summary>
     /// <param name="dialogs">Servizio dei dialog</param>
     /// <param name="jsModule">Modulo JS della pagina</param>
     /// <param name="orchestrator">Project</param>
-    /// <param name="laneId">Corsia</param>
+    /// <param name="laneId">Fase</param>
     /// <returns>Titolo per i toast, motivo per cui il wizard non si apre (vuoto se aperto) e true se la configurazione è salvata</returns>
     public static async Task<(string Title, string Warning, bool Saved)> ConfigureRemuxAsync(DialogService dialogs, IJSObjectReference jsModule,
         ProjectOrchestrator orchestrator, string laneId)
@@ -1416,7 +1416,7 @@
             return (title, AppText.T("web.toolbox.project.noPairs"), false);
 
         RemuxPreviewSnapshot snapshot = orchestrator.PreviewFor(lane.Id, options);
-        // I sottotitoli tradotti che il remux riceve: quelli della corsia e, nel primo remux, quelli tradotti dal Source
+        // I sottotitoli tradotti che il remux riceve: quelli della fase e, nel primo remux, quelli tradotti dal Source
         List<ProjectLane> remuxLanes = ProjectOrchestrator.RemuxLanes(project);
         List<ProjectLane> producers = new[] { lane == remuxLanes[0] && lane != project.SourceLane ? project.SourceLane : null, lane }
             .Where(item => item?.Translations.Count > 0).ToList();
@@ -1475,9 +1475,9 @@
     }
 
     /// <summary>
-    /// Configura il remux della corsia dal passo Step
+    /// Configura il remux della fase dal passo Step
     /// </summary>
-    /// <param name="lane">Corsia</param>
+    /// <param name="lane">Fase</param>
     private async Task ConfigureRemuxAsync(ProjectLane lane)
     {
         (string title, string warning, bool saved) = await ConfigureRemuxAsync(this.DialogService, this.JsModule, this.Orchestrator, lane.Id);

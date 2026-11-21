@@ -1,4 +1,4 @@
-/* Project: elenco dei Project salvati, passo File con corsie e coppie, passo Step con le corsie e il riepilogo di ogni step, matrice
+/* Project: elenco dei Project salvati, passo File con fasi e coppie, passo Step con le fasi e il riepilogo di ogni step, matrice
    episodi per step di Piano e Giro */
 
 .rf-project .rf-project-section {
@@ -45,7 +45,7 @@
     width: 14rem;
 }
 
-/* Pulsanti per aggiungere uno step sotto la corsia */
+/* Pulsanti per aggiungere uno step sotto la fase */
 .rf-project .rf-project-add {
     display: flex;
     gap: calc(var(--rz-gap) * 0.5);
@@ -67,7 +67,7 @@
     white-space: nowrap;
 }
 
-/* Matrice: intestazione a due righe con la corsia sopra i suoi step, un bordo dove comincia ogni gruppo */
+/* Matrice: intestazione a due righe con la fase sopra i suoi step, un bordo dove comincia ogni gruppo */
 .rf-project .rf-project-matrix .rz-grid-table thead th.rf-project-group {
     text-align: center;
     border-bottom: var(--rz-border-base-600);

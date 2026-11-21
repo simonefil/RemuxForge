@@ -60,7 +60,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>Video Source</summary>
         Source,
 
-        /// <summary>Video Lang di una corsia</summary>
+        /// <summary>Video Lang di una fase</summary>
         Lang,
 
         /// <summary>File finale</summary>
@@ -90,7 +90,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>Video Source</summary>
         Source,
 
-        /// <summary>Video Lang della corsia</summary>
+        /// <summary>Video Lang della fase</summary>
         Lang
     }
 
@@ -107,7 +107,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Episodio del Project: identificativo proprio, abbinamento per corsia, file prodotti e stato di ogni step
+    /// Episodio del Project: identificativo proprio, abbinamento per fase, file prodotti e stato di ogni step
     /// </summary>
     public class ProjectElement
     {
@@ -134,7 +134,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public bool Included { get; set; }
 
         /// <summary>
-        /// File Lang abbinato in ogni corsia
+        /// File Lang abbinato in ogni fase
         /// </summary>
         public List<ProjectLaneMatch> Matches { get; set; } = new List<ProjectLaneMatch>();
 
@@ -154,7 +154,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public List<ProjectStepState> StatesBeforeExclusion { get; set; } = new List<ProjectStepState>();
 
         /// <summary>
-        /// Lavoro fatto a mano sul remux di ogni corsia, rimesso alla riapertura del Project
+        /// Lavoro fatto a mano sul remux di ogni fase, rimesso alla riapertura del Project
         /// </summary>
         public List<ProjectRemuxWork> RemuxWork { get; set; } = new List<ProjectRemuxWork>();
 
@@ -162,14 +162,14 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// File Lang di un episodio in una corsia
+    /// File Lang di un episodio in una fase
     /// </summary>
     public class ProjectLaneMatch
     {
         #region Proprietà
 
         /// <summary>
-        /// Corsia
+        /// Fase
         /// </summary>
         public string LaneId { get; set; } = "";
 
@@ -244,12 +244,12 @@ namespace RemuxForge.Core.Toolbox.Projects
         public bool TrackForced { get; set; }
 
         /// <summary>
-        /// Corsia dello step che l'ha prodotto, vuota per gli step in fondo e per i file di partenza
+        /// Fase dello step che l'ha prodotto, vuota per gli step in fondo e per i file di partenza
         /// </summary>
         public string LaneId { get; set; } = "";
 
         /// <summary>
-        /// Estrazione o traduzione della corsia che l'ha prodotto, vuoto per gli altri step
+        /// Estrazione o traduzione della fase che l'ha prodotto, vuoto per gli altri step
         /// </summary>
         public string StepId { get; set; } = "";
 
@@ -299,7 +299,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Proprietà
 
         /// <summary>
-        /// Corsia dello step, vuota per gli step in fondo
+        /// Fase dello step, vuota per gli step in fondo
         /// </summary>
         public string LaneId { get; set; } = "";
 
@@ -309,7 +309,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectStepKind Step { get; set; }
 
         /// <summary>
-        /// Estrazione o traduzione della corsia, vuoto per gli altri step
+        /// Estrazione o traduzione della fase, vuoto per gli altri step
         /// </summary>
         public string StepId { get; set; } = "";
 
@@ -332,14 +332,14 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Lavoro fatto a mano sul remux di un episodio in una corsia: ritardi e mappa corretta con le durate che l'editor ha letto
+    /// Lavoro fatto a mano sul remux di un episodio in una fase: ritardi e mappa corretta con le durate che l'editor ha letto
     /// </summary>
     public class ProjectRemuxWork
     {
         #region Proprietà
 
         /// <summary>
-        /// Corsia
+        /// Fase
         /// </summary>
         public string LaneId { get; set; } = "";
 

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
-    /// Step di un Project: quelli di una corsia e quelli in fondo, eseguiti una volta sul risultato
+    /// Step di un Project: quelli di una fase e quelli in fondo, eseguiti una volta sul risultato
     /// </summary>
     public enum ProjectStepKind
     {
@@ -14,7 +14,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>Traduzione AI</summary>
         Translation,
 
-        /// <summary>Remux della corsia</summary>
+        /// <summary>Remux della fase</summary>
         Remux,
 
         /// <summary>Metadati da TVDB/TMDB</summary>
@@ -64,7 +64,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Project: file di partenza caricati una volta, corsie di step in catena e step in fondo fino al file finale
+    /// Project: file di partenza caricati una volta, fasi di step in catena e step in fondo fino al file finale
     /// </summary>
     public class Project
     {
@@ -76,7 +76,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public const int SCHEMA_VERSION = 1;
 
         /// <summary>
-        /// Identificativo della corsia Source
+        /// Identificativo della fase Source
         /// </summary>
         public const string SOURCE_LANE_ID = "source";
 
@@ -158,12 +158,12 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string DestinationFolder { get; set; }
 
         /// <summary>
-        /// Corsia Source: estrazioni e traduzioni dal Source, che entrano nel primo remux; senza corsie Lang ha il remux del solo Source
+        /// Fase Source: estrazioni e traduzioni dal Source, che entrano nel primo remux; senza fasi Lang ha il remux del solo Source
         /// </summary>
         public ProjectLane SourceLane { get; set; }
 
         /// <summary>
-        /// Corsie Lang nell'ordine della catena
+        /// Fasi Lang nell'ordine della catena
         /// </summary>
         public List<ProjectLane> Lanes { get; set; }
 
@@ -216,14 +216,14 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Corsia Lang: la cartella dei file da unire al Source e gli step che lavorano su quei file
+    /// Fase Lang: la cartella dei file da unire al Source e gli step che lavorano su quei file
     /// </summary>
     public class ProjectLane
     {
         #region Proprietà
 
         /// <summary>
-        /// Identificativo della corsia, stabile anche se la corsia cambia posto
+        /// Identificativo della fase, stabile anche se la fase cambia posto
         /// </summary>
         public string Id { get; set; } = "";
 
@@ -233,7 +233,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string LangPath { get; set; } = "";
 
         /// <summary>
-        /// Lingua dell'audio letta dai file della corsia, vuota prima della lettura delle tracce
+        /// Lingua dell'audio letta dai file della fase, vuota prima della lettura delle tracce
         /// </summary>
         public string Language { get; set; } = "";
 

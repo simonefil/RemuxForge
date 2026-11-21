@@ -3,14 +3,14 @@ using RemuxForge.Core.Toolbox.SubtitleTranslation;
 namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
-    /// Traduzione di una corsia: l'impostazione salvata dalla card Traduzione e il lavoro che il giro crea con i sottotitoli estratti
+    /// Traduzione di una fase: l'impostazione salvata dalla card Traduzione e il lavoro che il giro crea con i sottotitoli estratti
     /// </summary>
     public class ProjectTranslationConfiguration
     {
         #region Proprietà
 
         /// <summary>
-        /// Identificativo dello step nella corsia
+        /// Identificativo dello step nella fase
         /// </summary>
         public string Id { get; set; } = "";
 

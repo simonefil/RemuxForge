@@ -339,7 +339,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// mostrato vive solo in memoria, con i sottotitoli che l'estrazione scriverà come file. Il lavoro aperto prima si riapre all'uscita
         /// </summary>
         /// <param name="settings">Impostazione salvata nel Project, null per una nuova</param>
-        /// <param name="plannedFiles">Sottotitoli che l'estrazione della corsia scriverà</param>
+        /// <param name="plannedFiles">Sottotitoli che l'estrazione della fase scriverà</param>
         /// <param name="logLine">Riga di log</param>
         public void LoadProjectSettings(TranslationTaskSettings settings, List<string> plannedFiles, string logLine)
         {

@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
-    /// Estrazione di una corsia salvata dalla card Estrazione: la scelta delle tracce e, per ogni video letto dalla card, le tracce che
+    /// Estrazione di una fase salvata dalla card Estrazione: la scelta delle tracce e, per ogni video letto dalla card, le tracce che
     /// la scelta prendeva al salvataggio. Il giro rilegge i video e applica la scelta; le tracce salvate dicono cosa aspettarsi
     /// </summary>
     public class ProjectExtractionConfiguration
@@ -15,7 +15,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Proprietà
 
         /// <summary>
-        /// Identificativo dello step nella corsia
+        /// Identificativo dello step nella fase
         /// </summary>
         public string Id { get; set; } = "";
 
@@ -81,7 +81,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Video della corsia nell'estrazione salvata, con le tracce scelte
+    /// Video della fase nell'estrazione salvata, con le tracce scelte
     /// </summary>
     public class ProjectExtractionVideo
     {

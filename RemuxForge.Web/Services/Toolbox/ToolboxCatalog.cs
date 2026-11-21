@@ -29,12 +29,12 @@ namespace RemuxForge.Web.Services.Toolbox
         public const string RENAME_CARD_ID = "rename";
 
         /// <summary>
-        /// Identificativo della card Estrazione, che il Project apre per l'estrazione di una corsia
+        /// Identificativo della card Estrazione, che il Project apre per l'estrazione di una fase
         /// </summary>
         public const string TRACK_EXTRACTION_CARD_ID = "track-extraction";
 
         /// <summary>
-        /// Identificativo della card Traduzione, che il Project apre per la traduzione di una corsia
+        /// Identificativo della card Traduzione, che il Project apre per la traduzione di una fase
         /// </summary>
         public const string SUBTITLE_TRANSLATION_CARD_ID = "subtitle-translation";
 

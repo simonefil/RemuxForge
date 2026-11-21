@@ -615,7 +615,7 @@ namespace RemuxForge.Web.Components.Pages
                 this.OpenCard(session.CardId);
                 if (session.CardId == Options.MODE_REMUX && session.Mode == ProjectCardMode.Episode)
                 {
-                    // La card mostra il lavoro della corsia della cella, con le sue analisi
+                    // La card mostra il lavoro della fase della cella, con le sue analisi
                     this.ProjectOrchestrator.ShowRemuxLane(session.LaneId);
                     int index = this.ProjectOrchestrator.FindRemuxRecordIndex(session.ElementId);
                     this._records = this.Orchestrator.GetRecords();
@@ -644,12 +644,12 @@ namespace RemuxForge.Web.Components.Pages
                 }
                 else if (session.CardId == ToolboxCatalog.TRACK_EXTRACTION_CARD_ID)
                 {
-                    // La card mostra i video della corsia, con la scelta salvata
+                    // La card mostra i video della fase, con la scelta salvata
                     this.ProjectOrchestrator.LoadExtractionCard(session.LaneId, session.StepId);
                 }
                 else if (session.CardId == ToolboxCatalog.SUBTITLE_TRANSLATION_CARD_ID)
                 {
-                    // Configura mostra l'impostazione della corsia, l'episodio il lavoro di traduzione del Project
+                    // Configura mostra l'impostazione della fase, l'episodio il lavoro di traduzione del Project
                     if (session.Mode == ProjectCardMode.Episode)
                         this.ProjectOrchestrator.LoadTranslationTask(session.LaneId, session.StepId);
                     else
@@ -2648,7 +2648,7 @@ namespace RemuxForge.Web.Components.Pages
         {
             try
             {
-                // Con il lavoro di un Project il wizard configura la sua corsia: salva nel Project e ricalcola il lavoro
+                // Con il lavoro di un Project il wizard configura la sua fase: salva nel Project e ricalcola il lavoro
                 string laneId = this.ProjectOrchestrator.RemuxLaneId;
                 if (laneId.Length > 0)
                 {

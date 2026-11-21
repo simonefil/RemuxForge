@@ -39,7 +39,7 @@ namespace RemuxForge.Web.Services.Toolbox
         private const string TEXT_PREFIX = "web.toolbox.project";
 
         /// <summary>
-        /// Corsia degli stati degli step in fondo, che lavorano sul risultato e non su una corsia
+        /// Fase degli stati degli step in fondo, che lavorano sul risultato e non su una fase
         /// </summary>
         private const string FINAL_LANE_ID = "";
 
@@ -49,7 +49,7 @@ namespace RemuxForge.Web.Services.Toolbox
         private const string WORK_FOLDER = "work";
 
         /// <summary>
-        /// Prefisso della cartella dentro la destinazione con i video intermedi delle corsie prima dell'ultima, seguito
+        /// Prefisso della cartella dentro la destinazione con i video intermedi delle fasi prima dell'ultima, seguito
         /// dall'identificativo del Project
         /// </summary>
         private const string INTERMEDIATE_FOLDER_PREFIX = "remuxforge-";
@@ -98,7 +98,7 @@ namespace RemuxForge.Web.Services.Toolbox
         private readonly RenameOrchestrator _rename;
 
         /// <summary>
-        /// Card Estrazione, che il Project apre sui video di una corsia
+        /// Card Estrazione, che il Project apre sui video di una fase
         /// </summary>
         private readonly TrackExtractionOrchestrator _extraction;
 
@@ -113,12 +113,12 @@ namespace RemuxForge.Web.Services.Toolbox
         private Project _project;
 
         /// <summary>
-        /// File Lang di ogni corsia, per la scelta a mano
+        /// File Lang di ogni fase, per la scelta a mano
         /// </summary>
         private readonly Dictionary<string, List<string>> _langFiles;
 
         /// <summary>
-        /// Ultima lettura delle tracce di ogni corsia con la sua richiesta, riusata dal wizard finché coppie e cartelle non cambiano
+        /// Ultima lettura delle tracce di ogni fase con la sua richiesta, riusata dal wizard finché coppie e cartelle non cambiano
         /// </summary>
         private readonly Dictionary<string, (RemuxPreviewRequest Request, RemuxPreviewSnapshot Snapshot)> _previews;
 
@@ -128,34 +128,34 @@ namespace RemuxForge.Web.Services.Toolbox
         private bool _remuxTaken;
 
         /// <summary>
-        /// Corsia di cui la card Remux mostra il lavoro
+        /// Fase di cui la card Remux mostra il lavoro
         /// </summary>
         private string _remuxLaneId;
 
         /// <summary>
-        /// Lavoro del remux delle altre corsie, staccato dalla card con le sue analisi finché la corsia non torna nella card
+        /// Lavoro del remux delle altre fasi, staccato dalla card con le sue analisi finché la fase non torna nella card
         /// </summary>
         private readonly Dictionary<string, RemuxWork> _remuxWorks;
 
         /// <summary>
-        /// Episodi di una corsia (chiave di WorkKey) il cui lavoro a mano salvato non è ancora stato rimesso nella card Remux: il loro
+        /// Episodi di una fase (chiave di WorkKey) il cui lavoro a mano salvato non è ancora stato rimesso nella card Remux: il loro
         /// stato nella card non lo sostituisce
         /// </summary>
         private readonly HashSet<string> _unrestored;
 
         /// <summary>
-        /// Episodi di una corsia (chiave di WorkKey) interrotti da uno stop: tornano al punto di prima e l'errore che lo stop lascia
+        /// Episodi di una fase (chiave di WorkKey) interrotti da uno stop: tornano al punto di prima e l'errore che lo stop lascia
         /// nella card non li sostituisce finché un'azione li riprende
         /// </summary>
         private readonly HashSet<string> _interrupted;
 
         /// <summary>
-        /// Durate lette dall'editor per la mappa corretta di ogni episodio di una corsia (chiave di WorkKey)
+        /// Durate lette dall'editor per la mappa corretta di ogni episodio di una fase (chiave di WorkKey)
         /// </summary>
         private readonly Dictionary<string, (double Source, double Language, double Tail)> _editMapDurations;
 
         /// <summary>
-        /// Corsie il cui lavoro di traduzione ha il glossario da approvare: «Prosegui» resta spento finché ce n'è una
+        /// Fasi il cui lavoro di traduzione ha il glossario da approvare: «Prosegui» resta spento finché ce n'è una
         /// </summary>
         private readonly HashSet<string> _pendingGlossaries;
 
@@ -221,7 +221,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Crea un Project nuovo con una corsia Lang e lo apre; su disco nasce alla prima modifica
+        /// Crea un Project nuovo con una fase Lang e lo apre; su disco nasce alla prima modifica
         /// </summary>
         public void NewProject()
         {
@@ -331,7 +331,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 this._store.Delete(project.Id);
             }
 
-            // I video intermedi delle corsie stanno nella destinazione, nella cartella del Project e in nient'altro
+            // I video intermedi delle fasi stanno nella destinazione, nella cartella del Project e in nient'altro
             string intermediates = IntermediateRoot(project);
             try
             {
@@ -367,9 +367,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Cambia il file o la cartella Lang di una corsia: abbinamenti e lingua valgono dalla prossima rilettura dei file
+        /// Cambia il file o la cartella Lang di una fase: abbinamenti e lingua valgono dalla prossima rilettura dei file
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="path">File o cartella Lang</param>
         public void SetLanePath(string laneId, string path)
         {
@@ -384,7 +384,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Aggiunge una corsia Lang in fondo alla catena, prima dell'avvio del giro
+        /// Aggiunge una fase Lang in fondo alla catena, prima dell'avvio del giro
         /// </summary>
         public void AddLane()
         {
@@ -396,9 +396,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Sposta una corsia Lang di un posto nella catena, prima dell'avvio del giro
+        /// Sposta una fase Lang di un posto nella catena, prima dell'avvio del giro
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="offset">-1 per salire, 1 per scendere</param>
         public void MoveLane(string laneId, int offset)
         {
@@ -413,10 +413,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Toglie una corsia Lang con i suoi abbinamenti e i suoi step, prima dell'avvio del giro; senza corsie Lang il remux è quello del
+        /// Toglie una fase Lang con i suoi abbinamenti e i suoi step, prima dell'avvio del giro; senza fasi Lang il remux è quello del
         /// solo Source
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         public void RemoveLane(string laneId)
         {
             string label = "";
@@ -477,7 +477,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// senza abbinamento entra negli step con la sua prima scelta
         /// </summary>
         /// <param name="elementId">Episodio</param>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="langPath">File Lang scelto</param>
         public void SetManualMatch(string elementId, string laneId, string langPath)
         {
@@ -501,7 +501,7 @@ namespace RemuxForge.Web.Services.Toolbox
 
         /// <summary>
         /// Rilegge file e tracce: abbina Source e Lang con lo scanner del remux, conserva identità, spunte e abbinamenti a mano degli
-        /// episodi che restano, legge le tracce delle coppie spuntate e la lingua della corsia
+        /// episodi che restano, legge le tracce delle coppie spuntate e la lingua della fase
         /// </summary>
         /// <returns>Messaggio d'errore, vuoto se la lettura è partita</returns>
         public string Reread()
@@ -535,11 +535,11 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Opzioni con cui il wizard del remux configura una corsia: la configurazione salvata, o le opzioni correnti della card Remux la
+        /// Opzioni con cui il wizard del remux configura una fase: la configurazione salvata, o le opzioni correnti della card Remux la
         /// prima volta, con file, coppie spuntate e destinazione del Project
         /// </summary>
-        /// <param name="laneId">Corsia</param>
-        /// <returns>Opzioni per il wizard, null se la corsia non esiste</returns>
+        /// <param name="laneId">Fase</param>
+        /// <returns>Opzioni per il wizard, null se la fase non esiste</returns>
         public Options BuildRemuxOptions(string laneId)
         {
             Project project = this.CurrentProject;
@@ -566,7 +566,7 @@ namespace RemuxForge.Web.Services.Toolbox
             options.DestinationFolder = LaneDestination(project, lane);
             options.Overwrite = false;
             options.ExternalSubtitleFolder = "";
-            // I sottotitoli tradotti dagli step li dà il Project, episodio per episodio: quelli della corsia e, nel primo remux, quelli
+            // I sottotitoli tradotti dagli step li dà il Project, episodio per episodio: quelli della fase e, nel primo remux, quelli
             // tradotti dal Source
             options.ExternalSubtitlesSupplied = lane.Translations.Count > 0 || (lane == RemuxLanes(project)[0] && project.SourceLane.Translations.Count > 0);
             options.ExplicitPairs = this.PairsOf(project, lane.Id);
@@ -579,9 +579,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Ultima lettura delle tracce di una corsia, se vale ancora per le opzioni del wizard
+        /// Ultima lettura delle tracce di una fase, se vale ancora per le opzioni del wizard
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="options">Opzioni del wizard</param>
         /// <returns>Lettura riusabile, null se manca o non vale più</returns>
         public RemuxPreviewSnapshot PreviewFor(string laneId, Options options)
@@ -596,10 +596,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Legge le tracce di una corsia con la configurazione del remux salvata quando in questa apertura manca una lettura che valga:
+        /// Legge le tracce di una fase con la configurazione del remux salvata quando in questa apertura manca una lettura che valga:
         /// servono alle tracce previste dei file che il Project creerà
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         public async Task ReadPreviewAsync(string laneId)
         {
             ProjectLane lane = (this.CurrentProject == null ? null : StepLanes(this.CurrentProject).Find(item => item.Id == laneId));
@@ -620,7 +620,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <summary>
         /// Valida e salva nel Project la configurazione del remux costruita dal wizard, senza toccare la card Remux
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="draft">Configurazione del wizard</param>
         /// <returns>Esito per il wizard</returns>
         public async Task<RemuxApplyResult> SaveRemuxConfiguration(string laneId, RemuxConfigurationDraft draft)
@@ -654,7 +654,7 @@ namespace RemuxForge.Web.Services.Toolbox
             });
 
             this.AppendLog(AppText.F(TEXT_PREFIX + ".remuxSaved", label));
-            // La card Remux che ha il lavoro della corsia lo ricalcola con le classi di cambio di sempre
+            // La card Remux che ha il lavoro della fase lo ricalcola con le classi di cambio di sempre
             if (saved != null && this.ShowRemuxLane(laneId))
             {
                 ConstrainLane(changed, saved, draft.Options);
@@ -664,9 +664,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// File Lang di una corsia, per la scelta a mano
+        /// File Lang di una fase, per la scelta a mano
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <returns>Percorsi dei file, vuoto se la cartella non si legge</returns>
         public List<string> LangFiles(string laneId)
         {
@@ -697,10 +697,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Nome della corsia con il suo numero e la lingua letta, per esempio «Lang 1 · ita»
+        /// Nome della fase con il suo numero e la lingua letta, per esempio «Lang 1 · ita»
         /// </summary>
-        /// <param name="lane">Corsia</param>
-        /// <returns>Nome della corsia</returns>
+        /// <param name="lane">Fase</param>
+        /// <returns>Nome della fase</returns>
         public string LaneLabel(ProjectLane lane)
         {
             if (lane.Id == Project.SOURCE_LANE_ID)
@@ -712,10 +712,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Abbinamento di un episodio in una corsia, creato vuoto se manca
+        /// Abbinamento di un episodio in una fase, creato vuoto se manca
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <returns>Abbinamento</returns>
         public static ProjectLaneMatch MatchOf(ProjectElement element, string laneId)
         {
@@ -762,7 +762,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Rifà il remux di un solo episodio fermo: il mux se l'analisi c'è, altrimenti l'analisi
         /// </summary>
         /// <param name="elementId">Episodio</param>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <returns>Motivo per cui non parte, vuoto se è partito</returns>
         public string RetryRemux(string elementId, string laneId)
         {
@@ -1076,14 +1076,14 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Salva un'estrazione di una corsia dalla card Estrazione: la scelta e le tracce che prende nei video letti. Gli episodi fermi
+        /// Salva un'estrazione di una fase dalla card Estrazione: la scelta e le tracce che prende nei video letti. Gli episodi fermi
         /// in quell'estrazione tornano in attesa
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="stepId">Estrazione da cambiare, vuoto per aggiungerne una</param>
         /// <param name="settings">Scelta della card</param>
         /// <param name="videos">Video letti dalla card con le loro tracce</param>
-        /// <returns>Estrazione salvata, vuoto se la corsia non c'è più</returns>
+        /// <returns>Estrazione salvata, vuoto se la fase non c'è più</returns>
         public string SaveExtraction(string laneId, string stepId, TrackExtractionSettings settings, List<(string Path, List<ExtractableTrack> Tracks)> videos)
         {
             string label = "";
@@ -1122,9 +1122,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Toglie un'estrazione da una corsia, solo prima dell'avvio del giro; l'ultima resta finché la corsia traduce
+        /// Toglie un'estrazione da una fase, solo prima dell'avvio del giro; l'ultima resta finché la fase traduce
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="stepId">Estrazione</param>
         public void RemoveExtraction(string laneId, string stepId)
         {
@@ -1145,10 +1145,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Apre la card Estrazione sui video di una corsia: i file degli episodi spuntati e non esclusi, ciascuno con la sua cartella di
+        /// Apre la card Estrazione sui video di una fase: i file degli episodi spuntati e non esclusi, ciascuno con la sua cartella di
         /// lavoro, e la scelta salvata dell'estrazione
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="stepId">Estrazione, vuoto per una nuova</param>
         public void LoadExtractionCard(string laneId, string stepId)
         {
@@ -1175,10 +1175,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Stato di un episodio in un'estrazione della corsia
+        /// Stato di un episodio in un'estrazione della fase
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="extraction">Estrazione</param>
         /// <returns>Stato</returns>
         public static ProjectStepState ExtractionState(ProjectElement element, ProjectLane lane, ProjectExtractionConfiguration extraction)
@@ -1187,9 +1187,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Salva in una corsia con estrazioni una traduzione impostata dalla card, finché il giro non ne ha creato il lavoro
+        /// Salva in una fase con estrazioni una traduzione impostata dalla card, finché il giro non ne ha creato il lavoro
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="stepId">Traduzione da cambiare, vuoto per aggiungerne una</param>
         /// <param name="settings">Impostazione della card</param>
         /// <returns>Traduzione salvata, vuoto se il suo lavoro è già nato</returns>
@@ -1221,9 +1221,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Toglie una traduzione da una corsia, solo prima dell'avvio del giro
+        /// Toglie una traduzione da una fase, solo prima dell'avvio del giro
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="stepId">Traduzione</param>
         public void RemoveTranslation(string laneId, string stepId)
         {
@@ -1243,11 +1243,11 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Apre la card Traduzione sull'impostazione di una traduzione della corsia, senza aprire né creare lavori: come file i sottotitoli
+        /// Apre la card Traduzione sull'impostazione di una traduzione della fase, senza aprire né creare lavori: come file i sottotitoli
         /// di testo che le estrazioni salvate scriveranno nelle cartelle di lavoro, con i nomi che danno loro le estrazioni. Una traduzione
-        /// nuova parte dalla lingua dei sottotitoli estratti verso quella della corsia
+        /// nuova parte dalla lingua dei sottotitoli estratti verso quella della fase
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="stepId">Traduzione, vuoto per una nuova</param>
         public void LoadTranslationCard(string laneId, string stepId)
         {
@@ -1289,9 +1289,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Apre nella card Traduzione il lavoro di una traduzione della corsia, per lavorare su un episodio
+        /// Apre nella card Traduzione il lavoro di una traduzione della fase, per lavorare su un episodio
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="stepId">Traduzione</param>
         public void LoadTranslationTask(string laneId, string stepId)
         {
@@ -1305,7 +1305,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// File del lavoro di traduzione aperto nella card che traduce il sottotitolo di un episodio
         /// </summary>
         /// <param name="elementId">Episodio</param>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="stepId">Traduzione</param>
         /// <returns>Identificativo del file, vuoto se l'episodio non è nel lavoro aperto</returns>
         public string TranslationFileId(string elementId, string laneId, string stepId)
@@ -1327,7 +1327,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Manda al mux senza il sottotitolo tradotto un episodio per cui una traduzione non lo produce
         /// </summary>
         /// <param name="elementId">Episodio</param>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="stepId">Traduzione</param>
         /// <returns>Motivo per cui non parte, vuoto se è partito</returns>
         public string ProceedWithoutSubtitle(string elementId, string laneId, string stepId)
@@ -1354,11 +1354,11 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Rifà le estrazioni della corsia di un episodio a cui manca il sottotitolo da tradurre; un lavoro di traduzione già nato non lo
+        /// Rifà le estrazioni della fase di un episodio a cui manca il sottotitolo da tradurre; un lavoro di traduzione già nato non lo
         /// riceve più
         /// </summary>
         /// <param name="elementId">Episodio</param>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <returns>Motivo per cui non parte, vuoto se è partito</returns>
         public string RetryExtraction(string elementId, string laneId)
         {
@@ -1370,10 +1370,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Stato di un episodio in una traduzione della corsia
+        /// Stato di un episodio in una traduzione della fase
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="translation">Traduzione</param>
         /// <returns>Stato</returns>
         public static ProjectStepState TranslationState(ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
@@ -1388,7 +1388,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         /// <param name="project">Project</param>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="translation">Traduzione</param>
         /// <returns>True se attende la scelta</returns>
         public static bool MissingSubtitle(Project project, ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
@@ -1403,7 +1403,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// quelle che le estrazioni salvate prendono dal video dell'episodio
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="translation">Traduzione</param>
         /// <returns>Testo breve, vuoto se il sottotitolo arriverà o se le estrazioni segnalano già il loro problema</returns>
         public static string TranslationGap(ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
@@ -1495,7 +1495,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Stato dello step fermo, null se l'episodio non è fermo</returns>
         public static ProjectStepState StuckState(Project project, ProjectElement element)
         {
-            // Le corsie nell'ordine della catena: si ferma la prima che non può andare avanti
+            // Le fasi nell'ordine della catena: si ferma la prima che non può andare avanti
             List<ProjectLane> remuxLanes = RemuxLanes(project);
             foreach (ProjectLane lane in StepLanes(project))
             {
@@ -1521,7 +1521,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Nome di uno step per tabella, log e toast; il remux con la sua corsia
+        /// Nome di uno step per tabella, log e toast; il remux con la sua fase
         /// </summary>
         /// <param name="state">Stato dello step</param>
         /// <returns>Nome</returns>
@@ -1537,7 +1537,7 @@ namespace RemuxForge.Web.Services.Toolbox
 
         /// <summary>
         /// File che il Project creerà, come righe «Da creare» della card Metadata: percorso nella destinazione e tracce audio e sottotitoli
-        /// previste dalla configurazione del remux sull'ultima lettura delle tracce della corsia
+        /// previste dalla configurazione del remux sull'ultima lettura delle tracce della fase
         /// </summary>
         /// <returns>Righe, vuoto senza Project</returns>
         public List<MkvMetadataRecord> PlannedMetadataRecords()
@@ -1561,8 +1561,8 @@ namespace RemuxForge.Web.Services.Toolbox
                 record.FileInfo.FileName = Path.GetFileName(path);
                 records.Add(record);
 
-                // Tracce della coppia nella lettura di ogni corsia, risolte con la selezione del remux come fa il mux: prima l'audio, poi i
-                // sottotitoli; il Source della prima corsia, poi le tracce Lang di una corsia dopo l'altra, che il mux aggiunge in coda
+                // Tracce della coppia nella lettura di ogni fase, risolte con la selezione del remux come fa il mux: prima l'audio, poi i
+                // sottotitoli; il Source della prima fase, poi le tracce Lang di una fase dopo l'altra, che il mux aggiunge in coda
                 List<TrackInfo> audio = new List<TrackInfo>();
                 List<TrackInfo> subtitles = new List<TrackInfo>();
                 foreach (ProjectLane lane in RemuxLanes(project))
@@ -1670,11 +1670,11 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Mette nella card Remux il lavoro di una corsia tenuto da parte, con le sue analisi, e mette da parte quello della corsia che
+        /// Mette nella card Remux il lavoro di una fase tenuto da parte, con le sue analisi, e mette da parte quello della fase che
         /// c'era; a card libera
         /// </summary>
-        /// <param name="laneId">Corsia</param>
-        /// <returns>True se la card mostra il lavoro della corsia</returns>
+        /// <param name="laneId">Fase</param>
+        /// <returns>True se la card mostra il lavoro della fase</returns>
         public bool ShowRemuxLane(string laneId)
         {
             RemuxWork work;
@@ -1690,7 +1690,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     return false;
                 taken = this._remuxTaken;
                 current = this._remuxLaneId;
-                // Durante lo scambio la card non è del Project: i suoi episodi non si leggono come quelli di una corsia sbagliata
+                // Durante lo scambio la card non è del Project: i suoi episodi non si leggono come quelli di una fase sbagliata
                 this._remuxTaken = false;
             }
 
@@ -1717,10 +1717,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Ultima corsia della catena: il suo remux scrive il file finale, su cui lavorano gli step in fondo
+        /// Ultima fase della catena: il suo remux scrive il file finale, su cui lavorano gli step in fondo
         /// </summary>
         /// <param name="project">Project</param>
-        /// <returns>Corsia</returns>
+        /// <returns>Fase</returns>
         public static ProjectLane ResultLane(Project project)
         {
             List<ProjectLane> lanes = RemuxLanes(project);
@@ -1728,10 +1728,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Corsie con i loro step, nell'ordine del giro: la corsia Source, poi le corsie Lang
+        /// Fasi con i loro step, nell'ordine del giro: la fase Source, poi le fasi Lang
         /// </summary>
         /// <param name="project">Project</param>
-        /// <returns>Corsie</returns>
+        /// <returns>Fasi</returns>
         public static List<ProjectLane> StepLanes(Project project)
         {
             List<ProjectLane> lanes = new List<ProjectLane> { project.SourceLane };
@@ -1740,10 +1740,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Corsie con un remux, nell'ordine della catena: le corsie Lang, o la corsia Source quando non ce ne sono
+        /// Fasi con un remux, nell'ordine della catena: le fasi Lang, o la fase Source quando non ce ne sono
         /// </summary>
         /// <param name="project">Project</param>
-        /// <returns>Corsie</returns>
+        /// <returns>Fasi</returns>
         public static List<ProjectLane> RemuxLanes(Project project)
         {
             return project.Lanes.Count > 0 ? project.Lanes : new List<ProjectLane> { project.SourceLane };
@@ -1765,9 +1765,9 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Stato di un episodio in uno step, creato in attesa se manca
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="laneId">Corsia dello step</param>
+        /// <param name="laneId">Fase dello step</param>
         /// <param name="step">Step</param>
-        /// <param name="stepId">Estrazione o traduzione della corsia, vuoto per gli altri step</param>
+        /// <param name="stepId">Estrazione o traduzione della fase, vuoto per gli altri step</param>
         /// <returns>Stato</returns>
         public static ProjectStepState StateOf(ProjectElement element, string laneId, ProjectStepKind step, string stepId = "")
         {
@@ -1785,7 +1785,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Nome del file che il remux scrive per un episodio, relativo alla destinazione: quello già scritto se c'è
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <returns>Percorso relativo alla destinazione</returns>
         public string FinalName(ProjectElement element, ProjectLane lane)
         {
@@ -1847,7 +1847,7 @@ namespace RemuxForge.Web.Services.Toolbox
             if (project == null)
                 return;
             List<ProjectElement> included = project.Elements.FindAll(element => element.Included);
-            // Manca un ingresso anche all'episodio in cui l'estrazione di una corsia non trova tracce
+            // Manca un ingresso anche all'episodio in cui l'estrazione di una fase non trova tracce
             int missing = included.Count(element => StepLanes(project).Exists(lane => MatchOf(element, lane.Id).LangPath is string langPath &&
                 (langPath.Length == 0 || lane.Extractions.Exists(extraction => !(extraction.VideoOf(Path.GetFullPath(langPath))?.Tracks.Count > 0)) ||
                 lane.Translations.Exists(translation => TranslationGap(element, lane, translation).Length > 0))));
@@ -1919,9 +1919,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Legge i file Lang della corsia per la scelta a mano; un file Lang singolo è l'unica scelta
+        /// Legge i file Lang della fase per la scelta a mano; un file Lang singolo è l'unica scelta
         /// </summary>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         private void ReadLangFiles(ProjectLane lane)
         {
             List<string> files = new List<string>();
@@ -1943,10 +1943,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Coppie spuntate di una corsia per lo scanner del remux, nell'ordine dell'elenco
+        /// Coppie spuntate di una fase per lo scanner del remux, nell'ordine dell'elenco
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <returns>Coppie, con il Lang vuoto per un episodio senza abbinamento</returns>
         private List<RemuxExplicitPair> PairsOf(Project project, string laneId)
         {
@@ -1972,12 +1972,12 @@ namespace RemuxForge.Web.Services.Toolbox
             try
             {
                 HashSet<string> files = new HashSet<string>(StringComparer.Ordinal);
-                // Senza corsie Lang gli episodi vengono dal Source da solo, che lo scanner abbina a sé stesso
+                // Senza fasi Lang gli episodi vengono dal Source da solo, che lo scanner abbina a sé stesso
                 foreach (ProjectLane lane in RemuxLanes(project))
                     this.MatchLane(project, lane);
                 lock (this.StateLock)
                 {
-                    // La corsia Source lavora sul Source stesso
+                    // La fase Source lavora sul Source stesso
                     foreach (ProjectElement element in project.Elements)
                         MatchOf(element, Project.SOURCE_LANE_ID).LangPath = element.SourcePath;
                 }
@@ -1990,7 +1990,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     this._store.Save(project);
                 }
 
-                // Una coppia è abbinata quando ha il file Lang in ogni corsia
+                // Una coppia è abbinata quando ha il file Lang in ogni fase
                 int matched = project.Elements.Count(element => project.Lanes.TrueForAll(lane => MatchOf(element, lane.Id).LangPath.Length > 0));
                 this.AppendLog(AppText.F(TEXT_PREFIX + ".rereadDone", project.Elements.Count, matched, project.Elements.Count - matched));
             }
@@ -2006,10 +2006,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Abbina per pattern i Source ai file Lang di una corsia e fonde il risultato con gli episodi già presenti
+        /// Abbina per pattern i Source ai file Lang di una fase e fonde il risultato con gli episodi già presenti
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         private void MatchLane(Project project, ProjectLane lane)
         {
             Options scan = new Options()
@@ -2063,11 +2063,11 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Legge le tracce delle coppie spuntate di una corsia, la tiene per il wizard e ne ricava la lingua: quella dell'audio presente
+        /// Legge le tracce delle coppie spuntate di una fase, la tiene per il wizard e ne ricava la lingua: quella dell'audio presente
         /// nel maggior numero di file Lang
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <returns>File letti</returns>
         private List<string> ReadTracks(Project project, ProjectLane lane)
         {
@@ -2159,7 +2159,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 {
                     if (mode == RunMode.Start)
                     {
-                        // Primo avvio: gli episodi spuntati in attesa in ogni corsia, quelli senza file Lang fermi con il motivo
+                        // Primo avvio: gli episodi spuntati in attesa in ogni fase, quelli senza file Lang fermi con il motivo
                         foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, ResultLane(project))))
                         {
                             foreach (ProjectLane lane in StepLanes(project))
@@ -2200,9 +2200,9 @@ namespace RemuxForge.Web.Services.Toolbox
                             foreach (ProjectStepState state in running)
                                 state.Status = ProjectStepStatus.Pending;
                         }
-                        // Prima di riprendere la card Remux, corsia per corsia: gli episodi muxati il cui risultato (percorso, dimensione e
+                        // Prima di riprendere la card Remux, fase per fase: gli episodi muxati il cui risultato (percorso, dimensione e
                         // data) è ancora quello restano fatti, gli altri già toccati tornano in attesa e la loro analisi si ricalcola, e con
-                        // loro le corsie che seguono, che muxano dal loro Risultato; il lavoro a mano salvato aspetta di essere rimesso
+                        // loro le fasi che seguono, che muxano dal loro Risultato; il lavoro a mano salvato aspetta di essere rimesso
                         foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, ResultLane(project))))
                         {
                             bool chain = true;
@@ -2253,8 +2253,8 @@ namespace RemuxForge.Web.Services.Toolbox
                     }
                 }
 
-                // Le analisi di tutte le corsie, una dopo l'altra, ciascuna nel suo lavoro della card Remux: valgono contro il Source anche
-                // per le corsie che muxeranno dal Risultato della precedente
+                // Le analisi di tutte le fasi, una dopo l'altra, ciascuna nel suo lavoro della card Remux: valgono contro il Source anche
+                // per le fasi che muxeranno dal Risultato della precedente
                 bool analyzed = false;
                 foreach (ProjectLane lane in remuxLanes)
                 {
@@ -2288,7 +2288,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 bool mux;
                 if (analyzed)
                 {
-                    // Fermata dopo l'analisi: con AUTO remux si prosegue solo se nessuna analisi, in nessuna corsia, è in errore
+                    // Fermata dopo l'analisi: con AUTO remux si prosegue solo se nessuna analisi, in nessuna fase, è in errore
                     bool autoRemux;
                     bool failed;
                     lock (this.StateLock)
@@ -2320,7 +2320,7 @@ namespace RemuxForge.Web.Services.Toolbox
 
                 if (mux)
                 {
-                    // Prima le traduzioni e gli export di tutte le corsie, poi il mux corsia dopo corsia
+                    // Prima le traduzioni e gli export di tutte le fasi, poi il mux fase dopo fase
                     this.SavePhase(project, ProjectRunPhase.Mux);
                     Dictionary<string, List<ProjectElement>> rewrite = StepLanes(project).ToDictionary(lane => lane.Id, lane => new List<ProjectElement>(), StringComparer.Ordinal);
                     foreach ((ProjectLane lane, ProjectTranslationConfiguration translation) in StepLanes(project).SelectMany(lane => lane.Translations.Select(translation => (lane, translation))))
@@ -2376,12 +2376,12 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Mette nella card Remux il lavoro di una corsia: quello tenuto da parte o, la prima volta, la configurazione salvata applicata
+        /// Mette nella card Remux il lavoro di una fase: quello tenuto da parte o, la prima volta, la configurazione salvata applicata
         /// alla card. Se non riesce il giro si ferma con il motivo
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
-        /// <returns>True se la card ha il lavoro della corsia</returns>
+        /// <param name="lane">Fase</param>
+        /// <returns>True se la card ha il lavoro della fase</returns>
         private bool UseRemuxLaneOrStop(Project project, ProjectLane lane)
         {
             string reason = "";
@@ -2421,12 +2421,12 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Muxa nella card Remux, che ha il lavoro della corsia, gli episodi dati che possono: non quelli che aspettano il sottotitolo
-        /// tradotto né quelli il cui Risultato della corsia precedente non è fatto. Un episodio la cui analisi la card non ha più la rifà
+        /// Muxa nella card Remux, che ha il lavoro della fase, gli episodi dati che possono: non quelli che aspettano il sottotitolo
+        /// tradotto né quelli il cui Risultato della fase precedente non è fatto. Un episodio la cui analisi la card non ha più la rifà
         /// prima, con il lavoro a mano salvato
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="candidates">Episodi da muxare</param>
         /// <returns>False se il giro si è fermato</returns>
         private bool MuxLane(Project project, ProjectLane lane, List<ProjectElement> candidates)
@@ -2477,7 +2477,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         /// <param name="project">Project aperto alla partenza</param>
         /// <param name="elementId">Episodio</param>
-        /// <param name="laneId">Corsia dello step, vuota per gli step in fondo</param>
+        /// <param name="laneId">Fase dello step, vuota per gli step in fondo</param>
         /// <param name="step">Step da rifare</param>
         private void RunRetry(Project project, string elementId, string laneId, ProjectStepKind step)
         {
@@ -2527,7 +2527,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         return;
                     }
 
-                    // Il Risultato rifatto supera quelli delle corsie che seguono, che si rimuxano da lui
+                    // Il Risultato rifatto supera quelli delle fasi che seguono, che si rimuxano da lui
                     foreach (ProjectLane next in RemuxLanes(project).Skip(RemuxLanes(project).IndexOf(lane) + 1))
                     {
                         bool superseded;
@@ -2608,12 +2608,12 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Estrae le tracce degli episodi in attesa in un'estrazione della corsia, uno alla volta, nella loro cartella di lavoro: rilegge il
+        /// Estrae le tracce degli episodi in attesa in un'estrazione della fase, uno alla volta, nella loro cartella di lavoro: rilegge il
         /// file Lang, applica la scelta salvata e registra un artefatto per ogni traccia scritta. Un episodio in errore non ferma gli altri
         /// né il remux; uno interrotto dallo stop torna in attesa
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="configuration">Estrazione</param>
         private void RunExtraction(Project project, ProjectLane lane, ProjectExtractionConfiguration configuration)
         {
@@ -2737,12 +2737,12 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Crea il lavoro di una traduzione della corsia con i sottotitoli estratti, a estrazioni concluse, e ne fa l'analisi: con AUTO
+        /// Crea il lavoro di una traduzione della fase con i sottotitoli estratti, a estrazioni concluse, e ne fa l'analisi: con AUTO
         /// traduzione il glossario proposto si approva così com'è. Gli episodi senza un sottotitolo da tradurre restano fuori dal lavoro
         /// e attendono la scelta prima del mux. Alla riapertura il lavoro si riapre e basta
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="mode">Avvio, prosecuzione o riapertura</param>
         private void PrepareTranslation(Project project, ProjectLane lane, ProjectTranslationConfiguration translation, RunMode mode)
         {
@@ -2848,7 +2848,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Alla riapertura non riparte nulla: il lavoro si riapre e basta
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="translation">Traduzione</param>
         /// <param name="mode">Avvio, prosecuzione o riapertura</param>
         /// <returns>Episodi già muxati il cui sottotitolo tradotto è cambiato</returns>
@@ -3103,11 +3103,11 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Sottotitolo estratto che una traduzione della corsia prende per un episodio: il primo di testo, valido, nella lingua d'origine,
-        /// fra quelli delle estrazioni della corsia
+        /// Sottotitolo estratto che una traduzione della fase prende per un episodio: il primo di testo, valido, nella lingua d'origine,
+        /// fra quelli delle estrazioni della fase
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="translation">Traduzione</param>
         /// <returns>Artefatto, null se le estrazioni non l'hanno prodotto</returns>
         private static ProjectArtifact TranslationSourceOf(ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
@@ -3119,11 +3119,11 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// True se il mux dell'episodio aspetta un sottotitolo tradotto: una traduzione della corsia non l'ha ancora scritto, né l'utente
+        /// True se il mux dell'episodio aspetta un sottotitolo tradotto: una traduzione della fase non l'ha ancora scritto, né l'utente
         /// ha mandato l'episodio al mux senza
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <returns>True se il mux aspetta</returns>
         private static bool HeldForTranslation(ProjectElement element, ProjectLane lane)
         {
@@ -3132,12 +3132,12 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// True se il mux dell'episodio in una corsia aspetta un sottotitolo tradotto: quello della corsia e, nel primo remux, quello
+        /// True se il mux dell'episodio in una fase aspetta un sottotitolo tradotto: quello della fase e, nel primo remux, quello
         /// tradotto dal Source
         /// </summary>
         /// <param name="project">Project</param>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia del remux</param>
+        /// <param name="lane">Fase del remux</param>
         /// <returns>True se il mux aspetta</returns>
         private static bool HeldForMux(Project project, ProjectElement element, ProjectLane lane)
         {
@@ -3149,7 +3149,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// step che non finisce. Dopo ogni scrittura il Risultato riprende dimensione e data, così alla riapertura resta fatto
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="elementId">Solo questo episodio, vuoto per tutti</param>
         /// <returns>True se almeno uno step è partito</returns>
         private bool RunFinalSteps(Project project, ProjectLane lane, string elementId)
@@ -3252,7 +3252,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// per tutto il Project; un nome che collide ferma solo il suo episodio, che attende l'utente
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="elementId">Solo questo episodio, vuoto per tutti</param>
         /// <returns>True se la rinomina è partita</returns>
         private bool RunRename(Project project, ProjectLane lane, string elementId)
@@ -3432,13 +3432,13 @@ namespace RemuxForge.Web.Services.Toolbox
         /// L'inventario che non torna più con la configurazione salvata ferma lo step con il motivo
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <returns>Motivo per cui la card non si prende, vuoto se presa</returns>
         private string TakeRemuxCard(Project project, ProjectLane lane)
         {
             ProjectRemuxConfiguration saved = lane.Remux;
             Options options = this.BuildRemuxOptions(lane.Id);
-            // La selezione avanzata, che vale solo nella prima corsia, torna con lo stato delle tracce del wizard
+            // La selezione avanzata, che vale solo nella prima fase, torna con lo stato delle tracce del wizard
             RemuxTrackUiState trackUiState = RemuxLanes(project).IndexOf(lane) == 0 ? saved.TrackUiState : null;
 
             RemuxConfigurationDraft draft = new RemuxConfigurationDraft(options, saved.MuxKind, saved.PresetName, trackUiState);
@@ -3478,14 +3478,14 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Analizza o muxa nella card Remux gli episodi dati, cercati per identità, e aspetta la fine
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="elements">Episodi</param>
         /// <param name="kind">Analisi o mux</param>
         /// <returns>Esito, null se lo stop è arrivato prima o l'operazione non è partita</returns>
         private RemuxOperationOutcome RunRemuxOperation(Project project, ProjectLane lane, List<ProjectElement> elements, RemuxOperationKind kind)
         {
             // Al mux vanno solo gli episodi coi sottotitoli tradotti, o mandati senza, e i sottotitoli entrano come esterni con la base del
-            // video da cui vengono; dopo la prima corsia il mux parte dal Risultato della precedente
+            // video da cui vengono; dopo la prima fase il mux parte dal Risultato della precedente
             if (kind == RemuxOperationKind.Merge)
             {
                 List<ProjectLane> remuxLanes = RemuxLanes(project);
@@ -3500,7 +3500,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     elements = elements.Where(element => !HeldForMux(project, element, lane)).ToList();
                     if (position > 0)
                     {
-                        // Dopo la prima corsia il mux parte solo dal Risultato fatto della precedente: senza il suo file l'episodio si
+                        // Dopo la prima fase il mux parte solo dal Risultato fatto della precedente: senza il suo file l'episodio si
                         // ferma invece di muxare dal Source
                         ProjectLane previous = remuxLanes[position - 1];
                         elements = elements.FindAll(element => StateOf(element, previous.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done);
@@ -3588,7 +3588,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Rimette nella card Remux ritardi e mappe corrette salvati, sugli episodi la cui analisi è pronta
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         private void RestoreWork(Project project, ProjectLane lane)
         {
             List<(ProjectElement Element, ProjectRemuxWork Work)> pending;
@@ -3675,11 +3675,11 @@ namespace RemuxForge.Web.Services.Toolbox
                     bool fresh = written != null && written.Exists && !(result != null && result.Path == record.ResultFilePath && result.Size == written.Length &&
                         result.ModifiedAt == new DateTimeOffset(written.LastWriteTimeUtc));
                     // Un episodio muxato prima della riapertura resta fatto: la card lo ha ricaricato in attesa. Uno superato dal rimux della
-                    // corsia precedente resta superato finché il suo mux non scrive un file nuovo
+                    // fase precedente resta superato finché il suo mux non scrive un file nuovo
                     if (!held && !(state.Status is ProjectStepStatus.Done or ProjectStepStatus.Superseded && status == ProjectStepStatus.Pending) &&
                         !(state.Status == ProjectStepStatus.Superseded && status == ProjectStepStatus.Done && !fresh) && (state.Status != status || state.Reason != reason))
                     {
-                        // Il remux di un episodio finito che riparte supera i Risultati delle corsie che seguono e gli step in fondo, che si
+                        // Il remux di un episodio finito che riparte supera i Risultati delle fasi che seguono e gli step in fondo, che si
                         // rifanno sul file nuovo
                         if (state.Status == ProjectStepStatus.Done && status != ProjectStepStatus.Done)
                         {
@@ -3751,7 +3751,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// di quella salvata. Da chiamare sotto StateLock
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="record">Record della card</param>
         /// <returns>True se il lavoro salvato è cambiato</returns>
         private bool CaptureWork(ProjectElement element, ProjectLane lane, FileProcessingRecord record)
@@ -3904,7 +3904,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Episodi spuntati e non esclusi con il file Lang, in uno stato del remux
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <param name="status">Stato</param>
         /// <returns>Episodi nell'ordine dell'elenco</returns>
         private List<ProjectElement> ElementsIn(Project project, ProjectLane lane, ProjectStepStatus status)
@@ -4003,11 +4003,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Cambia lo stato di un episodio in uno step; da chiamare sotto StateLock
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="laneId">Corsia, vuota per gli step in fondo</param>
+        /// <param name="laneId">Fase, vuota per gli step in fondo</param>
         /// <param name="step">Step</param>
         /// <param name="status">Stato</param>
         /// <param name="reason">Motivo</param>
-        /// <param name="stepId">Estrazione o traduzione della corsia, vuoto per gli altri step</param>
+        /// <param name="stepId">Estrazione o traduzione della fase, vuoto per gli altri step</param>
         private static void SetState(ProjectElement element, string laneId, ProjectStepKind step, ProjectStepStatus status, string reason, string stepId = "")
         {
             ProjectStepState state = StateOf(element, laneId, step, stepId);
@@ -4041,12 +4041,12 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Cartella di lavoro di un episodio in una corsia, dentro la cartella del Project: sparisce con il Project. Una cartella per
-        /// corsia tiene separati i file estratti da video con lo stesso nome
+        /// Cartella di lavoro di un episodio in una fase, dentro la cartella del Project: sparisce con il Project. Una cartella per
+        /// fase tiene separati i file estratti da video con lo stesso nome
         /// </summary>
         /// <param name="project">Project</param>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <returns>Percorso completo</returns>
         private string WorkFolder(Project project, ProjectElement element, ProjectLane lane)
         {
@@ -4054,7 +4054,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Cartella dentro la destinazione con i video intermedi delle corsie prima dell'ultima
+        /// Cartella dentro la destinazione con i video intermedi delle fasi prima dell'ultima
         /// </summary>
         /// <param name="project">Project</param>
         /// <returns>Percorso completo, vuoto senza destinazione</returns>
@@ -4064,10 +4064,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Cartella dove il remux di una corsia scrive: la destinazione per l'ultima, una cartella dei video intermedi per le altre
+        /// Cartella dove il remux di una fase scrive: la destinazione per l'ultima, una cartella dei video intermedi per le altre
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <returns>Percorso completo</returns>
         private static string LaneDestination(Project project, ProjectLane lane)
         {
@@ -4075,13 +4075,13 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Vincoli di una corsia nella catena: il video si ricodifica solo nell'ultima, perché le analisi delle corsie dopo una
+        /// Vincoli di una fase nella catena: il video si ricodifica solo nell'ultima, perché le analisi delle fasi dopo una
         /// ricodifica non varrebbero più; la selezione avanzata delle tracce vale solo nella prima, l'unica che ha davanti il file da
         /// cui muxa
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lane">Corsia</param>
-        /// <param name="options">Opzioni del remux della corsia</param>
+        /// <param name="lane">Fase</param>
+        /// <param name="options">Opzioni del remux della fase</param>
         private static void ConstrainLane(Project project, ProjectLane lane, Options options)
         {
             List<ProjectLane> lanes = RemuxLanes(project);
@@ -4093,9 +4093,9 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Chiave di un episodio in una corsia per il lavoro a mano tenuto in memoria
+        /// Chiave di un episodio in una fase per il lavoro a mano tenuto in memoria
         /// </summary>
-        /// <param name="laneId">Corsia</param>
+        /// <param name="laneId">Fase</param>
         /// <param name="elementId">Episodio</param>
         /// <returns>Chiave</returns>
         private static string WorkKey(string laneId, string elementId)
@@ -4123,7 +4123,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Percorso del Risultato di un episodio, se il file esiste
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <returns>Percorso, vuoto senza Risultato o senza file</returns>
         private static string ExistingResultPath(ProjectElement element, ProjectLane lane)
         {
@@ -4155,7 +4155,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Riprende dimensione e data del Risultato dal file, dopo una scrittura degli step in fondo; da chiamare sotto StateLock
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="laneId">Corsia del remux</param>
+        /// <param name="laneId">Fase del remux</param>
         private static void StampResult(ProjectElement element, string laneId)
         {
             ProjectArtifact result = element.Artifacts.Find(item => item.Role == ProjectArtifactRole.Result && item.LaneId == laneId);
@@ -4170,7 +4170,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// True se l'episodio è escluso dal giro
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia</param>
+        /// <param name="lane">Fase</param>
         /// <returns>True se escluso</returns>
         private static bool IsExcluded(ProjectElement element, ProjectLane lane)
         {
@@ -4235,7 +4235,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Corsia di cui la card Remux mostra il lavoro, vuota se la card non è del Project
+        /// Fase di cui la card Remux mostra il lavoro, vuota se la card non è del Project
         /// </summary>
         public string RemuxLaneId
         {

@@ -29,7 +29,7 @@ namespace RemuxForge.Web.Services.Toolbox
         private TrackExtractionSettings _settingsBeforeProject;
 
         /// <summary>
-        /// Cartella di lavoro del Project per ogni video della corsia, vuoto fuori dal Project
+        /// Cartella di lavoro del Project per ogni video della fase, vuoto fuori dal Project
         /// </summary>
         private Dictionary<string, string> _projectFolders;
 
@@ -140,10 +140,10 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Carica i video di una corsia del Project con la sua scelta, che sostituiscono elenco e scelta della card; le tracce si
+        /// Carica i video di una fase del Project con la sua scelta, che sostituiscono elenco e scelta della card; le tracce si
         /// leggono subito. La scelta della card si rimette all'uscita dal Project
         /// </summary>
-        /// <param name="videos">Video della corsia con la cartella di lavoro del Project in cui si estrae</param>
+        /// <param name="videos">Video della fase con la cartella di lavoro del Project in cui si estrae</param>
         /// <param name="settings">Scelta salvata nel Project, null se l'estrazione non è ancora configurata</param>
         /// <param name="logLine">Riga di log</param>
         public void LoadProjectFiles(List<(string Video, string Folder)> videos, TrackExtractionSettings settings, string logLine)
@@ -654,7 +654,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Nel Project l'elenco è quello della corsia e non cambia
+        /// Nel Project l'elenco è quello della fase e non cambia
         /// </summary>
         protected override bool AcceptsListChanges
         {

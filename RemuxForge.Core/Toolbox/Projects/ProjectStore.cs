@@ -101,7 +101,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Crea un Project nuovo, non ancora salvato, con una corsia Lang e gli step in fondo spenti
+        /// Crea un Project nuovo, non ancora salvato, con una fase Lang e gli step in fondo spenti
         /// </summary>
         /// <returns>Project con identificativo e date</returns>
         public Project Create()
