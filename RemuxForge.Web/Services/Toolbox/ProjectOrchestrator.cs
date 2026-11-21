@@ -843,7 +843,9 @@ namespace RemuxForge.Web.Services.Toolbox
                     {
                         TranslationTask task = tasks.Find(item => item.Id == translation.TaskId);
                         ProjectArtifact source = TranslationSourceOf(element, lane, translation);
-                        if (task != null && TranslationState(element, lane, translation).Status is ProjectStepStatus.Pending or ProjectStepStatus.WaitingForUser &&
+                        // Senza file Lang l'episodio resta fuori dal lavoro come all'avvio e aspetta il suo file
+                        if (task != null && MatchOf(element, lane.Id).LangPath.Length > 0 &&
+                            TranslationState(element, lane, translation).Status is ProjectStepStatus.Pending or ProjectStepStatus.WaitingForUser &&
                             (source == null || !task.Files.Exists(file => file.Path == source.Path)))
                             SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Error, AppText.T(TEXT_PREFIX + ".translationFileExcluded"), translation.Id);
                     }
