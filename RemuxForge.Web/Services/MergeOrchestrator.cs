@@ -594,6 +594,26 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
+        /// Sostituisce i sottotitoli esterni di un record con quelli dati da chi pilota la card, e ne rifà il comando di mux
+        /// </summary>
+        /// <param name="index">Indice del record</param>
+        /// <param name="subtitles">Sottotitoli esterni del record</param>
+        /// <returns>True se applicati</returns>
+        public bool SetExternalSubtitles(int index, List<ExternalSubtitle> subtitles)
+        {
+            if (this.BusyState)
+                return false;
+            FileProcessingRecord record = this.GetRecord(index);
+            if (record == null)
+                return false;
+
+            record.ExternalSubtitles = subtitles;
+            this._pipeline.BuildMergeCommand(record);
+            this.NotifyRecordsChanged();
+            return true;
+        }
+
+        /// <summary>
         /// Valida e applica atomicamente una EditMap manuale al record corrente
         /// </summary>
         /// <param name="index">Indice del record nella lista corrente</param>

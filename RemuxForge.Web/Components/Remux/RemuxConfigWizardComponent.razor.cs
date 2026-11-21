@@ -35,6 +35,8 @@ namespace RemuxForge.Web.Components.Remux
         [Parameter] public bool ProjectMode { get; set; }
         /// <summary>File Source che il Project ha abbinato a mano</summary>
         [Parameter] public IReadOnlySet<string> ManualSources { get; set; }
+        /// <summary>Step del Project che scrive i sottotitoli esterni della corsia, vuoto se non c'è</summary>
+        [Parameter] public string ExternalSubtitleSource { get; set; } = "";
         [Inject] private DialogService DialogService { get; set; }
         [Inject] private NotificationService NotificationService { get; set; }
 

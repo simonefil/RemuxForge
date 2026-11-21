@@ -236,6 +236,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         public ProjectExtractionConfiguration Extraction { get; set; }
 
+        /// <summary>
+        /// Traduzione salvata dalla card, null se la corsia non ha la traduzione
+        /// </summary>
+        public ProjectTranslationConfiguration Translation { get; set; }
+
         #endregion
     }
 

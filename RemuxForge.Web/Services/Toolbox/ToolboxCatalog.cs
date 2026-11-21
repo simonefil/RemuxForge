@@ -33,6 +33,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         public const string TRACK_EXTRACTION_CARD_ID = "track-extraction";
 
+        /// <summary>
+        /// Identificativo della card Traduzione, che il Project apre per la traduzione di una corsia
+        /// </summary>
+        public const string SUBTITLE_TRANSLATION_CARD_ID = "subtitle-translation";
+
         #endregion
 
         #region Variabili di classe
@@ -62,7 +67,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 new ToolboxCard(TRACK_EXTRACTION_CARD_ID, "web.toolbox.cards.trackExtraction.title", "web.toolbox.cards.trackExtraction.description", "call_split", typeof(TrackExtractionOrchestrator), typeof(TrackExtractionPage), "web.progress.file"),
                 new ToolboxCard("add-tracks", "web.toolbox.cards.addTracks.title", "web.toolbox.cards.addTracks.description", "playlist_add", typeof(AddTracksOrchestrator), typeof(AddTracksPage), "web.progress.file"),
                 new ToolboxCard(RENAME_CARD_ID, "web.toolbox.cards.rename.title", "web.toolbox.cards.rename.description", "drive_file_rename_outline", typeof(RenameOrchestrator), typeof(RenamePage), "web.progress.file"),
-                new ToolboxCard("subtitle-translation", "web.toolbox.cards.subtitleTranslation.title", "web.toolbox.cards.subtitleTranslation.description", "translate", typeof(SubtitleTranslationOrchestrator), typeof(SubtitleTranslationPage), "web.progress.episode", "web.toolbox.home.tagAi", "web.toolbox.home.tagBeta"),
+                new ToolboxCard(SUBTITLE_TRANSLATION_CARD_ID, "web.toolbox.cards.subtitleTranslation.title", "web.toolbox.cards.subtitleTranslation.description", "translate", typeof(SubtitleTranslationOrchestrator), typeof(SubtitleTranslationPage), "web.progress.episode", "web.toolbox.home.tagAi", "web.toolbox.home.tagBeta"),
                 new ToolboxCard(PROJECT_CARD_ID, "web.toolbox.cards.project.title", "web.toolbox.cards.project.description", "account_tree", typeof(ProjectOrchestrator), typeof(ProjectPage), "web.progress.episode")
             };
         }

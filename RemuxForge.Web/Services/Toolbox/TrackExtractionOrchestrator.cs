@@ -246,7 +246,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 {
                     // Nel Project la cartella è quella di lavoro dell'episodio, dove il giro toglie i file della volta prima
                     bool project = this._projectFolders.TryGetValue(track.File.InputPath, out string folder);
-                    string desired = TrackExtractionService.GetDesiredPath(track.File.InputPath, project ? folder : outputFolder, track.Track);
+                    string desired = TrackExtractionService.GetDesiredPath(track.File.InputPath, project ? folder : outputFolder, track.Track.Language, track.Track.Format);
                     return allocator.Reserve(desired, true, project ? desired : null);
                 });
         }

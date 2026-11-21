@@ -269,6 +269,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string Fingerprint { get; set; } = "";
 
         /// <summary>
+        /// Codifica di un sottotitolo di testo scritto da uno step, vuota se non nota
+        /// </summary>
+        public string Encoding { get; set; } = "";
+
+        /// <summary>
         /// Validità
         /// </summary>
         public ProjectArtifactState State { get; set; }

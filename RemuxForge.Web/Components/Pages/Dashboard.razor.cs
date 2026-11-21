@@ -331,11 +331,12 @@ namespace RemuxForge.Web.Components.Pages
             this._selection = new RowSelectionState();
             this._splitSelection = new RowSelectionState();
 
-            // Il contesto del Project vive col circuito: una card Metadata, Rinomina o Estrazione rimasta sui file di un Project di un
-            // circuito chiuso torna com'era
+            // Il contesto del Project vive col circuito: una card Metadata, Rinomina, Estrazione o Traduzione rimasta sui file di un
+            // Project di un circuito chiuso torna com'era
             this.MetadataOrchestrator.LeavePlannedFiles();
             this.RenameOrchestrator.LeaveProjectFiles();
             this.TrackExtractionOrchestrator.LeaveProjectFiles();
+            this.SubtitleTranslationOrchestrator.LeaveProjectSettings();
 
             // Carica stato corrente dall'orchestratore
             this._records = this.Orchestrator.GetRecords();
@@ -643,6 +644,14 @@ namespace RemuxForge.Web.Components.Pages
                 {
                     // La card mostra i video della corsia, con la scelta salvata
                     this.ProjectOrchestrator.LoadExtractionCard(session.LaneId);
+                }
+                else if (session.CardId == ToolboxCatalog.SUBTITLE_TRANSLATION_CARD_ID)
+                {
+                    // Configura mostra l'impostazione della corsia, l'episodio il lavoro di traduzione del Project
+                    if (session.Mode == ProjectCardMode.Episode)
+                        this.ProjectOrchestrator.LoadTranslationTask(session.LaneId);
+                    else
+                        this.ProjectOrchestrator.LoadTranslationCard(session.LaneId);
                 }
                 this.StateHasChanged();
             });
@@ -1837,7 +1846,7 @@ namespace RemuxForge.Web.Components.Pages
         }
 
         /// <summary>
-        /// Chiude il contesto del Project; la card Metadata, Rinomina o Estrazione che mostrava i file del Project torna com'era
+        /// Chiude il contesto del Project; la card Metadata, Rinomina, Estrazione o Traduzione che mostrava i file del Project torna com'era
         /// </summary>
         private void LeaveProjectCard()
         {
@@ -1847,6 +1856,8 @@ namespace RemuxForge.Web.Components.Pages
                 this.RenameOrchestrator.LeaveProjectFiles();
             if (this.ProjectCardContext.For(ToolboxCatalog.TRACK_EXTRACTION_CARD_ID) != null)
                 this.TrackExtractionOrchestrator.LeaveProjectFiles();
+            if (this.ProjectCardContext.For(ToolboxCatalog.SUBTITLE_TRANSLATION_CARD_ID) != null)
+                this.SubtitleTranslationOrchestrator.LeaveProjectSettings();
             this.ProjectCardContext.Close();
         }
 

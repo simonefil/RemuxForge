@@ -149,3 +149,10 @@
     gap: var(--rz-gap);
     margin-inline-start: var(--rz-gap);
 }
+
+.rf-project .rf-project-context {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

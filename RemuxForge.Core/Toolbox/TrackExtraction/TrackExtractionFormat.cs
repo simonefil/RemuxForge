@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RemuxForge.Core.Toolbox.TrackExtraction
 {
@@ -115,6 +116,16 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
         {
             TrackExtractionFormat format;
             return s_ffmpeg.TryGetValue(codecName ?? "", out format) ? format : null;
+        }
+
+        /// <summary>
+        /// Formato dal suo nome, come lo salva un'estrazione configurata
+        /// </summary>
+        /// <param name="name">Nome del formato</param>
+        /// <returns>Formato, null se il nome non è di un formato estraibile</returns>
+        public static TrackExtractionFormat FromName(string name)
+        {
+            return s_matroska.Values.Concat(s_ffmpeg.Values).FirstOrDefault(format => format.Name == name);
         }
 
         #endregion

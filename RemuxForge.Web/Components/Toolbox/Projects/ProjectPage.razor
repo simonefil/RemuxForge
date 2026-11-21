@@ -1,5 +1,6 @@
 @using RemuxForge.Core.Toolbox.Projects
 @using RemuxForge.Core.MediaCatalog
+@using RemuxForge.Core.Toolbox.SubtitleTranslation
 @using RemuxForge.Core.Toolbox.TrackExtraction
 @using System.Globalization
 @using System.IO
@@ -12,6 +13,7 @@
 @inject MetadataOrchestrator MetadataOrchestrator
 @inject RenameOrchestrator RenameOrchestrator
 @inject TrackExtractionOrchestrator TrackExtractionOrchestrator
+@inject SubtitleTranslationOrchestrator SubtitleTranslationOrchestrator
 
 @{
     Project project = Orchestrator.CurrentProject;
@@ -266,9 +268,9 @@
                         <span>@AppText.F("web.toolbox.project.laneTitle", Orchestrator.LaneLabel(lane))</span>
                         <span class="rf-project-muted rf-project-path">@lane.LangPath</span>
                     </div>
-                    @* Gli step della corsia nell'ordine del giro: l'estrazione, se c'è, poi il remux *@
+                    @* Gli step della corsia nell'ordine del giro: l'estrazione e la traduzione, se ci sono, poi il remux *@
                     <RadzenDataGrid TItem="ProjectStepKind"
-                                    Data="@(lane.Extraction != null ? new List<ProjectStepKind> { ProjectStepKind.Extraction, ProjectStepKind.Remux } : new List<ProjectStepKind> { ProjectStepKind.Remux })"
+                                    Data="@(new[] { ProjectStepKind.Extraction, ProjectStepKind.Translation, ProjectStepKind.Remux }.Where(kind => kind switch { ProjectStepKind.Extraction => lane.Extraction != null, ProjectStepKind.Translation => lane.Translation != null, _ => true }).ToList())"
                                     class="rf-data-grid rf-tool-grid rf-project-grid rf-project-steps"
                                     AllowAlternatingRows="false"
                                     AllowPaging="false"
@@ -295,6 +297,23 @@
                                         };
                                         <span class="rf-project-summary">@string.Join(" · ", summary.Where(part => part.Length > 0))</span>
                                     }
+                                    else if (kind == ProjectStepKind.Translation)
+                                    {
+                                        // Lingue, revisione AI e glossario caricato; sotto l'inizio del contesto
+                                        TranslationTaskSettings settings = lane.Translation.Settings;
+                                        string[] summary =
+                                        {
+                                            settings.SourceLanguage + " → " + settings.TargetLanguage,
+                                            AppText.T("web.toolbox.subtitleTranslation.reviewMode") + ": " +
+                                                AppText.T(settings.ReviewMode == TranslationReviewMode.None ? "web.toolbox.subtitleTranslation.reviewNone" : "web.toolbox.subtitleTranslation.reviewFull"),
+                                            settings.GlossaryFileName.Length > 0 ? AppText.F("web.toolbox.project.translationGlossary", settings.GlossaryFileName) : ""
+                                        };
+                                        <span class="rf-project-summary">@string.Join(" · ", summary.Where(part => part.Length > 0))</span>
+                                        @if (settings.Context.Length > 0)
+                                        {
+                                            <span class="rf-project-context">@settings.Context</span>
+                                        }
+                                    }
                                     else if (lane.Remux == null)
                                     {
                                         <span class="rf-project-muted">@AppText.T("web.toolbox.project.notConfigured")</span>
@@ -306,6 +325,8 @@
                                         List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(lane.Remux.Options))
                                             .Where(row => row.Section != 1 && row.Section != 5)
                                             .Select(row => row.Value.Replace(Environment.NewLine, " · ")).ToList();
+                                        if (lane.Translation != null)
+                                            parts.Insert(Math.Min(2, parts.Count), AppText.F("web.toolbox.project.externalFromTranslation", lane.Translation.Settings.TargetLanguage));
                                         <span class="rf-project-summary">@(string.Join(" · ", parts.Take(2)) + Environment.NewLine + string.Join(" · ", parts.Skip(2)))</span>
                                     }
                                 </Template>
@@ -313,13 +334,16 @@
                             <RadzenDataGridColumn TItem="ProjectStepKind" Width="14%" TextAlign="TextAlign.Right">
                                 <Template Context="kind">
                                     <span class="rf-translation-actions">
+                                        @* Il lavoro di traduzione nato dal giro si segue dalla card, non si riconfigura *@
                                         <RadzenButton Text="@AppText.T("web.toolbox.project.configure")" Icon="settings" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
-                                                      Size="ButtonSize.Small" Disabled="@busy" Click="@(() => kind == ProjectStepKind.Extraction ? OpenExtractionAsync(lane) : ConfigureRemuxAsync(lane))" />
-                                        @if (kind == ProjectStepKind.Extraction)
+                                                      Size="ButtonSize.Small" Disabled="@(busy || (kind == ProjectStepKind.Translation && lane.Translation.TaskId.Length > 0))"
+                                                      Click="@(async () => { if (kind == ProjectStepKind.Extraction) await OpenExtractionAsync(lane); else if (kind == ProjectStepKind.Translation) OpenTranslation(lane); else await ConfigureRemuxAsync(lane); })" />
+                                        @if (kind != ProjectStepKind.Remux)
                                         {
-                                            <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="@filesLocked"
+                                            <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small"
+                                                          Disabled="@(filesLocked || (kind == ProjectStepKind.Extraction && lane.Translation != null))"
                                                           title="@AppText.T("web.toolbox.project.removeStep")" aria-label="@AppText.T("web.toolbox.project.removeStep")"
-                                                          Click="@(() => RemoveExtractionAsync(lane))" />
+                                                          Click="@(() => kind == ProjectStepKind.Extraction ? RemoveExtractionAsync(lane) : RemoveTranslationAsync(lane))" />
                                         }
                                     </span>
                                 </Template>
@@ -329,7 +353,8 @@
                     <div class="rf-project-add">
                         <RadzenButton Text="@AppText.T("web.toolbox.project.addExtraction")" Icon="add" Variant="Variant.Text" Size="ButtonSize.Small"
                                       Disabled="@(filesLocked || lane.Extraction != null)" Click="@(() => OpenExtractionAsync(lane))" />
-                        <RadzenButton Text="@AppText.T("web.toolbox.project.addTranslation")" Icon="add" Variant="Variant.Text" Size="ButtonSize.Small" Disabled="true" />
+                        <RadzenButton Text="@AppText.T("web.toolbox.project.addTranslation")" Icon="add" Variant="Variant.Text" Size="ButtonSize.Small"
+                                      Disabled="@(filesLocked || lane.Extraction == null || lane.Translation != null)" Click="@(() => OpenTranslation(lane))" />
                     </div>
                 }
 
@@ -401,7 +426,8 @@
                             <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.autoRemux")" Component="ProjectAutoRemux" />
                         </div>
                         <div class="rf-tool-field">
-                            <RadzenSwitch Name="ProjectAutoTranslation" Value="@project.AutoTranslation" Disabled="true" />
+                            <RadzenSwitch Name="ProjectAutoTranslation" Value="@project.AutoTranslation" Disabled="@(lane.Translation == null)"
+                                          Change="@((bool value) => Orchestrator.SetAutoTranslation(value))" />
                             <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.autoTranslation")" Component="ProjectAutoTranslation" />
                         </div>
                     </div>
@@ -457,6 +483,10 @@
                                                 {
                                                     <span class="rf-project-missing">@AppText.T("web.toolbox.project.extractionNoTrackShort")</span>
                                                 }
+                                                else if (ProjectOrchestrator.TranslationGap(element, lane) is string gap && gap.Length > 0)
+                                                {
+                                                    <span class="rf-project-missing">@gap</span>
+                                                }
                                                 else
                                                 {
                                                     <CellText Text="@string.Join(", ", video.Tracks.Select(track => AppText.F("web.toolbox.project.extractionTrack", track.Number, track.Format)))" />
@@ -465,6 +495,49 @@
                                             else
                                             {
                                                 @StatusBadge(state.Status)
+                                            }
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                }
+                                @if (lane.Translation != null)
+                                {
+                                    <RadzenDataGridColumn TItem="ProjectElement" Title="@(AppText.T("web.toolbox.project.stepName.Translation") + " " + lane.Translation.Settings.TargetLanguage)" Width="14%">
+                                        <Template Context="element">
+                                            @{
+                                                ProjectStepState state = ProjectOrchestrator.TranslationState(element, lane);
+                                                ProjectStepState extraction = ProjectOrchestrator.ExtractionState(element, lane);
+                                            }
+                                            @if (plan && state.Status != ProjectStepStatus.Excluded)
+                                            {
+                                                @if (WillTranslate(element, lane))
+                                                {
+                                                    <RadzenIcon Icon="check" class="rf-project-muted" />
+                                                }
+                                                else
+                                                {
+                                                    <span class="rf-project-muted">—</span>
+                                                }
+                                            }
+                                            else if (state.Status == ProjectStepStatus.Error && extraction.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
+                                            {
+                                                @* Il sottotitolo da tradurre non c'è perché l'estrazione è ferma: il motivo è il suo *@
+                                                <span class="rf-project-muted">—</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="rf-project-you">
+                                                    @StatusBadge(state.Status)
+                                                    @if (state.Status == ProjectStepStatus.WaitingForUser && state.Reason == AppText.T("web.toolbox.project.translationGlossaryPending"))
+                                                    {
+                                                        <RadzenButton Text="@AppText.T("web.toolbox.project.glossaryAction")" Icon="menu_book" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                                      Disabled="@(busy || !Orchestrator.OwnsTranslation)" Click="@(() => OpenTranslationOnEpisode(element, lane))" />
+                                                    }
+                                                    else if (state.Status == ProjectStepStatus.WaitingForUser && state.Reason == AppText.T("web.toolbox.project.translationReviewPending"))
+                                                    {
+                                                        <RadzenButton Text="@AppText.T("web.toolbox.project.reviewAction")" Icon="rate_review" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                                      Disabled="@(busy || !Orchestrator.OwnsTranslation)" Click="@(() => OpenTranslationOnEpisode(element, lane))" />
+                                                    }
+                                                </span>
                                             }
                                         </Template>
                                     </RadzenDataGridColumn>
@@ -482,10 +555,26 @@
                                             {
                                                 <span class="rf-project-missing">@AppText.T("web.toolbox.project.missingLangShort")</span>
                                             }
-                                            else
+                                            else if (lane.Translation == null || ProjectOrchestrator.TranslationState(element, lane).Status == ProjectStepStatus.Excluded)
                                             {
                                                 <span title="@match.LangPath">Lang</span>
                                             }
+                                            else if (WillTranslate(element, lane))
+                                            {
+                                                <span title="@match.LangPath">@AppText.F("web.toolbox.project.planLangWithSubtitle", lane.Translation.Settings.TargetLanguage)</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="rf-project-missing">@AppText.F("web.toolbox.project.planMissingSubtitle", lane.Translation.Settings.TargetLanguage)</span>
+                                            }
+                                        }
+                                        else if (ProjectOrchestrator.MissingSubtitle(element, lane))
+                                        {
+                                            <span class="rf-project-you">
+                                                @StatusBadge(ProjectStepStatus.WaitingForUser)
+                                                <RadzenButton Text="@AppText.T("web.toolbox.project.chooseAction")" Icon="more_vert" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                              Disabled="@busy" Click="@((MouseEventArgs args) => OpenChooseMenu(args, element, lane))" />
+                                            </span>
                                         }
                                         else
                                         {
@@ -663,8 +752,12 @@
         }
         else if (project.RunState == ProjectRunState.WaitingForUser || project.RunState == ProjectRunState.Stopped)
         {
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.project.proceed"), "F10", "play_arrow", allSurfaces, UiCommandMenuSection.Actions, busy,
-                () => this.NotifyRefusal(this.Orchestrator.Proceed()))
+            // Con la traduzione in pausa il giro riprende da lei; con il glossario da approvare si parte dalla card
+            TranslationTask task = this.SubtitleTranslationOrchestrator.CurrentTask;
+            bool paused = this.Orchestrator.OwnsTranslation &&
+                (this.SubtitleTranslationOrchestrator.Job?.Status == TranslationJobStatus.Paused || task?.Analysis?.Status == TranslationAnalysisStatus.Stopped);
+            commands.Add(new UiCommandDefinition(AppText.T(paused ? "web.toolbox.project.resume" : "web.toolbox.project.proceed"), "F10", "play_arrow", allSurfaces,
+                UiCommandMenuSection.Actions, busy || this.Orchestrator.GlossaryPending, () => this.NotifyRefusal(this.Orchestrator.Proceed()))
             {
                 ToolbarOrder = 10
             });
@@ -834,6 +927,55 @@
     }
 
     /// <summary>
+    /// Apre la card Traduzione sul lavoro del Project, sul file dell'episodio
+    /// </summary>
+    /// <param name="element">Episodio</param>
+    /// <param name="lane">Corsia</param>
+    private void OpenTranslationOnEpisode(ProjectElement element, ProjectLane lane)
+    {
+        Project project = this.Orchestrator.CurrentProject;
+        this.ProjectCardContext.Open(new ProjectCardSession
+        {
+            ProjectId = project.Id,
+            ProjectName = ProjectOrchestrator.DisplayName(project),
+            CardId = ToolboxCatalog.SUBTITLE_TRANSLATION_CARD_ID,
+            Mode = ProjectCardMode.Episode,
+            LaneId = lane.Id,
+            Step = ProjectStepKind.Translation,
+            ElementId = element.Id,
+            ElementLabel = this.Orchestrator.ElementLabel(element)
+        });
+    }
+
+    /// <summary>
+    /// Scelta per un episodio a cui manca il sottotitolo tradotto: rifà l'estrazione se è lei che non l'ha prodotto, lo manda al mux
+    /// senza, lo esclude
+    /// </summary>
+    /// <param name="args">Clic sul pulsante</param>
+    /// <param name="element">Episodio</param>
+    /// <param name="lane">Corsia</param>
+    private void OpenChooseMenu(MouseEventArgs args, ProjectElement element, ProjectLane lane)
+    {
+        bool extractionFailed = ProjectOrchestrator.ExtractionState(element, lane)?.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser;
+        List<ContextMenuItem> items = new List<ContextMenuItem>
+        {
+            new ContextMenuItem { Text = AppText.F("web.toolbox.project.retryExtraction", lane.Extraction.Language), Icon = "refresh", Value = 0, Disabled = !extractionFailed },
+            new ContextMenuItem { Text = AppText.F("web.toolbox.project.proceedWithoutSubtitle", lane.Translation.Settings.TargetLanguage), Icon = "subtitles_off", Value = 1 },
+            new ContextMenuItem { Text = AppText.T("web.toolbox.project.exclude"), Icon = "remove_circle_outline", Value = 2 }
+        };
+        this.ContextMenuService.Open(args, items, choice =>
+        {
+            this.ContextMenuService.Close();
+            if (choice.Value is int retry && retry == 0)
+                this.NotifyRefusal(this.Orchestrator.RetryExtraction(element.Id));
+            else if (choice.Value is int without && without == 1)
+                this.NotifyRefusal(this.Orchestrator.ProceedWithoutSubtitle(element.Id));
+            else if (choice.Value is int exclude && exclude == 2)
+                this.Orchestrator.ExcludeElement(element.Id);
+        });
+    }
+
+    /// <summary>
     /// Menu della riga: apre il Remux sull'episodio, ripete il suo remux, il suo catalogo o la sua rinomina, lo esclude
     /// </summary>
     /// <param name="args">Clic sul pulsante</param>
@@ -856,6 +998,8 @@
         List<ContextMenuItem> items = new List<ContextMenuItem>
         {
             new ContextMenuItem { Text = AppText.T("web.toolbox.project.openInRemux"), Icon = "movie", Value = 0, Disabled = busy || !owned || !matched || status == ProjectStepStatus.Excluded },
+            new ContextMenuItem { Text = AppText.T("web.toolbox.project.openInTranslation"), Icon = "translate", Value = 5,
+                Disabled = busy || lane.Translation == null || this.Orchestrator.TranslationFileId(element.Id, lane.Id).Length == 0 },
             new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryRemux"), Icon = "replay", Value = 1,
                 Disabled = busy || !owned || !matched || (status != ProjectStepStatus.Error && status != ProjectStepStatus.WaitingForUser && status != ProjectStepStatus.Done) },
             new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryCatalog"), Icon = "replay", Value = 3, Disabled = busy || !Repeatable(ProjectStepKind.Catalog) },
@@ -875,6 +1019,8 @@
                 this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Catalog));
             else if (choice.Value is int retryRename && retryRename == 4)
                 this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Rename));
+            else if (choice.Value is int translation && translation == 5)
+                this.OpenTranslationOnEpisode(element, lane);
         });
     }
 
@@ -1039,6 +1185,55 @@
     }
 
     /// <summary>
+    /// Apre la card Traduzione sull'impostazione della traduzione della corsia, con i sottotitoli che l'estrazione scriverà: «Salva nel
+    /// Project» crea o cambia la traduzione della corsia. Il lavoro aperto nella card torna quando si esce
+    /// </summary>
+    /// <param name="lane">Corsia</param>
+    private void OpenTranslation(ProjectLane lane)
+    {
+        Project project = this.Orchestrator.CurrentProject;
+        if (this.SubtitleTranslationOrchestrator.IsBusy)
+        {
+            this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.stepName.Translation"), AppText.T("web.toolbox.project.busy"));
+            return;
+        }
+
+        this.ProjectCardContext.Open(new ProjectCardSession
+        {
+            ProjectId = project.Id,
+            ProjectName = ProjectOrchestrator.DisplayName(project),
+            CardId = ToolboxCatalog.SUBTITLE_TRANSLATION_CARD_ID,
+            Mode = ProjectCardMode.Configure,
+            LaneId = lane.Id,
+            Step = ProjectStepKind.Translation
+        });
+    }
+
+    /// <summary>
+    /// Toglie la traduzione dalla corsia dopo la conferma
+    /// </summary>
+    /// <param name="lane">Corsia</param>
+    private async Task RemoveTranslationAsync(ProjectLane lane)
+    {
+        if (await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.project.removeStep"), AppText.T("web.toolbox.project.removeTranslationMessage"),
+                AppText.T("web.toolbox.project.removeStepConfirm"), AppText.T("web.common.cancel")))
+            this.Orchestrator.RemoveTranslation(lane.Id);
+    }
+
+    /// <summary>
+    /// True se, nel piano, la traduzione avrà il sottotitolo dell'episodio da tradurre
+    /// </summary>
+    /// <param name="element">Episodio</param>
+    /// <param name="lane">Corsia con la traduzione</param>
+    /// <returns>True se il sottotitolo arriverà</returns>
+    private static bool WillTranslate(ProjectElement element, ProjectLane lane)
+    {
+        string langPath = ProjectOrchestrator.MatchOf(element, lane.Id).LangPath;
+        ProjectExtractionVideo video = langPath.Length > 0 ? lane.Extraction.VideoOf(Path.GetFullPath(langPath)) : null;
+        return video != null && video.Tracks.Count > 0 && ProjectOrchestrator.TranslationGap(element, lane).Length == 0;
+    }
+
+    /// <summary>
     /// Apre il dialog del catalogo sull'abbinamento unico del Project
     /// </summary>
     private async Task ConfigureCatalogAsync()
@@ -1171,7 +1366,8 @@
                 { "TrackUiState", lane.Remux?.TrackUiState?.Clone() },
                 { "PreviewRequest", snapshot != null ? RemuxPreviewRequest.FromOptions(options) : null }, { "PreviewSnapshot", snapshot },
                 { "ApplyConfiguration", new Func<RemuxConfigurationDraft, Task<RemuxApplyResult>>(draft => orchestrator.SaveRemuxConfiguration(lane.Id, draft)) },
-                { "ProjectMode", true }, { "ManualSources", manual }
+                { "ProjectMode", true }, { "ManualSources", manual },
+                { "ExternalSubtitleSource", lane.Translation != null ? AppText.F("web.toolbox.project.externalSourceTranslation", lane.Translation.Settings.TargetLanguage, orchestrator.LaneLabel(lane)) : "" }
             }, host);
         return (title, "", saved is bool done && done);
     }
