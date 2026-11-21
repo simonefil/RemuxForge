@@ -183,7 +183,7 @@ namespace RemuxForge.Web
             builder.Services.AddSingleton<MediaCatalogSourceProvider>();
             builder.Services.AddSingleton<MediaCatalogImageDownloader>();
             builder.Services.AddSingleton<TranslationModelProviderFactory>();
-            builder.Services.AddSingleton(new TranslationProjectStore(AppSettingsService.Instance.ConfigFolder));
+            builder.Services.AddSingleton(new TranslationTaskStore(AppSettingsService.Instance.ConfigFolder));
             builder.Services.AddSingleton(new TranslationJobStore(AppSettingsService.Instance.ConfigFolder));
             builder.Services.AddSingleton<SubtitleTranslationOrchestrator>();
             builder.Services.AddHostedService(provider => provider.GetRequiredService<UpdateCheckService>());

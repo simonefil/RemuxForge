@@ -113,7 +113,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     }
 
     /// <summary>
-    /// Giro dalla traduzione all'export su tutti i file di un progetto: testata salvata in translation-jobs/&lt;id&gt;/job.json
+    /// Giro dalla traduzione all'export su tutti i file di un lavoro: testata salvata in translation-jobs/&lt;id&gt;/job.json
     /// </summary>
     public class TranslationJob
     {
@@ -122,7 +122,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Versione del formato di job.json
         /// </summary>
-        public const int SCHEMA_VERSION = 5;
+        public const int SCHEMA_VERSION = 6;
 
         #endregion
 
@@ -135,7 +135,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         {
             this.SchemaVersion = SCHEMA_VERSION;
             this.Id = "";
-            this.ProjectId = "";
+            this.TaskId = "";
             this.CreatedAt = DateTimeOffset.Now;
             this.UpdatedAt = this.CreatedAt;
             this.AccessMode = AiConnectionMode.ChatGptAccount;
@@ -248,9 +248,9 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public string Id { get; set; }
 
         /// <summary>
-        /// Progetto di origine
+        /// Lavoro di origine
         /// </summary>
-        public string ProjectId { get; set; }
+        public string TaskId { get; set; }
 
         /// <summary>
         /// Creazione
@@ -268,17 +268,17 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public AiConnectionMode AccessMode { get; set; }
 
         /// <summary>
-        /// Modelli del progetto all'avvio, con la revisione già risolta
+        /// Modelli del lavoro all'avvio, con la revisione già risolta
         /// </summary>
         public TranslationPhaseModels Models { get; set; }
 
         /// <summary>
-        /// Livelli di ragionamento del progetto all'avvio, con la revisione già risolta
+        /// Livelli di ragionamento del lavoro all'avvio, con la revisione già risolta
         /// </summary>
         public TranslationPhaseModels ReasoningEfforts { get; set; }
 
         /// <summary>
-        /// File del job nell'ordine del progetto
+        /// File del job nell'ordine del lavoro
         /// </summary>
         public List<string> FileIds { get; set; }
 
@@ -313,7 +313,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public List<string> DisabledCapabilities { get; set; }
 
         /// <summary>
-        /// Modalità della revisione AI del progetto all'avvio
+        /// Modalità della revisione AI del lavoro all'avvio
         /// </summary>
         public TranslationReviewMode ReviewMode { get; set; }
 
@@ -394,7 +394,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public int SchemaVersion { get; set; }
 
         /// <summary>
-        /// File del progetto
+        /// File del lavoro
         /// </summary>
         public string FileId { get; set; }
 

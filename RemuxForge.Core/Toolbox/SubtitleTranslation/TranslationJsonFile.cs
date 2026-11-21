@@ -67,6 +67,21 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                 throw new InvalidDataException(unreadableMessage, ex);
             }
 
+            return ParseVersioned<T>(bytes, current, tooNewMessage, outdatedMessage, unreadableMessage);
+        }
+
+        /// <summary>
+        /// Legge un contenuto JSON da byte col controllo della versione del formato, come ReadVersioned, per i file dell'archivio
+        /// </summary>
+        /// <typeparam name="T">Tipo del contenuto</typeparam>
+        /// <param name="bytes">Byte UTF-8</param>
+        /// <param name="current">Versione del formato di oggi</param>
+        /// <param name="tooNewMessage">Messaggio per il contenuto di una versione più recente</param>
+        /// <param name="outdatedMessage">Messaggio per il contenuto di una versione precedente</param>
+        /// <param name="unreadableMessage">Messaggio per il contenuto guasto</param>
+        /// <returns>Contenuto letto</returns>
+        public static T ParseVersioned<T>(byte[] bytes, int current, string tooNewMessage, string outdatedMessage, string unreadableMessage) where T : class
+        {
             int version = 0;
             try
             {

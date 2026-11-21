@@ -77,7 +77,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         private readonly List<TranslationCallRecord> _calls;
 
         /// <summary>
-        /// Campo serie/contesto del progetto, in testa al prefisso di ogni file
+        /// Campo serie/contesto del lavoro, in testa al prefisso di ogni file
         /// </summary>
         private readonly string _context;
 
@@ -119,10 +119,10 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// </summary>
         /// <param name="store">Job su disco</param>
         /// <param name="job">Testata del job</param>
-        /// <param name="files">File del job, nell'ordine del progetto</param>
+        /// <param name="files">File del job, nell'ordine del lavoro</param>
         /// <param name="calls">Registro delle chiamate del job</param>
         /// <param name="stateLock">Lock dello stato condiviso</param>
-        /// <param name="context">Campo serie/contesto del progetto, letto all'avvio della fase</param>
+        /// <param name="context">Campo serie/contesto del lavoro, letto all'avvio della fase</param>
         protected TranslationPhaseRunner(TranslationJobStore store, TranslationJob job, List<TranslationRunFile> files, List<TranslationCallRecord> calls, object stateLock, string context)
         {
             this._store = store;
@@ -155,7 +155,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                     queue.Enqueue(file);
             }
 
-            int workers = Math.Max(TranslationProjectOptions.MIN_PARALLEL_FILES, Math.Min(Math.Min(maxParallel, TranslationProjectOptions.MAX_PARALLEL_FILES), queue.Count));
+            int workers = Math.Max(TranslationTaskOptions.MIN_PARALLEL_FILES, Math.Min(Math.Min(maxParallel, TranslationTaskOptions.MAX_PARALLEL_FILES), queue.Count));
             List<Task> tasks = new List<Task>();
             for (int i = 0; i < workers; i++)
             {
@@ -238,7 +238,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         protected abstract Task ProcessFileAsync(TranslationRunFile file, ITranslationModelProvider provider, CancellationToken cancellation);
 
         /// <summary>
-        /// Contesto di un file per le chiamate: prefisso col contesto del progetto e il glossario del job, validatore coi suoi
+        /// Contesto di un file per le chiamate: prefisso col contesto del lavoro e il glossario del job, validatore coi suoi
         /// termini e battute delle tratte condivise
         /// </summary>
         /// <param name="file">File del job</param>
@@ -528,7 +528,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         {
             TranslationModelRequest request = new TranslationModelRequest();
             request.Kind = kind;
-            request.ProjectId = this._job.ProjectId;
+            request.TaskId = this._job.TaskId;
             request.FileId = fileId;
             request.Request.Model = model;
             request.Request.ReasoningEffort = reasoningEffort ?? "";

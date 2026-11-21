@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 namespace RemuxForge.Core.Toolbox.SubtitleTranslation
 {
     /// <summary>
-    /// Preparazione di un file del progetto: lettura con la codifica scelta, battute traducibili e impronta del sorgente; senza
+    /// Preparazione di un file del lavoro: lettura con la codifica scelta, battute traducibili e impronta del sorgente; senza
     /// chiamate al modello
     /// </summary>
     public static class TranslationFilePreparer
@@ -29,7 +29,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public const string REJECTION_FORMAT_UNKNOWN = "format-unknown";
 
         /// <summary>
-        /// Rifiuto di un file bloccato dall'analisi i cui byte non sono più quelli salvati nel progetto
+        /// Rifiuto di un file bloccato dall'analisi i cui byte non sono più quelli salvati nel lavoro
         /// </summary>
         public const string REJECTION_SOURCE_CHANGED = "source-changed";
 
@@ -61,16 +61,16 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         }
 
         /// <summary>
-        /// Prepara un file del progetto e ne aggiorna dimensione, impronta, preparazione e rifiuto. Un file bloccato dall'analisi
+        /// Prepara un file del lavoro e ne aggiorna dimensione, impronta, preparazione e rifiuto. Un file bloccato dall'analisi
         /// tiene l'impronta salvata: se i byte sono cambiati si rifiuta, altrimenti si rilegge senza toccarla
         /// </summary>
-        /// <param name="file">File del progetto</param>
-        /// <param name="styles">Tabella degli stili del progetto</param>
-        /// <param name="stretches">Tratte SRT riconosciute del progetto, null prima del riconoscimento</param>
+        /// <param name="file">File del lavoro</param>
+        /// <param name="styles">Tabella degli stili del lavoro</param>
+        /// <param name="stretches">Tratte SRT riconosciute del lavoro, null prima del riconoscimento</param>
         /// <param name="locked">True con l'analisi partita</param>
         /// <returns>Documento letto, null se il file è rifiutato</returns>
-        public static SubtitleTranslationDocument Prepare(TranslationProjectFile file, IReadOnlyList<TranslationProjectStyle> styles,
-            IReadOnlyList<TranslationProjectStretch> stretches, bool locked)
+        public static SubtitleTranslationDocument Prepare(TranslationTaskFile file, IReadOnlyList<TranslationTaskStyle> styles,
+            IReadOnlyList<TranslationTaskStretch> stretches, bool locked)
         {
             byte[] bytes;
             file.RejectedReason = "";

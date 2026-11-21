@@ -37,7 +37,7 @@
             <div class="rf-translation-models-parallel">
                 <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.subtitleTranslation.models.parallelFiles")" Component="TranslationParallelFiles" />
                 <RadzenNumeric TValue="int" Name="TranslationParallelFiles" class="rf-translation-models-parallel-input" Value="@_parallelFiles"
-                               Min="@TranslationProjectOptions.MIN_PARALLEL_FILES" Max="@TranslationProjectOptions.MAX_PARALLEL_FILES"
+                               Min="@TranslationTaskOptions.MIN_PARALLEL_FILES" Max="@TranslationTaskOptions.MAX_PARALLEL_FILES"
                                Change="@((int value) => _parallelFiles = value)" />
             </div>
         }
@@ -49,7 +49,7 @@
         }
         <RadzenButton Text="@AppText.T("web.common.cancel")" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Click="@(() => CloseDialog())" />
         <RadzenButton Text="@AppText.T("web.toolbox.subtitleTranslation.models.save")" Icon="check"
-                      Disabled="@(_loading || _models.Count == 0 || _parallelFiles < TranslationProjectOptions.MIN_PARALLEL_FILES || _parallelFiles > TranslationProjectOptions.MAX_PARALLEL_FILES)"
+                      Disabled="@(_loading || _models.Count == 0 || _parallelFiles < TranslationTaskOptions.MIN_PARALLEL_FILES || _parallelFiles > TranslationTaskOptions.MAX_PARALLEL_FILES)"
                       Click="@Save" />
     </div>
 </div>
@@ -113,7 +113,7 @@
     /// <summary>
     /// File tradotti in parallelo
     /// </summary>
-    private int _parallelFiles = TranslationProjectOptions.DEFAULT_PARALLEL_FILES;
+    private int _parallelFiles = TranslationTaskOptions.DEFAULT_PARALLEL_FILES;
 
     /// <summary>
     /// True mentre si leggono i modelli
@@ -130,7 +130,7 @@
     #region Metodi protetti
 
     /// <summary>
-    /// Legge i modelli e riempie le tendine coi valori del progetto; col job i passi del giro mostrano modello e livello del job
+    /// Legge i modelli e riempie le tendine coi valori del lavoro; col job i passi del giro mostrano modello e livello del job
     /// così come sono, senza scelta
     /// </summary>
     /// <returns>Task di inizializzazione</returns>
@@ -146,15 +146,15 @@
             this._models = new List<AiModelInfo>();
         }
 
-        TranslationProject project = this.Orchestrator.Project;
+        TranslationTask task = this.Orchestrator.CurrentTask;
         TranslationJob job = this.Orchestrator.Job;
-        TranslationPhaseModels phaseModels = job != null ? job.Models : project.Models;
-        TranslationPhaseModels phaseEfforts = job != null ? job.ReasoningEfforts : project.ReasoningEfforts;
-        string[] models = new string[] { project.Models.Analysis, phaseModels.Translation, phaseModels.Review };
-        string[] efforts = new string[] { project.ReasoningEfforts.Analysis, phaseEfforts.Translation, phaseEfforts.Review };
-        this._parallelFiles = project.Options.MaxParallelFiles;
+        TranslationPhaseModels phaseModels = job != null ? job.Models : task.Models;
+        TranslationPhaseModels phaseEfforts = job != null ? job.ReasoningEfforts : task.ReasoningEfforts;
+        string[] models = new string[] { task.Models.Analysis, phaseModels.Translation, phaseModels.Review };
+        string[] efforts = new string[] { task.ReasoningEfforts.Analysis, phaseEfforts.Translation, phaseEfforts.Review };
+        this._parallelFiles = task.Options.MaxParallelFiles;
 
-        // Le tendine partono dai valori del progetto, vuote se il passo non ha ancora un modello o se l'accesso non offre il suo
+        // Le tendine partono dai valori del lavoro, vuote se il passo non ha ancora un modello o se l'accesso non offre il suo
         for (int i = 0; i < s_phases.Length; i++)
         {
             AiModelInfo model = this._models.Find(m => m.Id == models[i]);
@@ -212,7 +212,7 @@
     }
 
     /// <summary>
-    /// Salva le scelte e i file in parallelo nel progetto
+    /// Salva le scelte e i file in parallelo nel lavoro
     /// </summary>
     private void Save()
     {

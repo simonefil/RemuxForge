@@ -7,22 +7,22 @@ using System.Text.Json;
 namespace RemuxForge.Core.Toolbox.SubtitleTranslation
 {
     /// <summary>
-    /// Progetti di traduzione nella cartella di configurazione: translation-projects/&lt;id&gt;/project.json, scritto in modo
+    /// Lavori di traduzione nella cartella di configurazione: translation-tasks/&lt;id&gt;/task.json, scritto in modo
     /// atomico, e il registro calls.jsonl delle chiamate di analisi, in sola aggiunta
     /// </summary>
-    public class TranslationProjectStore : TranslationStoreBase
+    public class TranslationTaskStore : TranslationStoreBase
     {
         #region Costanti
 
         /// <summary>
-        /// Cartella dei progetti dentro la cartella di configurazione
+        /// Cartella dei lavori dentro la cartella di configurazione
         /// </summary>
-        public const string FOLDER_NAME = "translation-projects";
+        public const string FOLDER_NAME = "translation-tasks";
 
         /// <summary>
-        /// File del progetto
+        /// File del lavoro
         /// </summary>
-        public const string PROJECT_FILE = "project.json";
+        public const string TASK_FILE = "task.json";
 
         #endregion
 
@@ -32,7 +32,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// Costruttore
         /// </summary>
         /// <param name="configFolder">Cartella di configurazione di RemuxForge</param>
-        public TranslationProjectStore(string configFolder)
+        public TranslationTaskStore(string configFolder)
             : base(configFolder, FOLDER_NAME)
         {
         }
@@ -42,20 +42,20 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Metodi pubblici
 
         /// <summary>
-        /// Elenca i progetti salvati, dal più recente; un progetto illeggibile resta fuori dall'elenco
+        /// Elenca i lavori salvati, dal più recente; un lavoro illeggibile resta fuori dall'elenco
         /// </summary>
-        /// <returns>Progetti letti</returns>
-        public List<TranslationProject> List()
+        /// <returns>Lavori letti</returns>
+        public List<TranslationTask> List()
         {
-            List<TranslationProject> projects = new List<TranslationProject>();
+            List<TranslationTask> tasks = new List<TranslationTask>();
             if (!Directory.Exists(this._root))
-                return projects;
+                return tasks;
 
             foreach (string folder in Directory.GetDirectories(this._root))
             {
                 try
                 {
-                    projects.Add(this.Load(Path.GetFileName(folder)));
+                    tasks.Add(this.Load(Path.GetFileName(folder)));
                 }
                 catch (Exception ex)
                 {
@@ -64,54 +64,54 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                 }
             }
 
-            projects.Sort((a, b) => b.UpdatedAt.CompareTo(a.UpdatedAt));
-            return projects;
+            tasks.Sort((a, b) => b.UpdatedAt.CompareTo(a.UpdatedAt));
+            return tasks;
         }
 
         /// <summary>
-        /// Legge un progetto; un file guasto, di una versione più recente o di una precedente che non si apre più dà
+        /// Legge un lavoro; un file guasto, di una versione più recente o di una precedente che non si apre più dà
         /// InvalidDataException
         /// </summary>
-        /// <param name="id">Identificativo del progetto</param>
-        /// <returns>Progetto letto</returns>
-        public TranslationProject Load(string id)
+        /// <param name="id">Identificativo del lavoro</param>
+        /// <returns>Lavoro letto</returns>
+        public TranslationTask Load(string id)
         {
-            string path = Path.Combine(this.GetFolder(id), PROJECT_FILE);
-            TranslationProject project;
+            string path = Path.Combine(this.GetFolder(id), TASK_FILE);
+            TranslationTask task;
 
             lock (this._lock)
             {
-                project = TranslationJsonFile.ReadVersioned<TranslationProject>(path, TranslationProject.SCHEMA_VERSION, AppText.F("toolbox.subtitleTranslation.projectTooNew", path),
-                    AppText.F("toolbox.subtitleTranslation.projectOutdated", path), AppText.F("toolbox.subtitleTranslation.projectUnreadable", path));
+                task = TranslationJsonFile.ReadVersioned<TranslationTask>(path, TranslationTask.SCHEMA_VERSION, AppText.F("toolbox.subtitleTranslation.taskTooNew", path),
+                    AppText.F("toolbox.subtitleTranslation.taskOutdated", path), AppText.F("toolbox.subtitleTranslation.taskUnreadable", path));
             }
 
-            return project;
+            return task;
         }
 
         /// <summary>
-        /// Crea un progetto nuovo, non ancora salvato
+        /// Crea un lavoro nuovo, non ancora salvato
         /// </summary>
-        /// <returns>Progetto con identificativo, date e tabella degli stili vuota</returns>
-        public TranslationProject Create()
+        /// <returns>Lavoro con identificativo, date e tabella degli stili vuota</returns>
+        public TranslationTask Create()
         {
-            TranslationProject project = new TranslationProject();
-            project.Id = Guid.NewGuid().ToString("N");
-            return project;
+            TranslationTask task = new TranslationTask();
+            task.Id = Guid.NewGuid().ToString("N");
+            return task;
         }
 
         /// <summary>
-        /// Salva un progetto con scrittura atomica e ne aggiorna l'ultima modifica
+        /// Salva un lavoro con scrittura atomica e ne aggiorna l'ultima modifica
         /// </summary>
-        /// <param name="project">Progetto da salvare</param>
-        public void Save(TranslationProject project)
+        /// <param name="task">Lavoro da salvare</param>
+        public void Save(TranslationTask task)
         {
-            if (project == null)
-                throw new ArgumentNullException(nameof(project));
+            if (task == null)
+                throw new ArgumentNullException(nameof(task));
 
             lock (this._lock)
             {
-                project.UpdatedAt = DateTimeOffset.Now;
-                TranslationJsonFile.Write(Path.Combine(this.GetFolder(project.Id), PROJECT_FILE), project);
+                task.UpdatedAt = DateTimeOffset.Now;
+                TranslationJsonFile.Write(Path.Combine(this.GetFolder(task.Id), TASK_FILE), task);
             }
         }
 

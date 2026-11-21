@@ -57,10 +57,10 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// </summary>
         /// <param name="store">Job su disco</param>
         /// <param name="job">Testata del job</param>
-        /// <param name="files">File del job da tradurre, nell'ordine del progetto</param>
+        /// <param name="files">File del job da tradurre, nell'ordine del lavoro</param>
         /// <param name="calls">Registro delle chiamate del job</param>
         /// <param name="stateLock">Lock dello stato condiviso</param>
-        /// <param name="context">Campo serie/contesto del progetto, letto all'avvio della fase</param>
+        /// <param name="context">Campo serie/contesto del lavoro, letto all'avvio della fase</param>
         public TranslationRunner(TranslationJobStore store, TranslationJob job, List<TranslationRunFile> files, List<TranslationCallRecord> calls, object stateLock, string context)
             : base(store, job, files, calls, stateLock, context)
         {
@@ -75,11 +75,11 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// Stato iniziale di un file del job: nome e sorgente numerato congelati in ordine di tempo, col tipo di ogni battuta, e piano
         /// dei blocchi con obiettivo e tetto di partenza sulle battute fuori dalle tratte condivise
         /// </summary>
-        /// <param name="file">File del progetto, con l'impronta del sorgente</param>
+        /// <param name="file">File del lavoro, con l'impronta del sorgente</param>
         /// <param name="document">Documento preparato del file</param>
         /// <param name="shared">Id delle battute del file che stanno in una tratta condivisa</param>
         /// <returns>Stato del file da salvare</returns>
-        public static TranslationJobFileState CreateFileState(TranslationProjectFile file, SubtitleTranslationDocument document, ICollection<int> shared)
+        public static TranslationJobFileState CreateFileState(TranslationTaskFile file, SubtitleTranslationDocument document, ICollection<int> shared)
         {
             TranslationJobFileState state = new TranslationJobFileState();
             state.FileId = file.Id;
@@ -109,10 +109,10 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// cercano quelle del nuovo, che prende le copie già tradotte
         /// </summary>
         /// <param name="job">Testata del job</param>
-        /// <param name="file">File del progetto, con l'impronta del sorgente nuovo</param>
+        /// <param name="file">File del lavoro, con l'impronta del sorgente nuovo</param>
         /// <param name="document">Documento preparato del sorgente nuovo</param>
         /// <returns>Stato del file da salvare dopo il job</returns>
-        public static TranslationJobFileState RestartFile(TranslationJob job, TranslationProjectFile file, SubtitleTranslationDocument document)
+        public static TranslationJobFileState RestartFile(TranslationJob job, TranslationTaskFile file, SubtitleTranslationDocument document)
         {
             SharedStretchDetector.Detach(job.SharedStretches, file.Id);
             SharedStretchDetector.Attach(job.SharedStretches, file.Id, document);
@@ -133,10 +133,10 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// </summary>
         /// <param name="job">Testata del job</param>
         /// <param name="state">Stato del file</param>
-        /// <param name="file">File del progetto, col motivo del rifiuto della preparazione</param>
+        /// <param name="file">File del lavoro, col motivo del rifiuto della preparazione</param>
         /// <param name="prepared">True se il sorgente si è preparato</param>
         /// <returns>True se lo stato è cambiato e va salvato</returns>
-        public static bool CheckSource(TranslationJob job, TranslationJobFileState state, TranslationProjectFile file, bool prepared)
+        public static bool CheckSource(TranslationJob job, TranslationJobFileState state, TranslationTaskFile file, bool prepared)
         {
             if (!prepared)
             {
@@ -165,7 +165,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// richiesta; una sessione di una richiesta non la trova. Con la API key la cache vale dal terzo blocco del file
         /// </summary>
         /// <param name="glossary">Glossario approvato</param>
-        /// <param name="context">Campo serie/contesto del progetto</param>
+        /// <param name="context">Campo serie/contesto del lavoro</param>
         /// <param name="files">Stati iniziali dei file del job, coi documenti e i nomi</param>
         /// <param name="stretches">Tratte condivise del job</param>
         /// <param name="reviewMode">Modalità della revisione AI</param>

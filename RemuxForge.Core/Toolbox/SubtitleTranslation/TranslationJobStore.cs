@@ -49,13 +49,13 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Crea un job nuovo, non ancora salvato
         /// </summary>
-        /// <param name="projectId">Progetto di origine</param>
+        /// <param name="taskId">Lavoro di origine</param>
         /// <returns>Job con identificativo e date</returns>
-        public TranslationJob Create(string projectId)
+        public TranslationJob Create(string taskId)
         {
             TranslationJob job = new TranslationJob();
             job.Id = Guid.NewGuid().ToString("N");
-            job.ProjectId = projectId;
+            job.TaskId = taskId;
             return job;
         }
 
@@ -110,7 +110,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// InvalidDataException
         /// </summary>
         /// <param name="jobId">Identificativo del job</param>
-        /// <param name="fileId">File del progetto</param>
+        /// <param name="fileId">File del lavoro</param>
         /// <returns>Stato del file</returns>
         public TranslationJobFileState LoadFile(string jobId, string fileId)
         {
@@ -136,7 +136,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// Cancella lo stato di un file tolto dal job
         /// </summary>
         /// <param name="jobId">Identificativo del job</param>
-        /// <param name="fileId">File del progetto</param>
+        /// <param name="fileId">File del lavoro</param>
         public void DeleteFile(string jobId, string fileId)
         {
             string path = Path.Combine(this.GetFolder(jobId), FILES_FOLDER, fileId + ".json");
@@ -145,11 +145,11 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         }
 
         /// <summary>
-        /// Cancella i job di un progetto letti dalle testate, compreso quello che il progetto non riporta perché una chiusura brusca
-        /// è arrivata fra il salvataggio del job e quello del progetto; una testata illeggibile lascia la sua cartella
+        /// Cancella i job di un lavoro letti dalle testate, compreso quello che il lavoro non riporta perché una chiusura brusca
+        /// è arrivata fra il salvataggio del job e quello del lavoro; una testata illeggibile lascia la sua cartella
         /// </summary>
-        /// <param name="projectId">Identificativo del progetto</param>
-        public void DeleteOfProject(string projectId)
+        /// <param name="taskId">Identificativo del lavoro</param>
+        public void DeleteOfTask(string taskId)
         {
             if (!Directory.Exists(this._root))
                 return;
@@ -169,7 +169,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                     continue;
                 }
 
-                if (job.ProjectId == projectId)
+                if (job.TaskId == taskId)
                     this.Delete(id);
             }
         }
