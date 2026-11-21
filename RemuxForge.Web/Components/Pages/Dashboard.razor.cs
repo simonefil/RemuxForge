@@ -180,11 +180,6 @@ namespace RemuxForge.Web.Components.Pages
         private bool _showMetadataManualEdit;
 
         /// <summary>
-        /// Flag: mostra finestra rename metadata
-        /// </summary>
-        private bool _showMetadataRename;
-
-        /// <summary>
         /// Flag: mostra dialog percorsi tool
         /// </summary>
         private bool _showToolPaths;
@@ -311,7 +306,6 @@ namespace RemuxForge.Web.Components.Pages
             this._showMetadataPathBrowse = false;
             this._showMetadataMappedInfo = false;
             this._showMetadataManualEdit = false;
-            this._showMetadataRename = false;
             this._showToolPaths = false;
             this._showAiSettings = false;
             this._showMediaCatalogSettings = false;
@@ -812,8 +806,6 @@ namespace RemuxForge.Web.Components.Pages
                     this.DoMergeSelected();
                 else if (key == "F10")
                     this.DoMergeAll();
-                else if (key == "F11")
-                    await this.ShowMetadataRenameAsync();
                 else if (key == "F12")
                     this.DoStop();
                 else if (ctrl && string.Equals(key, "l", StringComparison.OrdinalIgnoreCase))
@@ -1252,7 +1244,7 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private bool IsBlockingOverlayOpen()
         {
-            return this._showConfig || this._showSplitEditor || this._showMetadataPathBrowse || this._showMetadataPreset || this._showMetadataMappedInfo || this._showMetadataManualEdit || this._showMetadataRename || this._showToolPaths || this._showAiSettings || this._showMediaCatalogSettings || this._showMediaCatalogMatch || this._showMetadataAiWizard || this._showAudioSettings || this._showAdvancedSettings || this._showDelay || this._showEditMapEditor || this._showEncodingProfiles || this._showInfo || this._showLicenses || this._showMediaInfo || this._showSplitJoin;
+            return this._showConfig || this._showSplitEditor || this._showMetadataPathBrowse || this._showMetadataPreset || this._showMetadataMappedInfo || this._showMetadataManualEdit || this._showToolPaths || this._showAiSettings || this._showMediaCatalogSettings || this._showMediaCatalogMatch || this._showMetadataAiWizard || this._showAudioSettings || this._showAdvancedSettings || this._showDelay || this._showEditMapEditor || this._showEncodingProfiles || this._showInfo || this._showLicenses || this._showMediaInfo || this._showSplitJoin;
         }
 
         /// <summary>
@@ -2300,12 +2292,6 @@ namespace RemuxForge.Web.Components.Pages
             {
                 ToolbarOrder = 70
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.advancedRename"), "F11", "drive_file_rename_outline", allSurfaces, UiCommandMenuSection.Actions, busy, null)
-            {
-                ToolbarLabel = AppText.T("web.status.metadata.rename"),
-                ToolbarOrder = 50,
-                AsyncCallback = this.ShowMetadataRenameAsync
-            });
         }
 
         /// <summary>
@@ -2912,56 +2898,6 @@ namespace RemuxForge.Web.Components.Pages
         }
 
         /// <summary>
-        /// Mostra rinomina avanzata Metadata
-        /// </summary>
-        private async Task ShowMetadataRenameAsync()
-        {
-            if (this._currentCardId == Options.MODE_METADATA)
-            {
-                if (this._metadataRecords.Count == 0)
-                {
-                    this.MetadataOrchestrator.Log(AppText.T("web.metadata.renameNoScannedFiles"));
-                    await this.ShowMetadataInputPickerAsync();
-                    return;
-                }
-
-                this._showMetadataRename = true;
-                Dictionary<string, object> parameters = new Dictionary<string, object>();
-                parameters.Add(nameof(MetadataRenamerDialogComponent.Records), this._metadataRecords);
-
-                DialogOptions options = new DialogOptions();
-                options.Width = "min(96rem, calc(100vw - 4rem))";
-                options.Height = "min(54rem, calc(100vh - 4rem))";
-                options.Resizable = true;
-                options.Draggable = true;
-                options.CloseDialogOnOverlayClick = false;
-                options.CssClass = "rf-renamer-dialog";
-                options.ContentCssClass = "rf-renamer-dialog-content";
-
-                dynamic result = await this.DialogService.OpenAsync<MetadataRenamerDialogComponent>(
-                    AppText.T("web.rename.title"),
-                    parameters,
-                    options);
-
-                this.CloseMetadataRename(result is bool && result);
-            }
-        }
-
-        /// <summary>
-        /// Chiude rinomina avanzata Metadata
-        /// </summary>
-        /// <param name="renamed">True se sono stati rinominati file</param>
-        private void CloseMetadataRename(bool renamed)
-        {
-            this._showMetadataRename = false;
-            if (renamed)
-            {
-                this.MetadataOrchestrator.Log(AppText.T("web.metadata.renameCompletedRefresh"));
-                this.MetadataOrchestrator.Scan();
-            }
-        }
-
-        /// <summary>
         /// Mostra dialog percorsi tool
         /// </summary>
         private async Task ShowToolPathsAsync()
@@ -3373,11 +3309,7 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private void CloseAllDialogs()
         {
-            if (this._showMetadataRename)
-                this.DialogService.Close(false);
-
             this._showConfig = false;
-            this._showMetadataRename = false;
             this._showEditMapEditor = false;
             this._editMapRecord = null;
             this._editMapRecordIndex = -1;
