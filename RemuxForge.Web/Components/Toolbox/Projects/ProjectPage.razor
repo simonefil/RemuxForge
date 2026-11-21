@@ -281,91 +281,96 @@
                         <span>@AppText.F("web.toolbox.project.laneTitle", Orchestrator.LaneLabel(lane))</span>
                         <span class="rf-project-muted rf-project-path">@lane.LangPath</span>
                     </div>
-                    @* Gli step della corsia nell'ordine del giro: le estrazioni, le traduzioni, poi il remux della corsia *@
-                    <RadzenDataGrid TItem="object"
-                                    Data="@(lane.Extractions.Cast<object>().Concat(lane.Translations).Concat(remuxLanes.Contains(lane) ? new object[] { lane } : Array.Empty<object>()).ToList())"
-                                    class="rf-data-grid rf-tool-grid rf-project-grid rf-project-steps"
-                                    AllowAlternatingRows="false"
-                                    AllowPaging="false"
-                                    AllowSorting="false"
-                                    Density="Density.Compact"
-                                    GridLines="DataGridGridLines.Horizontal">
-                        <Columns>
-                            <RadzenDataGridColumn TItem="object" Title="@AppText.T("web.toolbox.project.columnStep")" Width="16%">
-                                <Template Context="step"><CellText Text="@(step switch { ProjectExtractionConfiguration => AppText.T("web.toolbox.project.stepName.Extraction"), ProjectTranslationConfiguration => AppText.T("web.toolbox.project.stepName.Translation"), _ => AppText.T("web.toolbox.cards.remux.title") })" /></Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="object" Title="@AppText.T("web.toolbox.project.columnConfiguration")" Width="70%">
-                                <Template Context="step">
-                                    @if (step is ProjectExtractionConfiguration extraction)
-                                    {
-                                        // Vista, quante tracce da quanti video e le tracce diverse per tipo, lingua, formato e nome
-                                        List<ProjectExtractionTrack> tracks = extraction.Videos.SelectMany(video => video.Tracks).ToList();
-                                        IEnumerable<string> kinds = tracks.Select(track => AppText.T(track.Kind == TrackExtractionKind.Audio ? "web.toolbox.trackExtraction.kindAudio" : "web.toolbox.trackExtraction.kindSubtitles") +
-                                            " " + track.Language + " " + track.Format + (track.Name.Length > 0 ? " «" + track.Name + "»" : "")).Distinct();
-                                        string[] summary =
+                    @* Gli step della corsia nell'ordine del giro: le estrazioni, le traduzioni, poi il remux della corsia; la corsia Source senza step
+                       mostra solo i pulsanti per aggiungerli *@
+                    List<object> steps = lane.Extractions.Cast<object>().Concat(lane.Translations).Concat(remuxLanes.Contains(lane) ? new object[] { lane } : Array.Empty<object>()).ToList();
+                    if (steps.Count > 0)
+                    {
+                        <RadzenDataGrid TItem="object"
+                                        Data="@steps"
+                                        class="rf-data-grid rf-tool-grid rf-project-grid rf-project-steps"
+                                        AllowAlternatingRows="false"
+                                        AllowPaging="false"
+                                        AllowSorting="false"
+                                        Density="Density.Compact"
+                                        GridLines="DataGridGridLines.Horizontal">
+                            <Columns>
+                                <RadzenDataGridColumn TItem="object" Title="@AppText.T("web.toolbox.project.columnStep")" Width="16%">
+                                    <Template Context="step"><CellText Text="@(step switch { ProjectExtractionConfiguration => AppText.T("web.toolbox.project.stepName.Extraction"), ProjectTranslationConfiguration => AppText.T("web.toolbox.project.stepName.Translation"), _ => AppText.T("web.toolbox.cards.remux.title") })" /></Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn TItem="object" Title="@AppText.T("web.toolbox.project.columnConfiguration")" Width="70%">
+                                    <Template Context="step">
+                                        @if (step is ProjectExtractionConfiguration extraction)
                                         {
-                                            AppText.T(extraction.Settings.View == TrackExtractionView.ByFile ? "web.toolbox.trackExtraction.viewByFile" : "web.toolbox.trackExtraction.viewByType"),
-                                            AppText.Count("web.toolbox.project.extractionTracks", tracks.Count, extraction.Videos.Count(video => video.Tracks.Count > 0)),
-                                            string.Join(", ", kinds)
-                                        };
-                                        <span class="rf-project-summary">@string.Join(" · ", summary.Where(part => part.Length > 0))</span>
-                                    }
-                                    else if (step is ProjectTranslationConfiguration translation)
-                                    {
-                                        // Lingue, revisione AI e glossario caricato; sotto l'inizio del contesto
-                                        TranslationTaskSettings settings = translation.Settings;
-                                        string[] summary =
-                                        {
-                                            settings.SourceLanguage + " → " + settings.TargetLanguage,
-                                            AppText.T("web.toolbox.subtitleTranslation.reviewMode") + ": " +
-                                                AppText.T(settings.ReviewMode == TranslationReviewMode.None ? "web.toolbox.subtitleTranslation.reviewNone" : "web.toolbox.subtitleTranslation.reviewFull"),
-                                            settings.GlossaryFileName.Length > 0 ? AppText.F("web.toolbox.project.translationGlossary", settings.GlossaryFileName) : ""
-                                        };
-                                        <span class="rf-project-summary">@string.Join(" · ", summary.Where(part => part.Length > 0))</span>
-                                        @if (settings.Context.Length > 0)
-                                        {
-                                            <span class="rf-project-context">@settings.Context</span>
+                                            // Vista, quante tracce da quanti video e le tracce diverse per tipo, lingua, formato e nome
+                                            List<ProjectExtractionTrack> tracks = extraction.Videos.SelectMany(video => video.Tracks).ToList();
+                                            IEnumerable<string> kinds = tracks.Select(track => AppText.T(track.Kind == TrackExtractionKind.Audio ? "web.toolbox.trackExtraction.kindAudio" : "web.toolbox.trackExtraction.kindSubtitles") +
+                                                " " + track.Language + " " + track.Format + (track.Name.Length > 0 ? " «" + track.Name + "»" : "")).Distinct();
+                                            string[] summary =
+                                            {
+                                                AppText.T(extraction.Settings.View == TrackExtractionView.ByFile ? "web.toolbox.trackExtraction.viewByFile" : "web.toolbox.trackExtraction.viewByType"),
+                                                AppText.Count("web.toolbox.project.extractionTracks", tracks.Count, extraction.Videos.Count(video => video.Tracks.Count > 0)),
+                                                string.Join(", ", kinds)
+                                            };
+                                            <span class="rf-project-summary">@string.Join(" · ", summary.Where(part => part.Length > 0))</span>
                                         }
-                                    }
-                                    else if (lane.Remux == null)
-                                    {
-                                        <span class="rf-project-muted">@AppText.T("web.toolbox.project.notConfigured")</span>
-                                    }
-                                    else
-                                    {
-                                        // Le righe del riepilogo del wizard, senza file e uscita che sono quelli del Project, su due righe
-                                        RemuxConfigurationDraft draft = new RemuxConfigurationDraft(lane.Remux.Options, lane.Remux.MuxKind, lane.Remux.PresetName);
-                                        List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(lane.Remux.Options))
-                                            .Where(row => row.Section != 1 && row.Section != 5)
-                                            .Select(row => row.Value.Replace(Environment.NewLine, " · ")).ToList();
-                                        // I sottotitoli tradotti che il remux riceve: quelli della corsia e, nel primo, quelli tradotti dal Source
-                                        foreach (ProjectLane producer in new[] { lane == remuxLanes[0] && lane != project.SourceLane ? project.SourceLane : null, lane }.Where(item => item?.Translations.Count > 0))
-                                            parts.Insert(Math.Min(2, parts.Count), AppText.F(producer == project.SourceLane ? "web.toolbox.project.externalFromSourceTranslation" : "web.toolbox.project.externalFromTranslation",
-                                                string.Join(", ", producer.Translations.Select(item => item.Settings.TargetLanguage))));
-                                        <span class="rf-project-summary">@(string.Join(" · ", parts.Take(2)) + Environment.NewLine + string.Join(" · ", parts.Skip(2)))</span>
-                                    }
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="object" Width="14%" TextAlign="TextAlign.Right">
-                                <Template Context="step">
-                                    <span class="rf-translation-actions">
-                                        @* Il lavoro di traduzione nato dal giro si segue dalla card, non si riconfigura *@
-                                        <RadzenButton Text="@AppText.T("web.toolbox.project.configure")" Icon="settings" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
-                                                      Size="ButtonSize.Small" Disabled="@(busy || (step is ProjectTranslationConfiguration started && started.TaskId.Length > 0))"
-                                                      Click="@(async () => { if (step is ProjectExtractionConfiguration extraction) await OpenExtractionAsync(lane, extraction.Id); else if (step is ProjectTranslationConfiguration translation) OpenTranslation(lane, translation.Id); else await ConfigureRemuxAsync(lane); })" />
-                                        @if (step is not ProjectLane)
+                                        else if (step is ProjectTranslationConfiguration translation)
                                         {
-                                            @* L'ultima estrazione resta finché la corsia traduce *@
-                                            <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small"
-                                                          Disabled="@(filesLocked || (step is ProjectExtractionConfiguration && lane.Extractions.Count == 1 && lane.Translations.Count > 0))"
-                                                          title="@AppText.T("web.toolbox.project.removeStep")" aria-label="@AppText.T("web.toolbox.project.removeStep")"
-                                                          Click="@(() => step is ProjectExtractionConfiguration extraction ? RemoveExtractionAsync(lane, extraction.Id) : RemoveTranslationAsync(lane, ((ProjectTranslationConfiguration)step).Id))" />
+                                            // Lingue, revisione AI e glossario caricato; sotto l'inizio del contesto
+                                            TranslationTaskSettings settings = translation.Settings;
+                                            string[] summary =
+                                            {
+                                                settings.SourceLanguage + " → " + settings.TargetLanguage,
+                                                AppText.T("web.toolbox.subtitleTranslation.reviewMode") + ": " +
+                                                    AppText.T(settings.ReviewMode == TranslationReviewMode.None ? "web.toolbox.subtitleTranslation.reviewNone" : "web.toolbox.subtitleTranslation.reviewFull"),
+                                                settings.GlossaryFileName.Length > 0 ? AppText.F("web.toolbox.project.translationGlossary", settings.GlossaryFileName) : ""
+                                            };
+                                            <span class="rf-project-summary">@string.Join(" · ", summary.Where(part => part.Length > 0))</span>
+                                            @if (settings.Context.Length > 0)
+                                            {
+                                                <span class="rf-project-context">@settings.Context</span>
+                                            }
                                         }
-                                    </span>
-                                </Template>
-                            </RadzenDataGridColumn>
-                        </Columns>
-                    </RadzenDataGrid>
+                                        else if (lane.Remux == null)
+                                        {
+                                            <span class="rf-project-muted">@AppText.T("web.toolbox.project.notConfigured")</span>
+                                        }
+                                        else
+                                        {
+                                            // Le righe del riepilogo del wizard, senza file e uscita che sono quelli del Project, su due righe
+                                            RemuxConfigurationDraft draft = new RemuxConfigurationDraft(lane.Remux.Options, lane.Remux.MuxKind, lane.Remux.PresetName);
+                                            List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(lane.Remux.Options))
+                                                .Where(row => row.Section != 1 && row.Section != 5)
+                                                .Select(row => row.Value.Replace(Environment.NewLine, " · ")).ToList();
+                                            // I sottotitoli tradotti che il remux riceve: quelli della corsia e, nel primo, quelli tradotti dal Source
+                                            foreach (ProjectLane producer in new[] { lane == remuxLanes[0] && lane != project.SourceLane ? project.SourceLane : null, lane }.Where(item => item?.Translations.Count > 0))
+                                                parts.Insert(Math.Min(2, parts.Count), AppText.F(producer == project.SourceLane ? "web.toolbox.project.externalFromSourceTranslation" : "web.toolbox.project.externalFromTranslation",
+                                                    string.Join(", ", producer.Translations.Select(item => item.Settings.TargetLanguage))));
+                                            <span class="rf-project-summary">@(string.Join(" · ", parts.Take(2)) + Environment.NewLine + string.Join(" · ", parts.Skip(2)))</span>
+                                        }
+                                    </Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn TItem="object" Width="14%" TextAlign="TextAlign.Right">
+                                    <Template Context="step">
+                                        <span class="rf-translation-actions">
+                                            @* Il lavoro di traduzione nato dal giro si segue dalla card, non si riconfigura *@
+                                            <RadzenButton Text="@AppText.T("web.toolbox.project.configure")" Icon="settings" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
+                                                          Size="ButtonSize.Small" Disabled="@(busy || (step is ProjectTranslationConfiguration started && started.TaskId.Length > 0))"
+                                                          Click="@(async () => { if (step is ProjectExtractionConfiguration extraction) await OpenExtractionAsync(lane, extraction.Id); else if (step is ProjectTranslationConfiguration translation) OpenTranslation(lane, translation.Id); else await ConfigureRemuxAsync(lane); })" />
+                                            @if (step is not ProjectLane)
+                                            {
+                                                @* L'ultima estrazione resta finché la corsia traduce *@
+                                                <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small"
+                                                              Disabled="@(filesLocked || (step is ProjectExtractionConfiguration && lane.Extractions.Count == 1 && lane.Translations.Count > 0))"
+                                                              title="@AppText.T("web.toolbox.project.removeStep")" aria-label="@AppText.T("web.toolbox.project.removeStep")"
+                                                              Click="@(() => step is ProjectExtractionConfiguration extraction ? RemoveExtractionAsync(lane, extraction.Id) : RemoveTranslationAsync(lane, ((ProjectTranslationConfiguration)step).Id))" />
+                                            }
+                                        </span>
+                                    </Template>
+                                </RadzenDataGridColumn>
+                            </Columns>
+                        </RadzenDataGrid>
+                    }
                     <div class="rf-project-add">
                         <RadzenButton Text="@AppText.T("web.toolbox.project.addExtraction")" Icon="add" Variant="Variant.Text" Size="ButtonSize.Small"
                                       Disabled="@filesLocked" Click="@(() => OpenExtractionAsync(lane, ""))" />
