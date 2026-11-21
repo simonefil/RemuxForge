@@ -1058,7 +1058,14 @@
             if (remuxLanes.Contains(lane))
                 Add(AppText.T("web.toolbox.project.retryRemux") + suffix, "replay", busy || !owned || ProjectOrchestrator.MatchOf(element, lane.Id).LangPath.Length == 0 ||
                     StatusOf(element, lane) is not (ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser or ProjectStepStatus.Done or ProjectStepStatus.Superseded),
-                    () => this.NotifyRefusal(this.Orchestrator.RetryRemux(element.Id, lane.Id)));
+                    () => _ = this.InvokeAsync(async () =>
+                    {
+                        // Il remux fatto riscrive il suo file risultato: chiede conferma come la card Remux sugli episodi completati
+                        if (StatusOf(element, lane) == ProjectStepStatus.Done && !await AppDialogs.ConfirmAsync(this.DialogService,
+                                AppText.T("web.toolbox.project.retryRemux") + suffix, AppText.T("web.remux.rewriteDoneConfirm"), AppText.T("web.common.ok"), AppText.T("web.common.cancel")))
+                            return;
+                        this.NotifyRefusal(this.Orchestrator.RetryRemux(element.Id, lane.Id));
+                    }));
         }
         Add(AppText.T("web.toolbox.project.retryCatalog"), "replay", busy || !Repeatable(ProjectStepKind.Catalog),
             () => this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Catalog)));
