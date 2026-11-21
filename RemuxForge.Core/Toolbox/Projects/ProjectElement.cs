@@ -1,3 +1,4 @@
+using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
 
@@ -13,6 +14,9 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>In corso</summary>
         Running,
+
+        /// <summary>Analizzato, in attesa del passo successivo dello step</summary>
+        Analyzed,
 
         /// <summary>Fatto</summary>
         Done,
@@ -141,6 +145,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         public List<ProjectStepState> States { get; set; } = new List<ProjectStepState>();
 
+        /// <summary>
+        /// Lavoro fatto a mano sul remux di ogni corsia, rimesso alla riapertura del Project
+        /// </summary>
+        public List<ProjectRemuxWork> RemuxWork { get; set; } = new List<ProjectRemuxWork>();
+
         #endregion
     }
 
@@ -247,6 +256,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         public long Size { get; set; }
 
         /// <summary>
+        /// Ultima modifica del file al momento della registrazione
+        /// </summary>
+        public DateTimeOffset ModifiedAt { get; set; }
+
+        /// <summary>
         /// Impronta del contenuto al momento della registrazione
         /// </summary>
         public string Fingerprint { get; set; } = "";
@@ -290,6 +304,51 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Ultimo cambio di stato
         /// </summary>
         public DateTimeOffset UpdatedAt { get; set; }
+
+        #endregion
+    }
+
+    /// <summary>
+    /// Lavoro fatto a mano sul remux di un episodio in una corsia: ritardi e mappa corretta con le durate che l'editor ha letto
+    /// </summary>
+    public class ProjectRemuxWork
+    {
+        #region Proprietà
+
+        /// <summary>
+        /// Corsia
+        /// </summary>
+        public string LaneId { get; set; } = "";
+
+        /// <summary>
+        /// Ritardo manuale dell'audio in ms
+        /// </summary>
+        public int ManualAudioDelayMs { get; set; }
+
+        /// <summary>
+        /// Ritardo manuale dei sottotitoli in ms
+        /// </summary>
+        public int ManualSubDelayMs { get; set; }
+
+        /// <summary>
+        /// Mappa corretta a mano, null se l'episodio usa quella dell'analisi
+        /// </summary>
+        public EditMap ManualMap { get; set; }
+
+        /// <summary>
+        /// Durata del Source letta dall'editor quando la mappa è stata corretta
+        /// </summary>
+        public double SourceDurationMs { get; set; }
+
+        /// <summary>
+        /// Durata del Lang letta dall'editor quando la mappa è stata corretta
+        /// </summary>
+        public double LanguageDurationMs { get; set; }
+
+        /// <summary>
+        /// Durata dell'ultimo fotogramma del Source letta dall'editor
+        /// </summary>
+        public double SourceTailToleranceMs { get; set; }
 
         #endregion
     }

@@ -28,6 +28,42 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
+    /// Stato del giro di un Project
+    /// </summary>
+    public enum ProjectRunState
+    {
+        /// <summary>Giro non ancora avviato</summary>
+        NotStarted,
+
+        /// <summary>Al lavoro</summary>
+        Working,
+
+        /// <summary>Fermo su episodi che attendono l'utente</summary>
+        WaitingForUser,
+
+        /// <summary>Fermato dall'utente o da un ingresso che non torna</summary>
+        Stopped,
+
+        /// <summary>Finito</summary>
+        Finished,
+
+        /// <summary>Finito con episodi ancora fermi</summary>
+        FinishedWithStuck
+    }
+
+    /// <summary>
+    /// Fase del remux in cui è il giro
+    /// </summary>
+    public enum ProjectRunPhase
+    {
+        /// <summary>Analisi</summary>
+        Analysis,
+
+        /// <summary>Mux, dopo il passaggio della fermata</summary>
+        Mux
+    }
+
+    /// <summary>
     /// Project: file di partenza caricati una volta, corsie di step in catena e step in fondo fino al file finale
     /// </summary>
     public class Project
@@ -62,6 +98,8 @@ namespace RemuxForge.Core.Toolbox.Projects
             this.FinalSteps = new List<ProjectFinalStep>();
             this.AutoRemux = false;
             this.AutoTranslation = false;
+            this.RunState = ProjectRunState.NotStarted;
+            this.RunPhase = ProjectRunPhase.Analysis;
         }
 
         #endregion
@@ -137,6 +175,16 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Approva glossario e revisione della traduzione senza fermarsi, se non restano battute non tradotte
         /// </summary>
         public bool AutoTranslation { get; set; }
+
+        /// <summary>
+        /// Stato del giro
+        /// </summary>
+        public ProjectRunState RunState { get; set; }
+
+        /// <summary>
+        /// Fase del remux in cui è il giro: alla riapertura un giro che era al mux prosegue al mux
+        /// </summary>
+        public ProjectRunPhase RunPhase { get; set; }
 
         #endregion
     }

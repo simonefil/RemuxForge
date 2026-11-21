@@ -59,6 +59,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         public string ElementId { get; init; } = "";
 
+        /// <summary>
+        /// Codice dell'episodio per il log, vuoto in configurazione
+        /// </summary>
+        public string ElementLabel { get; init; } = "";
+
         #endregion
     }
 
@@ -68,15 +73,25 @@ namespace RemuxForge.Web.Services.Toolbox
     /// </summary>
     public sealed class ProjectCardContext
     {
+        #region Eventi
+
+        /// <summary>
+        /// Una pagina del Project chiede alla dashboard di aprire una card
+        /// </summary>
+        public event Action<ProjectCardSession> OpenRequested;
+
+        #endregion
+
         #region Metodi pubblici
 
         /// <summary>
-        /// Registra l'apertura di una card da un Project
+        /// Apre una card da un Project: registra il contesto e chiede alla dashboard di mostrarla
         /// </summary>
-        /// <param name="session">Card aperta</param>
+        /// <param name="session">Card da aprire</param>
         public void Open(ProjectCardSession session)
         {
             this.Current = session;
+            this.OpenRequested?.Invoke(session);
         }
 
         /// <summary>

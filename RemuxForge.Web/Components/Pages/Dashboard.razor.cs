@@ -8,6 +8,7 @@ using RemuxForge.Web.Components.Shared;
 using RemuxForge.Web.Components.Remux;
 using RemuxForge.Web.Components.Split;
 using RemuxForge.Web.Components.Toolbox;
+using RemuxForge.Web.Components.Toolbox.Projects;
 using RemuxForge.Web.Services;
 using RemuxForge.Web.Services.Toolbox;
 using Microsoft.AspNetCore.Components;
@@ -356,6 +357,7 @@ namespace RemuxForge.Web.Components.Pages
             this.MetadataOrchestrator.OnOperationFailed += this.HandleMetadataOperationFailed;
             this.AiAuthService.OnStateChanged += this.HandleAiStateChanged;
             this.ContextMenuService.OnClose += this.HandleContextMenuClosed;
+            this.ProjectCardContext.OpenRequested += this.HandleProjectOpenRequested;
         }
 
         /// <summary>
@@ -423,6 +425,7 @@ namespace RemuxForge.Web.Components.Pages
 
             if (this.ContextMenuService != null)
                 this.ContextMenuService.OnClose -= this.HandleContextMenuClosed;
+            this.ProjectCardContext.OpenRequested -= this.HandleProjectOpenRequested;
 
             // Dispose riferimento .NET per JS interop
             if (this._dotNetRef != null)
@@ -586,6 +589,30 @@ namespace RemuxForge.Web.Components.Pages
                 this.InvalidateRemuxTrackUiStateIfInputsChanged();
                 this.NormalizeSelection();
                 this.SyncSelectedFromOrchestrator();
+                this.StateHasChanged();
+            });
+        }
+
+        /// <summary>
+        /// Apre la card chiesta da un Project; la card Remux aperta su un episodio lo seleziona per identità
+        /// </summary>
+        /// <param name="session">Card aperta dal Project</param>
+        private void HandleProjectOpenRequested(ProjectCardSession session)
+        {
+            this.InvokeAsync(() =>
+            {
+                this.OpenCard(session.CardId);
+                if (session.CardId == Options.MODE_REMUX && session.Mode == ProjectCardMode.Episode)
+                {
+                    int index = this.ProjectOrchestrator.FindRemuxRecordIndex(session.ElementId);
+                    this._records = this.Orchestrator.GetRecords();
+                    this._selection = new RowSelectionState();
+                    if (index >= 0)
+                    {
+                        this.ApplyRowSelection(index, false, false);
+                        this.Orchestrator.Log(AppText.F("web.toolbox.project.remuxOpened", session.ProjectName, session.ElementLabel));
+                    }
+                }
                 this.StateHasChanged();
             });
         }
@@ -834,6 +861,8 @@ namespace RemuxForge.Web.Components.Pages
                     this.DoToggleSkip();
                 else if (key == "F9")
                     this.DoMergeSelected();
+                else if (key == "F10" && this.RemuxOpenOnEpisode)
+                    await this.SaveEpisodeToProjectAsync();
                 else if (key == "F10")
                     this.DoMergeAll();
                 else if (key == "F12")
@@ -1756,6 +1785,8 @@ namespace RemuxForge.Web.Components.Pages
             if (this.ToolboxCatalog.IsAnyBusy() && !this.ToolboxCatalog.GetOrchestrator(card).IsBusy)
                 return;
 
+            // La pagina della card lasciata non dà più il titolo alle briciole
+            this._toolPageHost = null;
             this._currentCardId = card.Id;
             AppSettingsService.Instance.Settings.Ui.LastMode = card.Id;
             AppSettingsService.Instance.Save();
@@ -1783,6 +1814,7 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private void GoHome()
         {
+            this.ProjectCardContext.Close();
             this._homeFocusCardId = this._currentCardId;
             this._currentCardId = null;
             this._toolPageHost = null;
@@ -1931,6 +1963,9 @@ namespace RemuxForge.Web.Components.Pages
                 return;
             }
 
+            if (this.ProjectOrchestrator.OwnsRemux)
+                return;
+
             if (!this.Orchestrator.IsBusy)
             {
                 this.Orchestrator.Scan();
@@ -1989,7 +2024,7 @@ namespace RemuxForge.Web.Components.Pages
                 return;
             }
 
-            if (this._currentCardId == Options.MODE_SPLIT)
+            if (this._currentCardId == Options.MODE_SPLIT || this.RemuxOpenOnEpisode)
                 return;
 
             if (!this.Orchestrator.IsBusy)
@@ -2011,7 +2046,7 @@ namespace RemuxForge.Web.Components.Pages
             if (this._currentCardId == Options.MODE_METADATA)
                 return;
 
-            if (this._currentCardId == Options.MODE_SPLIT)
+            if (this._currentCardId == Options.MODE_SPLIT || this.RemuxOpenOnEpisode)
                 return;
 
             selectedIndices = this.GetActionSelectionIndices();
@@ -2049,6 +2084,9 @@ namespace RemuxForge.Web.Components.Pages
                 this.DoMergeAll();
                 return;
             }
+
+            if (this.RemuxOpenOnEpisode)
+                return;
 
             selectedIndices = this.GetActionSelectionIndices();
             if (!this.Orchestrator.IsBusy && selectedIndices.Count > 0)
@@ -2124,6 +2162,9 @@ namespace RemuxForge.Web.Components.Pages
                 return;
             }
 
+            if (this.RemuxOpenOnEpisode)
+                return;
+
             if (!this.Orchestrator.IsBusy)
             {
                 this.Orchestrator.MergeAll();
@@ -2139,6 +2180,13 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private void DoStop()
         {
+            // Il Project ferma il giro e con lui la card che sta lavorando per lui
+            if (this.ProjectOrchestrator.IsBusy)
+            {
+                this.ProjectOrchestrator.Stop();
+                return;
+            }
+
             foreach (ToolboxCard card in this.ToolboxCatalog.Cards)
             {
                 MediaOrchestratorBase orchestrator = this.ToolboxCatalog.GetOrchestrator(card);
@@ -2384,8 +2432,11 @@ namespace RemuxForge.Web.Components.Pages
         private void AddRemuxUiCommands(List<UiCommandDefinition> commands, bool busy)
         {
             UiCommandPlacement allSurfaces = UiCommandPlacement.Menu | UiCommandPlacement.Toolbar;
+            // La card con il lavoro di un Project non cambia i suoi file; aperta su un episodio lavora solo su quello
+            bool owned = this.ProjectOrchestrator.OwnsRemux;
+            bool episode = this.RemuxOpenOnEpisode;
 
-            commands.Add(new UiCommandDefinition(AppText.T("web.remux.clear"), "", "clear_all", allSurfaces, UiCommandMenuSection.File, this.Orchestrator.IsBusy, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.remux.clear"), "", "clear_all", allSurfaces, UiCommandMenuSection.File, this.Orchestrator.IsBusy || owned, null)
             {
                 AsyncCallback = this.DoClearAsync,
                 ToolbarLabel = AppText.T("web.remux.clear"),
@@ -2398,7 +2449,7 @@ namespace RemuxForge.Web.Components.Pages
                 SecondaryToolbar = true,
                 ToolbarOrder = 10
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.scanFile"), "F5", "folder_open", allSurfaces, UiCommandMenuSection.Actions, busy, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.scanFile"), "F5", "folder_open", allSurfaces, UiCommandMenuSection.Actions, busy || owned, null)
             {
                 AsyncCallback = this.DoScanAsync,
                 ToolbarLabel = AppText.T("web.status.scan"),
@@ -2409,30 +2460,49 @@ namespace RemuxForge.Web.Components.Pages
                 ToolbarLabel = AppText.T("web.status.analyze"),
                 ToolbarOrder = 20
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.analyzeAll"), "F7", "travel_explore", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoAnalyzeAll)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.analyzeAll"), "F7", "travel_explore", allSurfaces, UiCommandMenuSection.Actions, busy || episode, this.DoAnalyzeAll)
             {
                 ToolbarOrder = 30
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.skipUnskip"), "F8", "skip_next", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoToggleSkip)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.skipUnskip"), "F8", "skip_next", allSurfaces, UiCommandMenuSection.Actions, busy || episode, this.DoToggleSkip)
             {
                 ToolbarLabel = AppText.T("web.status.skip"),
                 ToolbarOrder = 40
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.processSelected"), "F9", "merge_type", allSurfaces, UiCommandMenuSection.Actions, busy || this.IsRemuxSelectionOnlyOverwrittenDone(), this.DoMergeSelected)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.processSelected"), "F9", "merge_type", allSurfaces, UiCommandMenuSection.Actions, busy || episode || this.IsRemuxSelectionOnlyOverwrittenDone(), this.DoMergeSelected)
             {
                 ToolbarLabel = AppText.T("web.status.process"),
                 ToolbarOrder = 50
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.processAll"), "F10", "done_all", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoMergeAll)
+            // Sull'episodio F10 è di «Salva nel Project», che prende il posto del comando che avvia
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.processAll"), episode ? "" : "F10", "done_all", allSurfaces, UiCommandMenuSection.Actions, busy || episode, this.DoMergeAll)
             {
                 ToolbarOrder = 60
             });
+            if (episode)
+            {
+                UiCommandDefinition save = ProjectCardContext.CreateSaveCommand(busy, this.SaveEpisodeToProjectAsync);
+                save.ToolbarOrder = 70;
+                commands.Add(save);
+            }
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.toolPaths"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowToolPathsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.ai"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAiSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.mediaCatalog"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowMediaCatalogSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.audio"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAudioSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.advancedSettings"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAdvancedSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.encodingProfiles"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowEncodingProfilesAsync });
+        }
+
+        /// <summary>
+        /// Scrive nel Project il lavoro a mano dell'episodio su cui il Project ha aperto la card Remux
+        /// </summary>
+        private Task SaveEpisodeToProjectAsync()
+        {
+            ProjectCardSession session = this.ProjectCardContext.For(Options.MODE_REMUX);
+            string label = session != null ? this.ProjectOrchestrator.SaveEpisodeWork(session.ElementId) : "";
+            if (label.Length > 0)
+                this.NotificationService.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.project.saveToProject"), AppText.F("web.toolbox.project.workSaved", label), 6000);
+            return Task.CompletedTask;
         }
 
         /// <summary>
@@ -2507,6 +2577,19 @@ namespace RemuxForge.Web.Components.Pages
         {
             try
             {
+                // Con il lavoro di un Project il wizard configura la sua corsia: salva nel Project e ricalcola il lavoro
+                string laneId = this.ProjectOrchestrator.RemuxLaneId;
+                if (laneId.Length > 0)
+                {
+                    if (this._jsModule != null)
+                        await this._jsModule.InvokeVoidAsync("releaseKeyboard");
+                    (string title, string warning, bool saved) = await ProjectPage.ConfigureRemuxAsync(this.DialogService, this._jsModule, this.ProjectOrchestrator, laneId);
+                    if (warning.Length > 0)
+                        this.NotificationService.Notify(NotificationSeverity.Warning, title, warning, 8000);
+                    else if (saved)
+                        this.NotificationService.Notify(NotificationSeverity.Success, title, AppText.T("web.toolbox.project.remuxSavedNotify"), 6000);
+                    return;
+                }
                 this.InvalidateRemuxTrackUiStateIfInputsChanged();
                 // Il focus trap legacy della pagina non deve concorrere con quello nativo Radzen.
                 if (this._jsModule != null)
@@ -2876,7 +2959,7 @@ namespace RemuxForge.Web.Components.Pages
         {
             if (this._currentCardId == Options.MODE_REMUX)
             {
-                if (!this.Orchestrator.Clear()) return;
+                if (this.ProjectOrchestrator.OwnsRemux || !this.Orchestrator.Clear()) return;
                 this._selection = new RowSelectionState();
                 this._records = this.Orchestrator.GetRecords();
                 this._selectedRecord = null;
@@ -3376,6 +3459,18 @@ namespace RemuxForge.Web.Components.Pages
             }
 
             this.StateHasChanged();
+        }
+
+        #endregion
+
+        #region Proprietà
+
+        /// <summary>
+        /// True se la card Remux è aperta da un Project su un suo episodio: i comandi del lotto restano spenti
+        /// </summary>
+        private bool RemuxOpenOnEpisode
+        {
+            get { return this.ProjectCardContext.For(Options.MODE_REMUX)?.Mode == ProjectCardMode.Episode; }
         }
 
         #endregion

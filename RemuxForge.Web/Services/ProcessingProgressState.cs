@@ -23,6 +23,7 @@ namespace RemuxForge.Web.Services
             this.GlobalPercent = 0;
             this.CurrentIndeterminate = false;
             this.GlobalIndeterminate = false;
+            this.IdleStatus = "";
         }
 
         #endregion
@@ -36,18 +37,28 @@ namespace RemuxForge.Web.Services
         public ProcessingProgressState Clone()
         {
             ProcessingProgressState result = new ProcessingProgressState();
-            result.IsActive = this.IsActive;
-            result.Operation = this.Operation;
-            result.CurrentEpisode = this.CurrentEpisode;
-            result.CurrentStatus = this.CurrentStatus;
-            result.CurrentIndex = this.CurrentIndex;
-            result.Total = this.Total;
-            result.Completed = this.Completed;
-            result.CurrentPercent = this.CurrentPercent;
-            result.GlobalPercent = this.GlobalPercent;
-            result.CurrentIndeterminate = this.CurrentIndeterminate;
-            result.GlobalIndeterminate = this.GlobalIndeterminate;
+            result.CopyFrom(this);
+            result.IdleStatus = this.IdleStatus;
             return result;
+        }
+
+        /// <summary>
+        /// Riprende l'avanzamento di un'altra operazione, senza la scritta di riposo
+        /// </summary>
+        /// <param name="source">Avanzamento da riprendere</param>
+        public void CopyFrom(ProcessingProgressState source)
+        {
+            this.IsActive = source.IsActive;
+            this.Operation = source.Operation;
+            this.CurrentEpisode = source.CurrentEpisode;
+            this.CurrentStatus = source.CurrentStatus;
+            this.CurrentIndex = source.CurrentIndex;
+            this.Total = source.Total;
+            this.Completed = source.Completed;
+            this.CurrentPercent = source.CurrentPercent;
+            this.GlobalPercent = source.GlobalPercent;
+            this.CurrentIndeterminate = source.CurrentIndeterminate;
+            this.GlobalIndeterminate = source.GlobalIndeterminate;
         }
 
         #endregion
@@ -108,6 +119,11 @@ namespace RemuxForge.Web.Services
         /// True se la barra globale è indeterminata
         /// </summary>
         public bool GlobalIndeterminate { get; set; }
+
+        /// <summary>
+        /// Scritta della barra globale senza operazioni in corso, vuota per «Pronto»
+        /// </summary>
+        public string IdleStatus { get; set; }
 
         #endregion
     }

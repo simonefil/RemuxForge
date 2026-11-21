@@ -1,4 +1,5 @@
-/* Project: elenco dei Project salvati, passo File con corsie e coppie, passo Step con le corsie e il riepilogo di ogni step */
+/* Project: elenco dei Project salvati, passo File con corsie e coppie, passo Step con le corsie e il riepilogo di ogni step, matrice
+   episodi per step di Piano e Giro */
 
 .rf-project .rf-project-section {
     display: flex;
@@ -49,6 +50,81 @@
     white-space: pre-line;
 }
 
-.rf-project tr.rz-state-highlight .rf-project-muted {
+.rf-project .rz-badge {
+    white-space: nowrap;
+}
+
+/* Matrice: intestazione a due righe con la corsia sopra i suoi step, un bordo dove comincia ogni gruppo */
+.rf-project .rf-project-matrix .rz-grid-table thead th.rf-project-group {
+    text-align: center;
+    border-bottom: var(--rz-border-base-600);
+}
+
+.rf-project .rf-project-matrix .rz-grid-table thead th.rf-project-group .rz-column-title {
+    justify-content: center;
+}
+
+.rf-project .rf-project-matrix .rz-grid-table thead th.rf-project-group,
+.rf-project .rf-project-matrix .rz-grid-table thead th.rf-project-lane-start,
+.rf-project .rf-project-matrix .rz-grid-table td.rf-project-lane-start {
+    border-inline-start: var(--rz-border-base-600);
+}
+
+.rf-project .rf-project-episode {
+    font-weight: 600;
+}
+
+.rf-project .rf-project-wait {
+    display: block;
+    color: var(--rz-warning);
+    white-space: normal;
+    font-weight: 400;
+}
+
+.rf-project .rf-project-missing {
+    color: var(--rz-danger);
+}
+
+.rf-project .rf-project-final {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+/* Stato che attende l'utente con l'azione che apre la card sull'episodio */
+.rf-project .rf-project-you {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--rz-gap) * 0.25);
+    flex-wrap: wrap;
+}
+
+.rf-project .rf-project-you .rz-button {
+    padding-inline: 0.25rem;
+}
+
+.rf-project .rf-project-open {
+    color: var(--rz-info);
+}
+
+.rf-project .rf-project-switches {
+    display: flex;
+    gap: calc(var(--rz-gap) * 2);
+    align-items: center;
+}
+
+.rf-project .rf-project-switches .rf-tool-field {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--rz-gap) * 0.5);
+}
+
+.rf-project tr.rz-state-highlight .rf-project-muted,
+.rf-project tr.rz-state-highlight .rf-project-wait,
+.rf-project tr.rz-state-highlight .rf-translation-rejected {
     color: inherit;
+}
+
+.rf-project tr.rz-state-highlight .rz-badge.rz-variant-outlined {
+    color: inherit;
+    border-color: currentColor;
 }

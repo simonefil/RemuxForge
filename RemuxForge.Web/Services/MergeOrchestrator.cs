@@ -108,6 +108,12 @@ namespace RemuxForge.Web.Services
         /// </summary>
         public event Action<RemuxOperationOutcome> OperationCompleted;
 
+        /// <summary>
+        /// Mappa corretta a mano applicata a un episodio, con le durate lette dall'editor che servono per riapplicarla: record
+        /// aggiornato, durata del Source, durata del Lang, durata dell'ultimo fotogramma del Source
+        /// </summary>
+        public event Action<FileProcessingRecord, double, double, double> EditMapApplied;
+
         #endregion
 
         #region Metodi pubblici
@@ -677,6 +683,7 @@ namespace RemuxForge.Web.Services
                 }
 
                 this.AppendLog(AppText.F("web.editMap.appliedLog", updated.EpisodeId, updated.DeepAnalysisMap.Operations.Count));
+                this.EditMapApplied?.Invoke(this.CloneRecord(updated), sourceDurationMs, languageDurationMs, sourceTailToleranceMs);
                 this.NotifyRecordsChanged();
                 return true;
             }

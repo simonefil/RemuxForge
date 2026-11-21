@@ -28,7 +28,7 @@
     private string BuildGlobalText()
     {
         if (!IsActive())
-            return AppText.T("web.progress.ready");
+            return string.IsNullOrEmpty(Progress?.IdleStatus) ? AppText.T("web.progress.ready") : Progress.IdleStatus;
 
         if (Progress.Total > 0)
             return Progress.Operation + " " + Progress.Completed + "/" + Progress.Total + " " + Progress.GlobalPercent + "%";
