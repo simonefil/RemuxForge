@@ -1444,6 +1444,14 @@
                 return;
         }
 
+        // Con la cartella scelta non valida, vuota compresa, non si approva né si scrive
+        string folderError = this.Orchestrator.OutputFolderError;
+        if (!string.IsNullOrEmpty(folderError))
+        {
+            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifySubtitlesNotExported"), folderError);
+            return;
+        }
+
         string outputFolder = this.Orchestrator.UseOutputFolder ? this.Orchestrator.OutputFolder : "";
         List<TranslationExportRow> rows;
         if (approve)
@@ -1457,12 +1465,7 @@
             rows = await Task.Run(() => this.Orchestrator.ExportSubtitles(outputFolder));
         }
         if (rows == null)
-        {
-            string folderError = this.Orchestrator.OutputFolderError;
-            if (!string.IsNullOrEmpty(folderError))
-                this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifySubtitlesNotExported"), folderError);
             return;
-        }
 
         int failed = rows.FindAll(r => !r.Written).Count;
         if (failed == 0)
