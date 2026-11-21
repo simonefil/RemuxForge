@@ -2876,8 +2876,10 @@ namespace RemuxForge.Web.Services.Toolbox
                         Encoding = file.Encoding,
                         State = ProjectArtifactState.Valid
                     });
-                    // Il sottotitolo corretto dopo il mux rifà il mux dell'episodio, e gli step in fondo dopo di lui
-                    if (previous != null && previous.Fingerprint != fingerprint && StateOf(element, lane.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done)
+                    // Il sottotitolo corretto dopo il mux rifà il mux dell'episodio, e gli step in fondo dopo di lui; quello tradotto dal Source
+                    // lo muxa il primo remux
+                    string remuxLaneId = lane == project.SourceLane ? RemuxLanes(project)[0].Id : lane.Id;
+                    if (previous != null && previous.Fingerprint != fingerprint && StateOf(element, remuxLaneId, ProjectStepKind.Remux).Status == ProjectStepStatus.Done)
                         rewrite.Add(element);
                 }
             }
