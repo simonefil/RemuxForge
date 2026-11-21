@@ -68,6 +68,7 @@ namespace RemuxForge.Core.Models
             this.ErrorMessage = "";
             this.EncodingProfileName = "";
             this.ExternalSubtitleFolder = "";
+            this.ExternalSubtitlesSupplied = false;
             this.ExternalSubtitleTimeBase = EXTERNAL_SUBTITLE_BASE_SOURCE;
             this.ExternalSubtitleCharset = ExternalSubtitle.DEFAULT_CHARSET;
             this.Split = new MkvSplitOptions();
@@ -1231,6 +1232,19 @@ namespace RemuxForge.Core.Models
         /// Cartella dei sottotitoli esterni abbinati per episodio, vuota se non ce ne sono
         /// </summary>
         public string ExternalSubtitleFolder { get; set; }
+
+        /// <summary>
+        /// True se i sottotitoli esterni dei record li dà chi pilota la pipeline, episodio per episodio, al posto della cartella
+        /// </summary>
+        public bool ExternalSubtitlesSupplied { get; set; }
+
+        /// <summary>
+        /// True se il remux riceve sottotitoli esterni, dalla cartella o da chi pilota la pipeline
+        /// </summary>
+        public bool HasExternalSubtitles
+        {
+            get { return !string.IsNullOrEmpty(this.ExternalSubtitleFolder) || this.ExternalSubtitlesSupplied; }
+        }
 
         /// <summary>
         /// Base temporale dei sottotitoli esterni: EXTERNAL_SUBTITLE_BASE_SOURCE o EXTERNAL_SUBTITLE_BASE_LANG

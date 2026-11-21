@@ -86,7 +86,7 @@
                             <RadzenTextBox Name="SourceFolder" Value="@O.SourceFolder" Change="@(v => ChangeInput(0, v))" Disabled="@FilesLocked" Style="width:100%" />
                             <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@FilesLocked" Click="@(() => Browse(0))" />
                         </RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.lang")" Required="@(_sourceIsFile && string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder))" Field="LanguageFolder" HelpKey="language">
+                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.lang")" Required="@(_sourceIsFile && !O.HasExternalSubtitles)" Field="LanguageFolder" HelpKey="language">
                             <RadzenTextBox Name="LanguageFolder" Value="@O.LanguageFolder" Change="@(v => ChangeInput(1, v))" Disabled="@FilesLocked" Style="width:100%" />
                             <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@FilesLocked" Click="@(() => Browse(1))" />
                         </RemuxFieldComponent>
@@ -98,12 +98,12 @@
                         </RemuxFieldComponent>
                         @if (ExternalSubtitleSource.Length > 0)
                         {
-                            @* Nel Project i sottotitoli esterni li scrive lo step della corsia, sui tempi del Lang *@
+                            @* Nel Project i sottotitoli esterni li scrivono gli step delle corsie, sui tempi del video da cui vengono *@
                             <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitles")" Field="ExternalSubtitleFolder" HelpKey="externalSubtitles">
                                 <RadzenTextBox Name="ExternalSubtitleFolder" Value="@ExternalSubtitleSource" Disabled="true" Style="width:100%" />
                             </RemuxFieldComponent>
                             <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitleTimeBase")" Component="ExternalSubtitleTimeBase" HelpKey="externalSubtitleTimeBase">
-                                <RadzenDropDown TValue="string" Name="ExternalSubtitleTimeBase" Data="@ExternalTimeBases" Value="@Options.EXTERNAL_SUBTITLE_BASE_LANG" Disabled="true" Style="width:100%">
+                                <RadzenDropDown TValue="string" Name="ExternalSubtitleTimeBase" Data="@ExternalTimeBases" Value="@ExternalSubtitleBase" Disabled="true" Style="width:100%">
                                     <Template Context="timeBase">@AppText.T("web.remux.externalSubtitleTimeBase." + timeBase)</Template>
                                     <ValueTemplate Context="timeBase">@AppText.T("web.remux.externalSubtitleTimeBase." + timeBase)</ValueTemplate>
                                 </RadzenDropDown>
@@ -204,7 +204,7 @@
                         else if (!Draft.Advanced)
                         {
                             <RadzenPanel Text="@AppText.T("web.remux.importLang")" AllowCollapse="false">
-                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.targetLanguage")" Required="@string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder)" Field="TargetLanguage" HelpKey="target">
+                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.targetLanguage")" Required="@(!O.HasExternalSubtitles)" Field="TargetLanguage" HelpKey="target">
                                     <LanguageChipsComponent Label="@AppText.T("web.remux.label.targetLanguage")" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" Values="@O.TargetLanguage" ValuesChanged="@(v => Edit(() => O.TargetLanguage = v))" />
                                 </RemuxFieldComponent>
                                 <RemuxFieldComponent Label="@AppText.T("web.remux.label.audioCodec")" Field="AudioCodec" HelpKey="audioCodec">

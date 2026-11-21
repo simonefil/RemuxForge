@@ -89,6 +89,7 @@ namespace RemuxForge.Web.Services
             restored.DryRun = this.Options.DryRun;
             restored.SkipPairsWithoutSelectedLangTracks = this.Options.SkipPairsWithoutSelectedLangTracks;
             restored.ExternalSubtitleFolder = this.Options.ExternalSubtitleFolder;
+            restored.ExternalSubtitlesSupplied = this.Options.ExternalSubtitlesSupplied;
             restored.ExternalSubtitleTimeBase = this.Options.ExternalSubtitleTimeBase;
             restored.ExternalSubtitleCharset = this.Options.ExternalSubtitleCharset;
             restored.ExplicitPairs = this.Options.ExplicitPairs;
@@ -346,7 +347,7 @@ namespace RemuxForge.Web.Services
             if (this.Advanced)
             {
                 HashSet<string> withTracks = new HashSet<string>(this.BuildSelection().Pairs.Where(p => p.HasLangTracks).Select(p => p.PairKey), StringComparer.Ordinal);
-                return this.Snapshot.Pairs.Count(p => p.IsMatched && (withTracks.Contains(p.PairKey) || this.ExternalMatch.BySource.ContainsKey(p.SourceFilePath)));
+                return this.Snapshot.Pairs.Count(p => p.IsMatched && (withTracks.Contains(p.PairKey) || this.ExternalMatch.BySource.ContainsKey(p.SourceFilePath) || this.Options.ExternalSubtitlesSupplied));
             }
             MkvToolsService tools = new MkvToolsService(this.Options.MkvMergePath);
             string[] codecs = this.Options.AudioCodec.SelectMany(c => CodecMapping.GetCodecPatterns(c) ?? Array.Empty<string>()).ToArray();
@@ -357,7 +358,7 @@ namespace RemuxForge.Web.Services
                     .Where(m => m.PairKey == pair.PairKey).Select(m => m.Track).ToList();
                 PipelineTrackSelectionResolver.ResolveLanguage(new FileProcessingRecord(), this.Options, tracks, tools,
                     codecs.Length == 0 ? null : codecs, out List<TrackInfo> audio, out List<TrackInfo> subs);
-                if (audio.Count + subs.Count > 0 || this.ExternalMatch.BySource.ContainsKey(pair.SourceFilePath)) count++;
+                if (audio.Count + subs.Count > 0 || this.ExternalMatch.BySource.ContainsKey(pair.SourceFilePath) || this.Options.ExternalSubtitlesSupplied) count++;
             }
             return count;
         }

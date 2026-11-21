@@ -311,7 +311,7 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             if (this.IsBusy)
                 return false;
-            foreach (ProjectLane lane in project.Lanes.Where(item => item.Translation != null && item.Translation.TaskId.Length > 0))
+            foreach (ProjectLane lane in StepLanes(project).Where(item => item.Translation != null && item.Translation.TaskId.Length > 0))
             {
                 if (!this._translation.DeleteOwnedTask(lane.Translation.TaskId, project.Id))
                     return false;
@@ -375,7 +375,7 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             this.Change(project =>
             {
-                ProjectLane lane = project.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
                 if (lane == null || project.RunState != ProjectRunState.NotStarted)
                     return;
                 lane.LangPath = (path ?? "").Trim();
@@ -413,7 +413,8 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Toglie una corsia Lang con i suoi abbinamenti e i suoi step, prima dell'avvio del giro; resta almeno una corsia
+        /// Toglie una corsia Lang con i suoi abbinamenti e i suoi step, prima dell'avvio del giro; senza corsie Lang il remux è quello del
+        /// solo Source
         /// </summary>
         /// <param name="laneId">Corsia</param>
         public void RemoveLane(string laneId)
@@ -421,8 +422,8 @@ namespace RemuxForge.Web.Services.Toolbox
             string label = "";
             this.Change(project =>
             {
-                ProjectLane lane = project.Lanes.Find(item => item.Id == laneId);
-                if (lane == null || project.Lanes.Count < 2 || project.RunState != ProjectRunState.NotStarted)
+                ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
+                if (lane == null || project.RunState != ProjectRunState.NotStarted)
                     return;
                 label = this.LaneLabel(lane);
                 project.Lanes.Remove(lane);
@@ -542,7 +543,7 @@ namespace RemuxForge.Web.Services.Toolbox
         public Options BuildRemuxOptions(string laneId)
         {
             Project project = this.CurrentProject;
-            ProjectLane lane = project?.Lanes.Find(item => item.Id == laneId);
+            ProjectLane lane = (project == null ? null : StepLanes(project).Find(item => item.Id == laneId));
             if (lane == null)
                 return null;
 
@@ -565,6 +566,9 @@ namespace RemuxForge.Web.Services.Toolbox
             options.DestinationFolder = LaneDestination(project, lane);
             options.Overwrite = false;
             options.ExternalSubtitleFolder = "";
+            // I sottotitoli tradotti dagli step li dà il Project, episodio per episodio: quelli della corsia e, nel primo remux, quelli
+            // tradotti dal Source
+            options.ExternalSubtitlesSupplied = lane.Translation != null || (lane == RemuxLanes(project)[0] && project.SourceLane.Translation != null);
             options.ExplicitPairs = this.PairsOf(project, lane.Id);
             options.MkvMergePath = current.MkvMergePath;
             options.DryRun = current.DryRun;
@@ -598,7 +602,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <param name="laneId">Corsia</param>
         public async Task ReadPreviewAsync(string laneId)
         {
-            ProjectLane lane = this.CurrentProject?.Lanes.Find(item => item.Id == laneId);
+            ProjectLane lane = (this.CurrentProject == null ? null : StepLanes(this.CurrentProject).Find(item => item.Id == laneId));
             if (lane?.Remux == null)
                 return;
             Options options = this.BuildRemuxOptions(laneId);
@@ -637,7 +641,7 @@ namespace RemuxForge.Web.Services.Toolbox
             ProjectLane saved = null;
             this.Change(project =>
             {
-                ProjectLane lane = project.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
                 if (lane == null)
                     return;
                 ConstrainLane(project, lane, configuration.Options);
@@ -699,6 +703,8 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Nome della corsia</returns>
         public string LaneLabel(ProjectLane lane)
         {
+            if (lane.Id == Project.SOURCE_LANE_ID)
+                return "Source";
             Project project = this.CurrentProject;
             int number = project != null ? project.Lanes.IndexOf(lane) + 1 : 1;
             string name = AppText.F(TEXT_PREFIX + ".lane", number);
@@ -779,7 +785,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 ProjectElement element = this._project?.Elements.Find(item => item.Id == elementId);
                 if (element == null || this.BusyState)
                     return;
-                foreach (ProjectLane lane in this._project.Lanes)
+                foreach (ProjectLane lane in StepLanes(this._project))
                 {
                     SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Excluded, "");
                     if (lane.Extraction != null)
@@ -1026,7 +1032,7 @@ namespace RemuxForge.Web.Services.Toolbox
             string label = "";
             this.Change(project =>
             {
-                ProjectLane lane = project.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
                 if (lane == null)
                     return;
                 lane.Extraction = ProjectExtractionConfiguration.Create(settings, videos);
@@ -1054,7 +1060,7 @@ namespace RemuxForge.Web.Services.Toolbox
             string label = "";
             this.Change(project =>
             {
-                ProjectLane lane = project.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
                 if (lane == null || lane.Extraction == null || lane.Translation != null || project.RunState != ProjectRunState.NotStarted)
                     return;
                 lane.Extraction = null;
@@ -1080,7 +1086,7 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 Project project = this._project;
-                ProjectLane lane = project?.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = (project == null ? null : StepLanes(project).Find(item => item.Id == laneId));
                 if (lane == null)
                     return;
                 foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, lane)))
@@ -1118,7 +1124,7 @@ namespace RemuxForge.Web.Services.Toolbox
             string label = "";
             this.Change(project =>
             {
-                ProjectLane lane = project.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
                 if (lane == null || lane.Extraction == null || lane.Translation?.TaskId.Length > 0)
                     return;
                 lane.Translation = new ProjectTranslationConfiguration { Settings = settings };
@@ -1139,7 +1145,7 @@ namespace RemuxForge.Web.Services.Toolbox
             string label = "";
             this.Change(project =>
             {
-                ProjectLane lane = project.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
                 if (lane == null || lane.Translation == null || project.RunState != ProjectRunState.NotStarted)
                     return;
                 lane.Translation = null;
@@ -1166,7 +1172,7 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 Project project = this._project;
-                ProjectLane lane = project?.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = (project == null ? null : StepLanes(project).Find(item => item.Id == laneId));
                 if (lane == null || lane.Extraction == null)
                     return;
                 foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, lane)))
@@ -1198,7 +1204,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <param name="laneId">Corsia</param>
         public void LoadTranslationTask(string laneId)
         {
-            ProjectLane lane = this.CurrentProject?.Lanes.Find(item => item.Id == laneId);
+            ProjectLane lane = (this.CurrentProject == null ? null : StepLanes(this.CurrentProject).Find(item => item.Id == laneId));
             if (lane != null && this.OpenTranslationTask(lane))
                 this.SyncTranslation();
         }
@@ -1214,7 +1220,7 @@ namespace RemuxForge.Web.Services.Toolbox
             TranslationTask task = this._translation.CurrentTask;
             lock (this.StateLock)
             {
-                ProjectLane lane = this._project?.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = (this._project == null ? null : StepLanes(this._project).Find(item => item.Id == laneId));
                 ProjectElement element = this._project?.Elements.Find(item => item.Id == elementId);
                 ProjectArtifact source = element != null && lane?.Translation != null ? TranslationSourceOf(element, lane) : null;
                 if (task == null || source == null || task.Id != lane.Translation.TaskId)
@@ -1235,7 +1241,7 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 ProjectElement element = this._project?.Elements.Find(item => item.Id == elementId);
-                ProjectLane lane = this._project?.Lanes.Find(item => item.Id == laneId);
+                ProjectLane lane = (this._project == null ? null : StepLanes(this._project).Find(item => item.Id == laneId));
                 if (element == null || lane == null || !MissingSubtitle(element, lane))
                     return AppText.T(TEXT_PREFIX + ".noProject");
                 if (this.BusyState)
@@ -1384,10 +1390,11 @@ namespace RemuxForge.Web.Services.Toolbox
         public static ProjectStepState StuckState(Project project, ProjectElement element)
         {
             // Le corsie nell'ordine della catena: si ferma la prima che non può andare avanti
-            foreach (ProjectLane lane in project.Lanes)
+            List<ProjectLane> remuxLanes = RemuxLanes(project);
+            foreach (ProjectLane lane in StepLanes(project))
             {
-                ProjectStepState remux = StateOf(element, lane.Id, ProjectStepKind.Remux);
-                if (remux.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
+                ProjectStepState remux = remuxLanes.Contains(lane) ? StateOf(element, lane.Id, ProjectStepKind.Remux) : null;
+                if (remux?.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
                     return remux;
                 if (MissingSubtitle(element, lane))
                     return ExtractionState(element, lane) is ProjectStepState extraction && extraction.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser
@@ -1413,7 +1420,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Nome</returns>
         public string StepName(ProjectStepState state)
         {
-            ProjectLane lane = this.CurrentProject?.Lanes.Find(item => item.Id == state.LaneId);
+            ProjectLane lane = this.CurrentProject == null ? null : StepLanes(this.CurrentProject).Find(item => item.Id == state.LaneId);
             if (state.Step == ProjectStepKind.Translation && lane?.Translation != null)
                 return AppText.T(TEXT_PREFIX + ".stepName.Translation") + " " + lane.Translation.Settings.TargetLanguage;
             if (state.Step != ProjectStepKind.Remux)
@@ -1451,7 +1458,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 // sottotitoli; il Source della prima corsia, poi le tracce Lang di una corsia dopo l'altra, che il mux aggiunge in coda
                 List<TrackInfo> audio = new List<TrackInfo>();
                 List<TrackInfo> subtitles = new List<TrackInfo>();
-                foreach (ProjectLane lane in project.Lanes)
+                foreach (ProjectLane lane in RemuxLanes(project))
                 {
                     RemuxPreviewSnapshot snapshot;
                     lock (this.StateLock)
@@ -1486,7 +1493,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     {
                         continue;
                     }
-                    if (lane == project.Lanes[0])
+                    if (lane == RemuxLanes(project)[0])
                     {
                         audio.AddRange(sourceTracks.Where(track => resolved.SourceAudioIds.Contains(track.Id)));
                         subtitles.AddRange(sourceTracks.Where(track => resolved.SourceSubIds.Contains(track.Id)));
@@ -1609,7 +1616,30 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Corsia</returns>
         public static ProjectLane ResultLane(Project project)
         {
-            return project.Lanes[project.Lanes.Count - 1];
+            List<ProjectLane> lanes = RemuxLanes(project);
+            return lanes[lanes.Count - 1];
+        }
+
+        /// <summary>
+        /// Corsie con i loro step, nell'ordine del giro: la corsia Source, poi le corsie Lang
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <returns>Corsie</returns>
+        public static List<ProjectLane> StepLanes(Project project)
+        {
+            List<ProjectLane> lanes = new List<ProjectLane> { project.SourceLane };
+            lanes.AddRange(project.Lanes);
+            return lanes;
+        }
+
+        /// <summary>
+        /// Corsie con un remux, nell'ordine della catena: le corsie Lang, o la corsia Source quando non ce ne sono
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <returns>Corsie</returns>
+        public static List<ProjectLane> RemuxLanes(Project project)
+        {
+            return project.Lanes.Count > 0 ? project.Lanes : new List<ProjectLane> { project.SourceLane };
         }
 
         /// <summary>
@@ -1706,11 +1736,11 @@ namespace RemuxForge.Web.Services.Toolbox
         public void LogPlan()
         {
             Project project = this.CurrentProject;
-            if (project == null || project.Lanes.Count == 0)
+            if (project == null)
                 return;
             List<ProjectElement> included = project.Elements.FindAll(element => element.Included);
             // Manca un ingresso anche all'episodio in cui l'estrazione di una corsia non trova tracce
-            int missing = included.Count(element => project.Lanes.Exists(lane => MatchOf(element, lane.Id).LangPath is string langPath &&
+            int missing = included.Count(element => StepLanes(project).Exists(lane => MatchOf(element, lane.Id).LangPath is string langPath &&
                 (langPath.Length == 0 || (lane.Extraction != null && !(lane.Extraction.VideoOf(Path.GetFullPath(langPath))?.Tracks.Count > 0)) ||
                 TranslationGap(element, lane).Length > 0)));
             this.AppendLog(AppText.F(TEXT_PREFIX + ".planLog", included.Count, missing));
@@ -1834,11 +1864,17 @@ namespace RemuxForge.Web.Services.Toolbox
             try
             {
                 HashSet<string> files = new HashSet<string>(StringComparer.Ordinal);
-                foreach (ProjectLane lane in project.Lanes)
-                {
+                // Senza corsie Lang gli episodi vengono dal Source da solo, che lo scanner abbina a sé stesso
+                foreach (ProjectLane lane in RemuxLanes(project))
                     this.MatchLane(project, lane);
-                    files.UnionWith(this.ReadTracks(project, lane));
+                lock (this.StateLock)
+                {
+                    // La corsia Source lavora sul Source stesso
+                    foreach (ProjectElement element in project.Elements)
+                        MatchOf(element, Project.SOURCE_LANE_ID).LangPath = element.SourcePath;
                 }
+                foreach (ProjectLane lane in RemuxLanes(project))
+                    files.UnionWith(this.ReadTracks(project, lane));
                 this.AppendLog(AppText.Count(TEXT_PREFIX + ".tracksRead", files.Count));
 
                 lock (this.StateLock)
@@ -1973,11 +2009,11 @@ namespace RemuxForge.Web.Services.Toolbox
                 return AppText.T(TEXT_PREFIX + ".noProject");
             if (string.IsNullOrWhiteSpace(project.DestinationFolder))
                 return AppText.T(TEXT_PREFIX + ".destinationRequired");
-            if (project.Lanes.Find(item => item.Remux == null) is ProjectLane unconfigured)
+            if (RemuxLanes(project).Find(item => item.Remux == null) is ProjectLane unconfigured)
                 return AppText.F(TEXT_PREFIX + ".remuxNotConfigured", this.LaneLabel(unconfigured));
             if (!project.Elements.Exists(element => element.Included))
                 return AppText.T(TEXT_PREFIX + ".noEpisodes");
-            List<ProjectLane> translating = project.Lanes.FindAll(lane => lane.Translation != null);
+            List<ProjectLane> translating = StepLanes(project).FindAll(lane => lane.Translation != null);
             if (translating.Exists(lane => lane.Translation.Settings.SourceLanguage.Length == 0 || lane.Translation.Settings.TargetLanguage.Length == 0))
                 return AppText.T(TEXT_PREFIX + ".translationNotConfigured");
             if (translating.Count > 0 && this._translation.IsBusy)
@@ -2009,7 +2045,8 @@ namespace RemuxForge.Web.Services.Toolbox
             this.SetBusy(true, AppText.T(TEXT_PREFIX + ".running"));
             try
             {
-                Dictionary<string, List<ProjectElement>> recompute = project.Lanes.ToDictionary(lane => lane.Id, _ => new List<ProjectElement>(), StringComparer.Ordinal);
+                List<ProjectLane> remuxLanes = RemuxLanes(project);
+                Dictionary<string, List<ProjectElement>> recompute = remuxLanes.ToDictionary(lane => lane.Id, _ => new List<ProjectElement>(), StringComparer.Ordinal);
                 lock (this.StateLock)
                 {
                     if (mode == RunMode.Start)
@@ -2017,15 +2054,14 @@ namespace RemuxForge.Web.Services.Toolbox
                         // Primo avvio: gli episodi spuntati in attesa in ogni corsia, quelli senza file Lang fermi con il motivo
                         foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, ResultLane(project))))
                         {
-                            foreach (ProjectLane lane in project.Lanes)
+                            foreach (ProjectLane lane in StepLanes(project))
                             {
                                 element.RemuxWork.RemoveAll(work => work.LaneId == lane.Id);
                                 element.Artifacts.RemoveAll(artifact => artifact.LaneId == lane.Id && artifact.ProducedBy == ProjectStepKind.Remux);
                                 bool missingLang = MatchOf(element, lane.Id).LangPath.Length == 0;
-                                if (missingLang)
-                                    SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.WaitingForUser, AppText.T(TEXT_PREFIX + ".missingLang"));
-                                else
-                                    SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Pending, "");
+                                if (remuxLanes.Contains(lane))
+                                    SetState(element, lane.Id, ProjectStepKind.Remux, missingLang ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
+                                        missingLang ? AppText.T(TEXT_PREFIX + ".missingLang") : "");
                                 if (lane.Extraction != null)
                                     SetState(element, lane.Id, ProjectStepKind.Extraction, missingLang ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
                                         missingLang ? AppText.T(TEXT_PREFIX + ".missingLang") : "");
@@ -2062,7 +2098,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, ResultLane(project))))
                         {
                             bool chain = true;
-                            foreach (ProjectLane lane in project.Lanes)
+                            foreach (ProjectLane lane in remuxLanes)
                             {
                                 if (MatchOf(element, lane.Id).LangPath.Length == 0)
                                 {
@@ -2098,7 +2134,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 bool resumeIdle = mode == RunMode.Resume && prior != ProjectRunState.Working;
                 if (!resumeIdle)
                 {
-                    foreach (ProjectLane lane in project.Lanes)
+                    foreach (ProjectLane lane in StepLanes(project))
                     {
                         this.RunExtraction(project, lane);
                         if (this.IsStopRequested())
@@ -2112,7 +2148,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 // Le analisi di tutte le corsie, una dopo l'altra, ciascuna nel suo lavoro della card Remux: valgono contro il Source anche
                 // per le corsie che muxeranno dal Risultato della precedente
                 bool analyzed = false;
-                foreach (ProjectLane lane in project.Lanes)
+                foreach (ProjectLane lane in remuxLanes)
                 {
                     if (!this.UseRemuxLaneOrStop(project, lane))
                         return;
@@ -2150,7 +2186,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     lock (this.StateLock)
                     {
                         autoRemux = project.AutoRemux;
-                        failed = project.Elements.Exists(element => element.Included && project.Lanes.Exists(lane => MatchOf(element, lane.Id).LangPath.Length > 0 &&
+                        failed = project.Elements.Exists(element => element.Included && remuxLanes.Exists(lane => MatchOf(element, lane.Id).LangPath.Length > 0 &&
                             StateOf(element, lane.Id, ProjectStepKind.Remux).Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser));
                     }
                     mux = !resumeIdle && (approved || (autoRemux && !failed));
@@ -2161,7 +2197,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
 
                 // L'analisi delle traduzioni segue quella del remux e la fermata è una sola: con un glossario da approvare il giro si ferma
-                foreach (ProjectLane lane in project.Lanes)
+                foreach (ProjectLane lane in StepLanes(project))
                 {
                     this.PrepareTranslation(project, lane, mode);
                     if (this.IsStopRequested())
@@ -2171,7 +2207,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     }
                 }
                 mux &= !this.GlossaryPending;
-                if (!mux && !resumeIdle && (analyzed || project.Lanes.Exists(lane => lane.Translation != null)))
+                if (!mux && !resumeIdle && (analyzed || StepLanes(project).Exists(lane => lane.Translation != null)))
                     this.NotifyWaiting(project, this.StuckElements(project));
 
                 if (mux)
@@ -2179,7 +2215,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     // Prima le traduzioni e gli export di tutte le corsie, poi il mux corsia dopo corsia
                     this.SavePhase(project, ProjectRunPhase.Mux);
                     Dictionary<string, List<ProjectElement>> rewrite = new Dictionary<string, List<ProjectElement>>(StringComparer.Ordinal);
-                    foreach (ProjectLane lane in project.Lanes)
+                    foreach (ProjectLane lane in StepLanes(project))
                     {
                         rewrite[lane.Id] = this.TranslateAndExport(project, lane, mode);
                         if (this.IsStopRequested())
@@ -2188,12 +2224,14 @@ namespace RemuxForge.Web.Services.Toolbox
                             return;
                         }
                     }
-                    foreach (ProjectLane lane in project.Lanes)
+                    // Il primo remux muxa anche i sottotitoli tradotti dal Source: quelli corretti dopo il mux lo rifanno
+                    foreach (ProjectLane lane in remuxLanes)
                     {
                         if (!this.UseRemuxLaneOrStop(project, lane))
                             return;
                         List<ProjectElement> candidates = this.ElementsIn(project, lane, ProjectStepStatus.Analyzed)
-                            .Union(this.ElementsIn(project, lane, ProjectStepStatus.Superseded)).Union(rewrite[lane.Id]).ToList();
+                            .Union(this.ElementsIn(project, lane, ProjectStepStatus.Superseded)).Union(rewrite[lane.Id])
+                            .Union(lane == remuxLanes[0] && lane != project.SourceLane ? rewrite[project.SourceLane.Id] : Enumerable.Empty<ProjectElement>()).ToList();
                         if (!this.MuxLane(project, lane, candidates))
                             return;
                     }
@@ -2285,12 +2323,13 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>False se il giro si è fermato</returns>
         private bool MuxLane(Project project, ProjectLane lane, List<ProjectElement> candidates)
         {
-            int position = project.Lanes.IndexOf(lane);
+            List<ProjectLane> remuxLanes = RemuxLanes(project);
+            int position = remuxLanes.IndexOf(lane);
             List<ProjectElement> elements;
             lock (this.StateLock)
             {
-                elements = candidates.Where(element => !HeldForTranslation(element, lane) &&
-                    (position == 0 || StateOf(element, project.Lanes[position - 1].Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done)).ToList();
+                elements = candidates.Where(element => !HeldForMux(project, element, lane) &&
+                    (position == 0 || StateOf(element, remuxLanes[position - 1].Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done)).ToList();
             }
             if (elements.Count == 0)
                 return true;
@@ -2334,7 +2373,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <param name="step">Step da rifare</param>
         private void RunRetry(Project project, string elementId, string laneId, ProjectStepKind step)
         {
-            ProjectLane lane = project.Lanes.Find(item => item.Id == laneId) ?? ResultLane(project);
+            ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId) ?? ResultLane(project);
             ProjectRunState final = ProjectRunState.Stopped;
             this.SetBusy(true, AppText.T(TEXT_PREFIX + ".running"));
             try
@@ -2381,7 +2420,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     }
 
                     // Il Risultato rifatto supera quelli delle corsie che seguono, che si rimuxano da lui
-                    foreach (ProjectLane next in project.Lanes.Skip(project.Lanes.IndexOf(lane) + 1))
+                    foreach (ProjectLane next in RemuxLanes(project).Skip(RemuxLanes(project).IndexOf(lane) + 1))
                     {
                         bool superseded;
                         lock (this.StateLock)
@@ -2544,7 +2583,7 @@ namespace RemuxForge.Web.Services.Toolbox
                                 Language = result.Track.Language,
                                 Format = result.Track.Format.Name,
                                 Class = result.Track.Format.IsImage ? ProjectArtifactClass.Image : ProjectArtifactClass.Text,
-                                TimeBase = ProjectTimeBase.Lang,
+                                TimeBase = lane == project.SourceLane ? ProjectTimeBase.Source : ProjectTimeBase.Lang,
                                 TrackName = result.Track.Name,
                                 TrackDefault = result.Track.IsDefault,
                                 TrackForced = result.Track.IsForced,
@@ -2771,7 +2810,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         Language = LanguageValidator.NormalizeToIso6392(task.TargetLanguage),
                         Format = info.Extension.TrimStart('.'),
                         Class = ProjectArtifactClass.Text,
-                        TimeBase = ProjectTimeBase.Lang,
+                        TimeBase = lane == project.SourceLane ? ProjectTimeBase.Source : ProjectTimeBase.Lang,
                         TrackForced = TranslationSourceOf(element, lane).TrackForced,
                         LaneId = lane.Id,
                         ProducedBy = ProjectStepKind.Translation,
@@ -2865,7 +2904,7 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 Project project = this._project;
-                ProjectLane lane = project?.Lanes.Find(item => item.Translation != null && item.Translation.TaskId == task.Id);
+                ProjectLane lane = project == null ? null : StepLanes(project).Find(item => item.Translation != null && item.Translation.TaskId == task.Id);
                 if (lane == null)
                     return;
                 if (task.Analysis?.Status == TranslationAnalysisStatus.Completed && task.Glossary?.Status == GlossaryStatus.Draft)
@@ -2974,6 +3013,19 @@ namespace RemuxForge.Web.Services.Toolbox
         private static bool HeldForTranslation(ProjectElement element, ProjectLane lane)
         {
             return TranslationState(element, lane)?.Status is not (null or ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded);
+        }
+
+        /// <summary>
+        /// True se il mux dell'episodio in una corsia aspetta un sottotitolo tradotto: quello della corsia e, nel primo remux, quello
+        /// tradotto dal Source
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="element">Episodio</param>
+        /// <param name="lane">Corsia del remux</param>
+        /// <returns>True se il mux aspetta</returns>
+        private static bool HeldForMux(Project project, ProjectElement element, ProjectLane lane)
+        {
+            return HeldForTranslation(element, lane) || (lane == RemuxLanes(project)[0] && lane != project.SourceLane && HeldForTranslation(element, project.SourceLane));
         }
 
         /// <summary>
@@ -3271,7 +3323,7 @@ namespace RemuxForge.Web.Services.Toolbox
             ProjectRemuxConfiguration saved = lane.Remux;
             Options options = this.BuildRemuxOptions(lane.Id);
             // La selezione avanzata, che vale solo nella prima corsia, torna con lo stato delle tracce del wizard
-            RemuxTrackUiState trackUiState = project.Lanes.IndexOf(lane) == 0 ? saved.TrackUiState : null;
+            RemuxTrackUiState trackUiState = RemuxLanes(project).IndexOf(lane) == 0 ? saved.TrackUiState : null;
 
             RemuxConfigurationDraft draft = new RemuxConfigurationDraft(options, saved.MuxKind, saved.PresetName, trackUiState);
             RemuxPreviewRequest request = draft.PreviewRequest();
@@ -3316,20 +3368,25 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Esito, null se lo stop è arrivato prima o l'operazione non è partita</returns>
         private RemuxOperationOutcome RunRemuxOperation(Project project, ProjectLane lane, List<ProjectElement> elements, RemuxOperationKind kind)
         {
-            // Al mux vanno solo gli episodi col sottotitolo tradotto, o mandati senza, e il sottotitolo entra come esterno con base Lang;
-            // dopo la prima corsia il mux parte dal Risultato della precedente
+            // Al mux vanno solo gli episodi coi sottotitoli tradotti, o mandati senza, e i sottotitoli entrano come esterni con la base del
+            // video da cui vengono; dopo la prima corsia il mux parte dal Risultato della precedente
             if (kind == RemuxOperationKind.Merge)
             {
-                int position = project.Lanes.IndexOf(lane);
+                List<ProjectLane> remuxLanes = RemuxLanes(project);
+                int position = remuxLanes.IndexOf(lane);
+                // Il primo remux riceve anche i sottotitoli tradotti dal Source, con base Source
+                HashSet<string> producers = new HashSet<string>(StringComparer.Ordinal) { lane.Id };
+                if (position == 0)
+                    producers.Add(project.SourceLane.Id);
                 List<(int Index, List<ExternalSubtitle> Subtitles, string Chain)> inputs;
                 lock (this.StateLock)
                 {
-                    elements = elements.Where(element => !HeldForTranslation(element, lane)).ToList();
+                    elements = elements.Where(element => !HeldForMux(project, element, lane)).ToList();
                     if (position > 0)
                     {
                         // Dopo la prima corsia il mux parte solo dal Risultato fatto della precedente: senza il suo file l'episodio si
                         // ferma invece di muxare dal Source
-                        ProjectLane previous = project.Lanes[position - 1];
+                        ProjectLane previous = remuxLanes[position - 1];
                         elements = elements.FindAll(element => StateOf(element, previous.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done);
                         foreach (ProjectElement element in elements.FindAll(item => ExistingResultPath(item, previous).Length == 0))
                         {
@@ -3338,7 +3395,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         }
                     }
                     inputs = elements.Select(element => (RecordIndexOf(this._merge, element, MatchOf(element, lane.Id).LangPath),
-                        element.Artifacts.Where(artifact => artifact.LaneId == lane.Id && artifact.ProducedBy == ProjectStepKind.Translation && artifact.State == ProjectArtifactState.Valid)
+                        element.Artifacts.Where(artifact => producers.Contains(artifact.LaneId) && artifact.ProducedBy == ProjectStepKind.Translation && artifact.State == ProjectArtifactState.Valid)
                             .Select(artifact => new ExternalSubtitle
                             {
                                 FilePath = artifact.Path,
@@ -3346,10 +3403,10 @@ namespace RemuxForge.Web.Services.Toolbox
                                 Name = "",
                                 DefaultTrack = false,
                                 ForcedTrack = artifact.TrackForced,
-                                TimeBase = Options.EXTERNAL_SUBTITLE_BASE_LANG,
+                                TimeBase = artifact.TimeBase == ProjectTimeBase.Source ? Options.EXTERNAL_SUBTITLE_BASE_SOURCE : Options.EXTERNAL_SUBTITLE_BASE_LANG,
                                 Codec = ExternalSubtitle.CodecForExtension(Path.GetExtension(artifact.Path)),
                                 Charset = artifact.Encoding.Length > 0 ? artifact.Encoding : ExternalSubtitle.DEFAULT_CHARSET
-                            }).ToList(), position == 0 ? "" : ExistingResultPath(element, project.Lanes[position - 1]))).ToList();
+                            }).ToList(), position == 0 ? "" : ExistingResultPath(element, remuxLanes[position - 1]))).ToList();
                 }
                 foreach ((int index, List<ExternalSubtitle> subtitles, string chain) in inputs)
                     this._merge.SetMuxInputs(index, subtitles, chain);
@@ -3463,7 +3520,7 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 Project project = this._project;
-                ProjectLane lane = project?.Lanes.Find(item => item.Id == this._remuxLaneId);
+                ProjectLane lane = project == null ? null : StepLanes(project).Find(item => item.Id == this._remuxLaneId);
                 if (lane == null)
                     return;
 
@@ -3510,7 +3567,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         // rifanno sul file nuovo
                         if (state.Status == ProjectStepStatus.Done && status != ProjectStepStatus.Done)
                         {
-                            foreach (ProjectLane next in project.Lanes.Skip(project.Lanes.IndexOf(lane) + 1))
+                            foreach (ProjectLane next in RemuxLanes(project).Skip(RemuxLanes(project).IndexOf(lane) + 1))
                             {
                                 if (StateOf(element, next.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done)
                                     SetState(element, next.Id, ProjectStepKind.Remux, ProjectStepStatus.Superseded, "");
@@ -3675,14 +3732,14 @@ namespace RemuxForge.Web.Services.Toolbox
             List<ProjectFinalStep> steps = ActiveFinalSteps(project);
             foreach (ProjectElement element in project.Elements.Where(item => item.Included))
             {
-                foreach (ProjectLane lane in project.Lanes)
+                foreach (ProjectLane lane in StepLanes(project))
                 {
-                    ProjectStepStatus remux = StateOf(element, lane.Id, ProjectStepKind.Remux).Status;
+                    ProjectStepStatus? remux = RemuxLanes(project).Contains(lane) ? StateOf(element, lane.Id, ProjectStepKind.Remux).Status : null;
                     ProjectStepStatus? extraction = ExtractionState(element, lane)?.Status;
                     work |= remux is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Analyzed or ProjectStepStatus.Superseded;
                     work |= extraction is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded;
                     // La traduzione che attende glossario, revisione o ripresa è lavoro da fare con «Prosegui»; senza file Lang non parte mai
-                    if (MatchOf(element, lane.Id).LangPath.Length > 0 && remux != ProjectStepStatus.Excluded)
+                    if (MatchOf(element, lane.Id).LangPath.Length > 0 && !IsExcluded(element, ResultLane(project)))
                         work |= TranslationState(element, lane)?.Status is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.WaitingForUser;
                     stuck |= extraction is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser;
                 }
@@ -3769,7 +3826,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 List<string> parts = stuck.Select(element =>
                     {
                         ProjectStepState state = StuckState(project, element);
-                        ProjectLane lane = project.Lanes.Find(item => item.Id == state.LaneId);
+                        ProjectLane lane = StepLanes(project).Find(item => item.Id == state.LaneId);
                         if (lane != null && state.Step is ProjectStepKind.Extraction or ProjectStepKind.Translation)
                             return AppText.F(TEXT_PREFIX + ".waitingSubtitle", this.ElementLabel(element), lane.Translation.Settings.TargetLanguage);
                         if (state.Step == ProjectStepKind.Remux)
@@ -3777,9 +3834,9 @@ namespace RemuxForge.Web.Services.Toolbox
                                 : TEXT_PREFIX + ".waitingReason", this.ElementLabel(element), state.Reason);
                         return AppText.F(TEXT_PREFIX + ".waitingReason", this.ElementLabel(element), AppText.F(TEXT_PREFIX + ".stepReason", this.StepName(state), state.Reason));
                     }).ToList();
-                parts.AddRange(project.Lanes.SelectMany(lane => project.Elements.Where(element => element.Included && MatchOf(element, lane.Id).LangPath.Length > 0 &&
+                parts.AddRange(StepLanes(project).SelectMany(lane => project.Elements.Where(element => element.Included && MatchOf(element, lane.Id).LangPath.Length > 0 &&
                     TranslationState(element, lane)?.Status == ProjectStepStatus.WaitingForUser).Select(element => StateOf(element, lane.Id, ProjectStepKind.Translation).Reason)).Distinct());
-                detail = parts.Count == 0 ? AppText.Count(TEXT_PREFIX + ".waitingAnalyzed", project.Elements.Count(element => project.Lanes.Exists(lane =>
+                detail = parts.Count == 0 ? AppText.Count(TEXT_PREFIX + ".waitingAnalyzed", project.Elements.Count(element => RemuxLanes(project).Exists(lane =>
                     this.ElementsIn(project, lane, ProjectStepStatus.Analyzed).Contains(element)))) : string.Join(" · ", parts);
             }
 
@@ -3801,7 +3858,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 // Fra gli episodi fermi alla fine c'è anche quello con un'estrazione in errore, che non ha fermato il remux
                 stuck = string.Join(", ", project.Elements.Where(element => element.Included && (StuckState(project, element) != null ||
-                    project.Lanes.Exists(lane => ExtractionState(element, lane)?.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser))).Select(this.ElementLabel));
+                    StepLanes(project).Exists(lane => ExtractionState(element, lane)?.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser))).Select(this.ElementLabel));
                 done = this.ElementsIn(project, ResultLane(project), ProjectStepStatus.Done).Count;
                 excluded = project.Elements.Count(element => element.Included && IsExcluded(element, ResultLane(project)));
             }
@@ -3905,8 +3962,9 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <param name="options">Opzioni del remux della corsia</param>
         private static void ConstrainLane(Project project, ProjectLane lane, Options options)
         {
-            int index = project.Lanes.IndexOf(lane);
-            if (index < project.Lanes.Count - 1)
+            List<ProjectLane> lanes = RemuxLanes(project);
+            int index = lanes.IndexOf(lane);
+            if (index < lanes.Count - 1)
                 options.EncodingProfileName = "";
             if (index > 0)
                 options.ExplicitTrackSelection = null;

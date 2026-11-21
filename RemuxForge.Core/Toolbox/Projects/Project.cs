@@ -75,6 +75,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         public const int SCHEMA_VERSION = 1;
 
+        /// <summary>
+        /// Identificativo della corsia Source
+        /// </summary>
+        public const string SOURCE_LANE_ID = "source";
+
         #endregion
 
         #region Costruttore
@@ -93,6 +98,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             this.Recursive = true;
             this.MatchPattern = @"S(\d+)E(\d+)";
             this.DestinationFolder = "";
+            this.SourceLane = new ProjectLane { Id = SOURCE_LANE_ID };
             this.Lanes = new List<ProjectLane>();
             this.Elements = new List<ProjectElement>();
             this.FinalSteps = new List<ProjectFinalStep>();
@@ -150,6 +156,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Cartella dove nascono i file finali
         /// </summary>
         public string DestinationFolder { get; set; }
+
+        /// <summary>
+        /// Corsia Source: estrazioni e traduzioni dal Source, che entrano nel primo remux; senza corsie Lang ha il remux del solo Source
+        /// </summary>
+        public ProjectLane SourceLane { get; set; }
 
         /// <summary>
         /// Corsie Lang nell'ordine della catena

@@ -37,6 +37,8 @@ namespace RemuxForge.Web.Components.Remux
         [Parameter] public IReadOnlySet<string> ManualSources { get; set; }
         /// <summary>Step del Project che scrive i sottotitoli esterni della corsia, vuoto se non c'è</summary>
         [Parameter] public string ExternalSubtitleSource { get; set; } = "";
+        /// <summary>Base temporale dei sottotitoli esterni scritti dagli step del Project</summary>
+        [Parameter] public string ExternalSubtitleBase { get; set; } = Options.EXTERNAL_SUBTITLE_BASE_LANG;
         /// <summary>Selezione avanzata delle tracce spenta: la corsia del Project non ha davanti il file da cui muxa</summary>
         [Parameter] public bool AdvancedLocked { get; set; }
         /// <summary>Profilo di encoding video spento: la corsia del Project non è l'ultima della catena</summary>
@@ -705,7 +707,7 @@ namespace RemuxForge.Web.Components.Remux
                 : Join(new[]
                 {
                     // Il remux del solo Source con i sottotitoli esterni non importa nulla dal Lang
-                    o.TargetLanguage.Count == 0 && !string.IsNullOrWhiteSpace(o.ExternalSubtitleFolder) ? "" : AppText.T("web.remux.summary.import") + " " + ListOrAll(o.TargetLanguage),
+                    o.TargetLanguage.Count == 0 && o.HasExternalSubtitles ? "" : AppText.T("web.remux.summary.import") + " " + ListOrAll(o.TargetLanguage),
                     o.AudioCodec.Count > 0 ? AppText.T("web.remux.label.audioCodec") + " " + string.Join(", ", o.AudioCodec) : "",
                     o.SubOnly ? AppText.T("web.config.toggle.subOnly") : "", o.AudioOnly ? AppText.T("web.config.toggle.audioOnly") : ""
                 }) + Environment.NewLine + Join(new[]

@@ -169,7 +169,7 @@
                                                   Disabled="@(filesLocked || lane == ProjectOrchestrator.ResultLane(project))" Click="@(() => Orchestrator.MoveLane(lane.Id, 1))"
                                                   title="@AppText.T("web.toolbox.project.moveDown")" aria-label="@AppText.T("web.toolbox.project.moveDown")" />
                                     <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small"
-                                                  Disabled="@(filesLocked || project.Lanes.Count < 2)" Click="@(() => Orchestrator.RemoveLane(lane.Id))"
+                                                  Disabled="@filesLocked" Click="@(() => Orchestrator.RemoveLane(lane.Id))"
                                                   title="@AppText.T("web.toolbox.project.removeLane")" aria-label="@AppText.T("web.toolbox.project.removeLane")" />
                                 </span>
                             </Template>
@@ -185,7 +185,7 @@
                 {
                     int included = project.Elements.Count(element => element.Included);
                     // Le colonne delle corsie si prendono spazio dal Source, che con più corsie si stringe
-                    int laneShare = project.Lanes.Count == 1 ? 34 : 56;
+                    int laneShare = project.Lanes.Count switch { 0 => 0, 1 => 34, _ => 56 };
                     <RadzenDataGrid TItem="ProjectElement"
                                     Data="@project.Elements"
                                     class="rf-data-grid rf-tool-grid rf-project-grid"
@@ -274,7 +274,8 @@
             }
             else if (_step == 1)
             {
-                foreach (ProjectLane lane in project.Lanes)
+                List<ProjectLane> remuxLanes = ProjectOrchestrator.RemuxLanes(project);
+                foreach (ProjectLane lane in ProjectOrchestrator.StepLanes(project))
                 {
                     <div class="rf-project-section">
                         <span>@AppText.F("web.toolbox.project.laneTitle", Orchestrator.LaneLabel(lane))</span>
@@ -282,7 +283,7 @@
                     </div>
                     @* Gli step della corsia nell'ordine del giro: l'estrazione e la traduzione, se ci sono, poi il remux *@
                     <RadzenDataGrid TItem="ProjectStepKind"
-                                    Data="@(new[] { ProjectStepKind.Extraction, ProjectStepKind.Translation, ProjectStepKind.Remux }.Where(kind => kind switch { ProjectStepKind.Extraction => lane.Extraction != null, ProjectStepKind.Translation => lane.Translation != null, _ => true }).ToList())"
+                                    Data="@(new[] { ProjectStepKind.Extraction, ProjectStepKind.Translation, ProjectStepKind.Remux }.Where(kind => kind switch { ProjectStepKind.Extraction => lane.Extraction != null, ProjectStepKind.Translation => lane.Translation != null, _ => remuxLanes.Contains(lane) }).ToList())"
                                     class="rf-data-grid rf-tool-grid rf-project-grid rf-project-steps"
                                     AllowAlternatingRows="false"
                                     AllowPaging="false"
@@ -337,8 +338,9 @@
                                         List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(lane.Remux.Options))
                                             .Where(row => row.Section != 1 && row.Section != 5)
                                             .Select(row => row.Value.Replace(Environment.NewLine, " · ")).ToList();
-                                        if (lane.Translation != null)
-                                            parts.Insert(Math.Min(2, parts.Count), AppText.F("web.toolbox.project.externalFromTranslation", lane.Translation.Settings.TargetLanguage));
+                                        // I sottotitoli tradotti che il remux riceve: quelli della corsia e, nel primo, quelli tradotti dal Source
+                                        foreach (ProjectLane producer in new[] { lane == remuxLanes[0] && lane != project.SourceLane ? project.SourceLane : null, lane }.Where(item => item?.Translation != null))
+                                            parts.Insert(Math.Min(2, parts.Count), AppText.F(producer == project.SourceLane ? "web.toolbox.project.externalFromSourceTranslation" : "web.toolbox.project.externalFromTranslation", producer.Translation.Settings.TargetLanguage));
                                         <span class="rf-project-summary">@(string.Join(" · ", parts.Take(2)) + Environment.NewLine + string.Join(" · ", parts.Skip(2)))</span>
                                     }
                                 </Template>
@@ -438,7 +440,7 @@
                             <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.autoRemux")" Component="ProjectAutoRemux" />
                         </div>
                         <div class="rf-tool-field">
-                            <RadzenSwitch Name="ProjectAutoTranslation" Value="@project.AutoTranslation" Disabled="@(!project.Lanes.Exists(lane => lane.Translation != null))"
+                            <RadzenSwitch Name="ProjectAutoTranslation" Value="@project.AutoTranslation" Disabled="@(!ProjectOrchestrator.StepLanes(project).Exists(lane => lane.Translation != null))"
                                           Change="@((bool value) => Orchestrator.SetAutoTranslation(value))" />
                             <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.autoTranslation")" Component="ProjectAutoTranslation" />
                         </div>
@@ -458,7 +460,7 @@
                             <Template Context="element">
                                 @{
                                     // Sotto l'episodio il motivo dello step fermo, o dell'estrazione in errore, che non ferma il remux
-                                    ProjectStepState state = ProjectOrchestrator.StuckState(project, element) ?? project.Lanes
+                                    ProjectStepState state = ProjectOrchestrator.StuckState(project, element) ?? ProjectOrchestrator.StepLanes(project)
                                         .Select(lane => ProjectOrchestrator.ExtractionState(element, lane))
                                         .FirstOrDefault(extraction => extraction?.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser);
                                 }
@@ -469,9 +471,10 @@
                                 }
                             </Template>
                         </RadzenDataGridColumn>
-                        @foreach (ProjectLane lane in project.Lanes)
+                        @foreach (ProjectLane lane in ProjectOrchestrator.StepLanes(project).Where(item => item.Extraction != null || item.Translation != null || ProjectOrchestrator.RemuxLanes(project).Contains(item)))
                         {
-                        <RadzenDataGridColumn TItem="ProjectElement" Title="@Orchestrator.LaneLabel(lane)" HeaderCssClass="rf-project-group">
+                        bool remuxLane = ProjectOrchestrator.RemuxLanes(project).Contains(lane);
+                        <RadzenDataGridColumn TItem="ProjectElement" Title="@(lane == project.SourceLane ? AppText.T("web.toolbox.project.sourceLaneTitle") : Orchestrator.LaneLabel(lane))" HeaderCssClass="rf-project-group">
                             <Columns>
                                 @if (lane.Extraction != null)
                                 {
@@ -555,12 +558,16 @@
                                         </Template>
                                     </RadzenDataGridColumn>
                                 }
+                                @if (remuxLane)
+                                {
                                 <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.cards.remux.title")" Width="16%"
                                                       CssClass="@(lane.Extraction == null ? "rf-project-lane-start" : "")" HeaderCssClass="@(lane.Extraction == null ? "rf-project-lane-start" : "")">
                                     <Template Context="element">
                                         @{
                                             ProjectLaneMatch match = ProjectOrchestrator.MatchOf(element, lane.Id);
                                             ProjectStepState state = ProjectOrchestrator.StateOf(element, lane.Id, ProjectStepKind.Remux);
+                                            // Il remux della corsia Source parte dal Source da solo
+                                            string input = lane == project.SourceLane ? "Source" : "Lang";
                                         }
                                         @if (plan && state.Status != ProjectStepStatus.Excluded)
                                         {
@@ -570,11 +577,11 @@
                                             }
                                             else if (lane.Translation == null || ProjectOrchestrator.TranslationState(element, lane).Status == ProjectStepStatus.Excluded)
                                             {
-                                                <span title="@match.LangPath">Lang</span>
+                                                <span title="@match.LangPath">@input</span>
                                             }
                                             else if (WillTranslate(element, lane))
                                             {
-                                                <span title="@match.LangPath">@AppText.F("web.toolbox.project.planLangWithSubtitle", lane.Translation.Settings.TargetLanguage)</span>
+                                                <span title="@match.LangPath">@AppText.F("web.toolbox.project.planInputWithSubtitle", input, lane.Translation.Settings.TargetLanguage)</span>
                                             }
                                             else
                                             {
@@ -602,6 +609,7 @@
                                         }
                                     </Template>
                                 </RadzenDataGridColumn>
+                                }
                             </Columns>
                         </RadzenDataGridColumn>
                         }
@@ -1016,20 +1024,23 @@
             items.Add(new ContextMenuItem { Text = text, Icon = icon, Value = actions.Count, Disabled = disabled });
             actions.Add(action);
         }
-        foreach (ProjectLane lane in project.Lanes)
+        List<ProjectLane> remuxLanes = ProjectOrchestrator.RemuxLanes(project);
+        List<ProjectLane> lanes = ProjectOrchestrator.StepLanes(project).FindAll(lane => lane.Translation != null || remuxLanes.Contains(lane));
+        foreach (ProjectLane lane in lanes)
         {
             // Con più corsie ogni voce dice la sua
-            string suffix = project.Lanes.Count > 1 ? " · " + this.Orchestrator.LaneLabel(lane) : "";
-            bool matched = ProjectOrchestrator.MatchOf(element, lane.Id).LangPath.Length > 0;
-            ProjectStepStatus status = StatusOf(element, lane);
-            Add(AppText.T("web.toolbox.project.openInRemux") + suffix, "movie", busy || !owned || !matched || status == ProjectStepStatus.Excluded,
-                () => this.OpenOnEpisode(element, lane));
+            string suffix = lanes.Count > 1 ? " · " + this.Orchestrator.LaneLabel(lane) : "";
+            if (remuxLanes.Contains(lane))
+                Add(AppText.T("web.toolbox.project.openInRemux") + suffix, "movie",
+                    busy || !owned || ProjectOrchestrator.MatchOf(element, lane.Id).LangPath.Length == 0 || StatusOf(element, lane) == ProjectStepStatus.Excluded,
+                    () => this.OpenOnEpisode(element, lane));
             if (lane.Translation != null)
                 Add(AppText.T("web.toolbox.project.openInTranslation") + suffix, "translate", busy || this.Orchestrator.TranslationFileId(element.Id, lane.Id).Length == 0,
                     () => this.OpenTranslationOnEpisode(element, lane));
-            Add(AppText.T("web.toolbox.project.retryRemux") + suffix, "replay",
-                busy || !owned || !matched || status is not (ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser or ProjectStepStatus.Done or ProjectStepStatus.Superseded),
-                () => this.NotifyRefusal(this.Orchestrator.RetryRemux(element.Id, lane.Id)));
+            if (remuxLanes.Contains(lane))
+                Add(AppText.T("web.toolbox.project.retryRemux") + suffix, "replay", busy || !owned || ProjectOrchestrator.MatchOf(element, lane.Id).LangPath.Length == 0 ||
+                    StatusOf(element, lane) is not (ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser or ProjectStepStatus.Done or ProjectStepStatus.Superseded),
+                    () => this.NotifyRefusal(this.Orchestrator.RetryRemux(element.Id, lane.Id)));
         }
         Add(AppText.T("web.toolbox.project.retryCatalog"), "replay", busy || !Repeatable(ProjectStepKind.Catalog),
             () => this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Catalog)));
@@ -1117,7 +1128,7 @@
                 AppText.T("web.toolbox.project.metadataInUseMessage"), AppText.T("web.toolbox.project.configure"), AppText.T("web.common.cancel")))
             return;
 
-        foreach (ProjectLane lane in project.Lanes)
+        foreach (ProjectLane lane in ProjectOrchestrator.RemuxLanes(project))
             await this.Orchestrator.ReadPreviewAsync(lane.Id);
         this.ProjectCardContext.Open(new ProjectCardSession
         {
@@ -1359,7 +1370,7 @@
         ProjectOrchestrator orchestrator, string laneId)
     {
         Project project = orchestrator.CurrentProject;
-        ProjectLane lane = project?.Lanes.Find(item => item.Id == laneId);
+        ProjectLane lane = project == null ? null : ProjectOrchestrator.StepLanes(project).Find(item => item.Id == laneId);
         if (lane == null)
             return ("", "", false);
         string title = AppText.F("web.toolbox.project.configureRemux", orchestrator.LaneLabel(lane));
@@ -1371,6 +1382,10 @@
             return (title, AppText.T("web.toolbox.project.noPairs"), false);
 
         RemuxPreviewSnapshot snapshot = orchestrator.PreviewFor(lane.Id, options);
+        // I sottotitoli tradotti che il remux riceve: quelli della corsia e, nel primo remux, quelli tradotti dal Source
+        List<ProjectLane> remuxLanes = ProjectOrchestrator.RemuxLanes(project);
+        List<ProjectLane> producers = new[] { lane == remuxLanes[0] && lane != project.SourceLane ? project.SourceLane : null, lane }
+            .Where(item => item?.Translation != null).ToList();
         HashSet<string> manual = new HashSet<string>(project.Elements.Where(element => element.Included && ProjectOrchestrator.MatchOf(element, lane.Id).Manual)
             .Select(element => element.SourcePath), StringComparer.Ordinal);
         DialogOptions host = new DialogOptions
@@ -1384,12 +1399,14 @@
             {
                 { "Options", options }, { "MuxKind", lane.Remux?.MuxKind ?? RemuxPresetUiHelper.MuxKindOf(options) },
                 { "PresetName", lane.Remux?.PresetName ?? "" }, { "JsModule", jsModule }, { "HostOptions", host },
-                { "TrackUiState", lane == project.Lanes[0] ? lane.Remux?.TrackUiState?.Clone() : null },
-                { "AdvancedLocked", lane != project.Lanes[0] }, { "EncodingLocked", lane != ProjectOrchestrator.ResultLane(project) },
+                { "TrackUiState", lane == remuxLanes[0] ? lane.Remux?.TrackUiState?.Clone() : null },
+                { "AdvancedLocked", lane != remuxLanes[0] }, { "EncodingLocked", lane != ProjectOrchestrator.ResultLane(project) },
                 { "PreviewRequest", snapshot != null ? RemuxPreviewRequest.FromOptions(options) : null }, { "PreviewSnapshot", snapshot },
                 { "ApplyConfiguration", new Func<RemuxConfigurationDraft, Task<RemuxApplyResult>>(draft => orchestrator.SaveRemuxConfiguration(lane.Id, draft)) },
                 { "ProjectMode", true }, { "ManualSources", manual },
-                { "ExternalSubtitleSource", lane.Translation != null ? AppText.F("web.toolbox.project.externalSourceTranslation", lane.Translation.Settings.TargetLanguage, orchestrator.LaneLabel(lane)) : "" }
+                { "ExternalSubtitleSource", string.Join(" · ", producers.Select(producer => AppText.F("web.toolbox.project.externalSourceTranslation", producer.Translation.Settings.TargetLanguage,
+                    orchestrator.LaneLabel(producer)))) },
+                { "ExternalSubtitleBase", producers.TrueForAll(producer => producer == project.SourceLane) ? Options.EXTERNAL_SUBTITLE_BASE_SOURCE : Options.EXTERNAL_SUBTITLE_BASE_LANG }
             }, host);
         return (title, "", saved is bool done && done);
     }
