@@ -14,9 +14,9 @@ namespace RemuxForge.Core.Rename
         #region Metodi pubblici
 
         /// <summary>
-        /// Esegue rename dei file modificati, creando le cartelle che il nome chiede. Un file che non si sposta sul nome temporaneo resta
-        /// com'è e gli altri proseguono; un errore nella seconda passata riporta indietro solo quel file. Le cartelle d'origine rimaste
-        /// vuote restano
+        /// Esegue rename dei file da spostare, dal percorso dove si trovano adesso, creando le cartelle che il nome chiede. Un file che
+        /// non si sposta sul nome temporaneo resta com'è e gli altri proseguono; un errore nella seconda passata riporta indietro solo quel
+        /// file. Le cartelle d'origine rimaste vuote restano
         /// </summary>
         /// <param name="previewItems">Preview validata</param>
         /// <returns>Risultato esecuzione, con l'esito di ogni file da rinominare</returns>
@@ -33,14 +33,14 @@ namespace RemuxForge.Core.Rename
             for (int i = 0; i < previewItems.Count; i++)
             {
                 RenamePreviewItem item = previewItems[i];
-                string tempPath = item.OriginalFullPath + tempSuffix;
+                string tempPath = item.CurrentFullPath + tempSuffix;
 
-                if (item.OriginalName == item.NewName)
+                if (string.Equals(item.CurrentFullPath, item.TargetFullPath, StringComparison.Ordinal))
                     continue;
 
                 try
                 {
-                    File.Move(item.OriginalFullPath, tempPath);
+                    File.Move(item.CurrentFullPath, tempPath);
                     RenameTempEntry tempEntry = new RenameTempEntry();
                     tempEntry.Item = item;
                     tempEntry.TempPath = tempPath;
@@ -72,7 +72,7 @@ namespace RemuxForge.Core.Rename
                 RenamePreviewItem item = previewItems[i];
                 string error;
 
-                if (item.OriginalName == item.NewName)
+                if (string.Equals(item.CurrentFullPath, item.TargetFullPath, StringComparison.Ordinal))
                     continue;
 
                 if (errors.TryGetValue(item, out error))
@@ -137,8 +137,8 @@ namespace RemuxForge.Core.Rename
         {
             try
             {
-                if (File.Exists(tempEntry.TempPath) && !File.Exists(tempEntry.Item.OriginalFullPath))
-                    File.Move(tempEntry.TempPath, tempEntry.Item.OriginalFullPath);
+                if (File.Exists(tempEntry.TempPath) && !File.Exists(tempEntry.Item.CurrentFullPath))
+                    File.Move(tempEntry.TempPath, tempEntry.Item.CurrentFullPath);
             }
             catch (IOException)
             {

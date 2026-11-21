@@ -331,8 +331,10 @@ namespace RemuxForge.Web.Components.Pages
             this._selection = new RowSelectionState();
             this._splitSelection = new RowSelectionState();
 
-            // Il contesto del Project vive col circuito: una card Metadata rimasta sui file di un Project di un circuito chiuso torna vuota
+            // Il contesto del Project vive col circuito: una card Metadata o Rinomina rimasta sui file di un Project di un circuito chiuso
+            // torna com'era
             this.MetadataOrchestrator.LeavePlannedFiles();
+            this.RenameOrchestrator.LeaveProjectFiles();
 
             // Carica stato corrente dall'orchestratore
             this._records = this.Orchestrator.GetRecords();
@@ -630,6 +632,11 @@ namespace RemuxForge.Web.Components.Pages
                     this._metadataPresetFiles = this.MetadataOrchestrator.GetPresetFiles();
                     this._metadataRecords = this.MetadataOrchestrator.GetRecords();
                     this.SyncSelectedFromMetadataOrchestrator();
+                }
+                else if (session.CardId == ToolboxCatalog.RENAME_CARD_ID)
+                {
+                    // La card mostra i nomi che il remux dà ai file del Project, con la pila salvata
+                    this.ProjectOrchestrator.LoadRenameCard(session.Mode == ProjectCardMode.Episode ? session.ElementId : "");
                 }
                 this.StateHasChanged();
             });
@@ -1824,12 +1831,14 @@ namespace RemuxForge.Web.Components.Pages
         }
 
         /// <summary>
-        /// Chiude il contesto del Project; la card Metadata che mostrava i file del Project torna vuota
+        /// Chiude il contesto del Project; la card Metadata o Rinomina che mostrava i file del Project torna com'era
         /// </summary>
         private void LeaveProjectCard()
         {
             if (this.MetadataInProject)
                 this.MetadataOrchestrator.LeavePlannedFiles();
+            if (this.ProjectCardContext.For(ToolboxCatalog.RENAME_CARD_ID) != null)
+                this.RenameOrchestrator.LeaveProjectFiles();
             this.ProjectCardContext.Close();
         }
 

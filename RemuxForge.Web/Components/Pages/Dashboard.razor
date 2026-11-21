@@ -8,6 +8,7 @@
 @inject ToolboxCatalog ToolboxCatalog
 @inject ProjectCardContext ProjectCardContext
 @inject ProjectOrchestrator ProjectOrchestrator
+@inject RenameOrchestrator RenameOrchestrator
 @implements IAsyncDisposable
 
 @if (_showSplitEditor && _splitEditorRecord != null)
@@ -41,6 +42,8 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
         {
             ProjectCardSession projectSession = ProjectCardContext.For(currentCard.Id);
             string pageDetail = (_toolPageHost?.Instance as ToolboxPageBase)?.DetailTitle ?? "";
+            // Aperta da un Project la rinomina ordina anche in cartelle i file finali
+            string description = projectSession != null && currentCard.Id == ToolboxCatalog.RENAME_CARD_ID ? "web.toolbox.project.renameDescription" : currentCard.DescriptionKey;
             <div class="rf-app-title">
                 <RadzenBreadCrumb class="rf-app-breadcrumb" AriaLabel="@AppText.T("web.toolbox.home.breadcrumb")">
                     <RadzenBreadCrumbItem>
@@ -71,7 +74,7 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
                         </RadzenBreadCrumbItem>
                     }
                 </RadzenBreadCrumb>
-                <span class="rf-app-title-description" title="@AppText.T(currentCard.DescriptionKey)">@AppText.T(currentCard.DescriptionKey)</span>
+                <span class="rf-app-title-description" title="@AppText.T(description)">@AppText.T(description)</span>
             </div>
         }
 
@@ -103,7 +106,8 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
                 @* Area Pannelli *@
                 @if (currentCard.PageType != null)
                 {
-                    <DynamicComponent @ref="_toolPageHost"
+                    @* Una pagina nuova per card: passando da una pagina all'altra, come dal Project alla Rinomina, la dashboard conosce la nuova *@
+                    <DynamicComponent @key="currentCard.Id" @ref="_toolPageHost"
                                       Type="@currentCard.PageType"
                                       Parameters="@(new Dictionary<string, object> { { nameof(ToolboxPageBase.JsModule), _jsModule }, { nameof(ToolboxPageBase.OnStateChanged), EventCallback.Factory.Create(this, () => { }) } })" />
                 }

@@ -196,6 +196,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         public ProjectPresetConfiguration Preset { get; set; }
 
+        /// <summary>
+        /// Pila di rinomina, null finché non è configurata
+        /// </summary>
+        public ProjectRenameConfiguration Rename { get; set; }
+
         #endregion
     }
 

@@ -1,5 +1,9 @@
 @using RemuxForge.Core.Toolbox.Common
+@using RemuxForge.Core.Toolbox.Projects
+@using RemuxForge.Web.Components.Toolbox.Projects
 @inherits ToolboxBatchPageBase<RenameOrchestrator, RenameRecord>
+@inject ProjectOrchestrator ProjectOrchestrator
+@inject ProjectCardContext ProjectCardContext
 
 @{
     List<RenameRecord> records = Orchestrator.GetRecords();
@@ -180,7 +184,12 @@
                             </div>
                             <div class="form-row">
                                 <span class="form-label">@AppText.T("web.rename.catalogMatchLabel")</span>
-                                <span class="renamer-catalog-title" title="@this._editingMethod.CatalogTitle">@(this._editingMethod.CatalogValues.Count > 0 ? this._editingMethod.CatalogTitle : AppText.T("web.rename.catalogNotMatched"))</span>
+                                @{
+                                    // Nel Project il titolo è quello dell'abbinamento unico, anche dopo che il metodo è entrato nella pila
+                                    string catalogTitle = Orchestrator.InProject ? Orchestrator.ProjectCatalogTitle : this._editingMethod.CatalogTitle;
+                                    bool catalogMatched = Orchestrator.InProject ? Orchestrator.ProjectCatalogValues.Count > 0 : this._editingMethod.CatalogValues.Count > 0;
+                                }
+                                <span class="renamer-catalog-title" title="@catalogTitle">@(catalogMatched ? catalogTitle : AppText.T("web.rename.catalogNotMatched"))</span>
                                 <RadzenButton Text="@AppText.T("web.rename.catalogMatch")" Icon="travel_explore" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy" Click="@this.HandleCatalogMatchAsync" />
                             </div>
                             <div class="form-row form-row-offset form-note">
@@ -286,6 +295,45 @@
     /// </summary>
     private string _paramsError = "";
 
+    /// <summary>
+    /// True mentre il Project rifà la rinomina dell'episodio su cui la card è aperta
+    /// </summary>
+    private bool _retrying;
+
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        base.Dispose();
+        this.ProjectOrchestrator.OnRecordsChanged -= this.HandleProjectChanged;
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        this.ProjectOrchestrator.OnRecordsChanged += this.HandleProjectChanged;
+    }
+
+    /// <summary>
+    /// Aperta da un Project la card salva la pila nel Project; aperta su un episodio la salva e rifà la rinomina
+    /// </summary>
+    /// <param name="busy">True se una card sta eseguendo un'operazione</param>
+    /// <returns>Comando del Project, null fuori dal Project</returns>
+    protected override UiCommandDefinition BuildProjectCommand(bool busy)
+    {
+        ProjectCardSession session = this.ProjectCardContext.For(ToolboxCatalog.RENAME_CARD_ID);
+        if (session == null)
+            return null;
+        if (session.Mode == ProjectCardMode.Configure)
+            return ProjectCardContext.CreateSaveCommand(busy, this.SaveToProjectAsync);
+        return new UiCommandDefinition(AppText.T("web.toolbox.project.retryAction"), "F10", "refresh", UiCommandPlacement.Menu | UiCommandPlacement.Toolbar,
+            UiCommandMenuSection.Actions, busy || this.ProjectOrchestrator.IsBusy || this._retrying, null)
+        {
+            AsyncCallback = () => this.RetryAsync(session),
+            ToolbarOrder = 12
+        };
+    }
+
     /// <inheritdoc />
     protected override List<string> FileExtensions
     {
@@ -384,11 +432,18 @@
     }
 
     /// <summary>
-    /// Resetta il metodo in editing al cambio tipo
+    /// Resetta il metodo in editing al cambio tipo; con i file di un Project prende l'abbinamento unico del Project e il modello del suo
+    /// tipo
     /// </summary>
     private void HandleMethodTypeChanged()
     {
-        this._editingMethod = new RenameMethod();
+        this._editingMethod = new RenameMethod
+        {
+            CatalogTitle = Orchestrator.ProjectCatalogTitle,
+            CatalogValues = new Dictionary<string, Dictionary<string, string>>(Orchestrator.ProjectCatalogValues, StringComparer.Ordinal)
+        };
+        if (Orchestrator.InProject && this.ProjectOrchestrator.CurrentProject?.Catalog?.Movie != null)
+            this._editingMethod.CatalogPattern = RenameMethod.CATALOG_MOVIE_PATTERN;
         this._paramsError = "";
     }
 
@@ -462,8 +517,9 @@
     /// <returns>Testo della barra di stato</returns>
     private string BuildStatusText(List<RenameRow> rows)
     {
-        int conflictCount = rows.FindAll(r => r.Preview.HasConflict).Count;
-        int errorCount = rows.FindAll(r => r.Preview.HasError || r.Preview.Skipped).Count;
+        bool project = Orchestrator.InProject;
+        int conflictCount = rows.FindAll(r => IsConflict(r, project)).Count;
+        int errorCount = rows.FindAll(r => (r.Preview.HasError && !project) || r.Preview.Skipped).Count;
         string text = AppText.Count("web.rename.statusBase", rows.Count, rows.FindAll(r => r.IsChanged).Count);
 
         if (conflictCount > 0)
@@ -480,14 +536,27 @@
     /// <param name="args">Argomenti rendering riga</param>
     private void RenderPreviewRow(RowRenderEventArgs<RenameRow> args)
     {
-        if (args.Data.Preview.HasConflict)
+        if (IsConflict(args.Data, Orchestrator.InProject))
             args.Attributes["class"] = "rz-data-row conflict";
         else if (args.Data.Preview.HasError)
             args.Attributes["class"] = "rz-data-row error";
         else if (IsFailed(args.Data))
             args.Attributes["class"] = "rz-data-row failed";
-        else if (args.Data.IsChanged)
+        // Il file di un Project che porta già il suo nome nuovo non cambia più
+        else if (args.Data.IsChanged && !string.Equals(args.Data.Preview.CurrentFullPath, args.Data.Preview.TargetFullPath, StringComparison.Ordinal))
             args.Attributes["class"] = "rz-data-row changed";
+    }
+
+    /// <summary>
+    /// True se la riga non si rinomina perché il nome collide: con un altro nome nuovo, o, per un file di un Project, con un file che c'è
+    /// già o con un nome non valido, che il Project ferma come conflitto
+    /// </summary>
+    /// <param name="row">Riga dell'anteprima</param>
+    /// <param name="project">True se la card mostra i file di un Project</param>
+    /// <returns>True se in conflitto</returns>
+    private static bool IsConflict(RenameRow row, bool project)
+    {
+        return row.Preview.HasConflict || (project && row.Preview.HasError);
     }
 
     /// <summary>
@@ -495,6 +564,17 @@
     /// </summary>
     private async Task HandleCatalogMatchAsync()
     {
+        // Nel Project l'abbinamento è quello unico del Project, che vale per tutta la pila
+        if (Orchestrator.InProject)
+        {
+            if (!await ProjectPage.ConfigureCatalogAsync(this.DialogService, this.ProjectOrchestrator))
+                return;
+            this.ProjectOrchestrator.RefreshRenameCatalog();
+            this._editingMethod.CatalogTitle = Orchestrator.ProjectCatalogTitle;
+            this._editingMethod.CatalogValues = new Dictionary<string, Dictionary<string, string>>(Orchestrator.ProjectCatalogValues, StringComparer.Ordinal);
+            return;
+        }
+
         Dictionary<string, object> parameters = new Dictionary<string, object>();
         parameters.Add(nameof(MediaCatalogMatchDialogComponent.Files), Orchestrator.GetRecords().ConvertAll(record => record.InputPath));
         parameters.Add(nameof(MediaCatalogMatchDialogComponent.RenameMode), true);
@@ -523,5 +603,70 @@
 
         Orchestrator.AddMethod(this.BuildEditingMethod());
         this._editingMethod = new RenameMethod();
+    }
+
+    /// <summary>
+    /// Salva la pila nel Project
+    /// </summary>
+    private Task SaveToProjectAsync()
+    {
+        string title = AppText.T("web.toolbox.project.saveToProject");
+        List<RenameMethod> methods = Orchestrator.GetMethods();
+        if (methods.Count == 0)
+        {
+            this.Notify(NotificationSeverity.Warning, title, AppText.T("web.toolbox.project.renameRequired"));
+            return Task.CompletedTask;
+        }
+
+        this.ProjectOrchestrator.SaveRename(methods);
+        this.Notify(NotificationSeverity.Success, title, AppText.T("web.toolbox.project.renameSavedNotify"));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Salva la pila nel Project e rifà la rinomina dell'episodio; l'esito arriva a fine ripetizione
+    /// </summary>
+    /// <param name="session">Card aperta dal Project sull'episodio</param>
+    private Task RetryAsync(ProjectCardSession session)
+    {
+        List<RenameMethod> methods = Orchestrator.GetMethods();
+        if (methods.Count == 0)
+        {
+            this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.retryAction"), AppText.T("web.toolbox.project.renameRequired"));
+            return Task.CompletedTask;
+        }
+
+        this.ProjectOrchestrator.SaveRename(methods);
+        this._retrying = true;
+        string error = this.ProjectOrchestrator.RetryFinalStep(session.ElementId, ProjectStepKind.Rename);
+        if (error.Length > 0)
+        {
+            this._retrying = false;
+            this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.retryAction"), error);
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// A fine ripetizione la card rilegge i file del Project, che possono avere il nome nuovo, e dice l'esito dell'episodio
+    /// </summary>
+    private void HandleProjectChanged()
+    {
+        this.InvokeAsync(async () =>
+        {
+            ProjectCardSession session = this.ProjectCardContext.For(ToolboxCatalog.RENAME_CARD_ID);
+            if (!this._retrying || this.ProjectOrchestrator.IsBusy || session == null)
+                return;
+            this._retrying = false;
+            this.ProjectOrchestrator.LoadRenameCard(session.ElementId);
+            ProjectElement element = this.ProjectOrchestrator.CurrentProject?.Elements.Find(item => item.Id == session.ElementId);
+            ProjectStepState state = element != null ? ProjectOrchestrator.StateOf(element, "", ProjectStepKind.Rename) : null;
+            if (state != null && state.Status == ProjectStepStatus.Done)
+                this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.project.stepName.Rename"), AppText.F("web.toolbox.project.renameDone", session.ElementLabel));
+            else if (state != null)
+                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.stepName.Rename"),
+                    AppText.F("web.toolbox.project.waitingReason", session.ElementLabel, state.Reason.Length > 0 ? state.Reason : AppText.T("web.toolbox.project.status." + state.Status)));
+            await this.OnStateChanged.InvokeAsync();
+        });
     }
 }

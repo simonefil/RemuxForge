@@ -16,6 +16,7 @@ namespace RemuxForge.Core.Models
         {
             this.Name = "";
             this.FullPath = "";
+            this.CurrentPath = "";
             this.LastModified = DateTime.MinValue;
             this.MediaInfo = null;
             this.MediaInfoError = "";
@@ -34,6 +35,12 @@ namespace RemuxForge.Core.Models
         /// Percorso completo
         /// </summary>
         public string FullPath { get; set; }
+
+        /// <summary>
+        /// Percorso dove il file si trova adesso, vuoto se è quello completo o se il file non esiste ancora: il nome di partenza resta
+        /// quello del percorso completo
+        /// </summary>
+        public string CurrentPath { get; set; }
 
         /// <summary>
         /// Data ultima modifica

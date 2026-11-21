@@ -7,9 +7,11 @@ using RemuxForge.Core.MediaCatalog;
 using RemuxForge.Core.Metadata;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
+using RemuxForge.Core.Rename;
 using RemuxForge.Core.Toolbox.Projects;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -76,6 +78,11 @@ namespace RemuxForge.Web.Services.Toolbox
         private readonly MediaCatalogImageDownloader _downloader;
 
         /// <summary>
+        /// Card Rinomina, che il Project apre sui nomi dei suoi file
+        /// </summary>
+        private readonly RenameOrchestrator _rename;
+
+        /// <summary>
         /// Project aperto, null con l'elenco
         /// </summary>
         private Project _project;
@@ -135,11 +142,13 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <param name="store">Project salvati</param>
         /// <param name="merge">Card Remux</param>
         /// <param name="downloader">Scaricatore delle copertine del catalogo</param>
-        public ProjectOrchestrator(ProjectStore store, MergeOrchestrator merge, MediaCatalogImageDownloader downloader) : base(TEXT_PREFIX)
+        /// <param name="rename">Card Rinomina</param>
+        public ProjectOrchestrator(ProjectStore store, MergeOrchestrator merge, MediaCatalogImageDownloader downloader, RenameOrchestrator rename) : base(TEXT_PREFIX)
         {
             this._store = store;
             this._merge = merge;
             this._downloader = downloader;
+            this._rename = rename;
             this._project = null;
             this._langFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             this._previews = new Dictionary<string, (RemuxPreviewRequest Request, RemuxPreviewSnapshot Snapshot)>(StringComparer.Ordinal);
@@ -777,6 +786,84 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
+        /// Salva la pila del tool Rinomina, senza i valori del catalogo; gli episodi fermi nella rinomina tornano in attesa
+        /// </summary>
+        /// <param name="methods">Pila del tool</param>
+        public void SaveRename(List<RenameMethod> methods)
+        {
+            this.Change(project =>
+            {
+                project.Rename = ProjectRenameConfiguration.FromMethods(methods);
+                foreach (ProjectElement element in project.Elements.Where(item => item.Included))
+                {
+                    if (StateOf(element, FINAL_LANE_ID, ProjectStepKind.Rename).Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
+                        SetState(element, FINAL_LANE_ID, ProjectStepKind.Rename, ProjectStepStatus.Pending, "");
+                }
+                if (project.RunState != ProjectRunState.NotStarted)
+                    project.RunState = this.IdleRunState(project);
+                this.ProgressState.IdleStatus = RunStateLabel(project.RunState);
+            });
+            this.AppendLog(AppText.T(TEXT_PREFIX + ".renameSaved"));
+        }
+
+        /// <summary>
+        /// Apre la card Rinomina sui file del Project: il nome che il remux dà a ogni episodio, il Risultato se esiste già e la pila
+        /// salvata con l'abbinamento unico del Project
+        /// </summary>
+        /// <param name="elementId">Episodio su cui la card si apre, vuoto per la configurazione</param>
+        public void LoadRenameCard(string elementId)
+        {
+            List<(string Planned, string Current)> files = new List<(string Planned, string Current)>();
+            string focus = "";
+            string title;
+            Dictionary<string, Dictionary<string, string>> values;
+            List<RenameMethod> methods;
+            string log;
+            lock (this.StateLock)
+            {
+                Project project = this._project;
+                if (project == null)
+                    return;
+                ProjectLane lane = project.Lanes[0];
+                List<ProjectElement> elements = project.Elements.Where(item => item.Included && !IsExcluded(item, lane)).ToList();
+                foreach (ProjectElement element in elements)
+                {
+                    string planned = PlannedPath(project, element);
+                    files.Add((planned, ExistingResultPath(element, lane)));
+                    if (element.Id == elementId)
+                        focus = planned;
+                }
+                title = project.Catalog?.Title ?? "";
+                values = RenameCatalogValues(project, elements);
+                methods = project.Rename?.ToMethods(title, values) ?? new List<RenameMethod>();
+                ProjectElement focused = elements.Find(item => item.Id == elementId);
+                log = focused != null ? AppText.F(TEXT_PREFIX + ".renameOpened", DisplayName(project), this.ElementLabel(focused))
+                    : AppText.F(TEXT_PREFIX + ".renameFiles", DisplayName(project), files.Count);
+            }
+
+            this._rename.LoadProjectFiles(files, methods, title, values, focus, log);
+        }
+
+        /// <summary>
+        /// Rimette nella card Rinomina l'abbinamento del Project, dopo che è cambiato dalla card
+        /// </summary>
+        public void RefreshRenameCatalog()
+        {
+            string title;
+            Dictionary<string, Dictionary<string, string>> values;
+            lock (this.StateLock)
+            {
+                Project project = this._project;
+                if (project == null)
+                    return;
+                title = project.Catalog?.Title ?? "";
+                values = RenameCatalogValues(project, project.Elements.Where(item => item.Included && !IsExcluded(item, project.Lanes[0])).ToList());
+            }
+
+            this._rename.SetProjectCatalog(title, values);
+        }
+
+        /// <summary>
         /// Rifà uno step in fondo di un episodio fermo, e quelli che lo seguono
         /// </summary>
         /// <param name="elementId">Episodio</param>
@@ -798,8 +885,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Step accesi</returns>
         public static List<ProjectFinalStep> ActiveFinalSteps(Project project)
         {
-            // La rinomina in fondo non ha ancora un'esecuzione
-            return project.FinalSteps.Where(step => step.Enabled && step.Kind != ProjectStepKind.Rename).ToList();
+            return project.FinalSteps.Where(step => step.Enabled).ToList();
         }
 
         /// <summary>
@@ -1032,12 +1118,40 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             Project project = this.CurrentProject;
             ProjectArtifact result = element.Artifacts.Find(item => item.Role == ProjectArtifactRole.Result && item.LaneId == lane.Id);
-            string path = result != null ? result.Path : new PipelineOutputManager().ComputeFinalOutputPath(element.SourcePath, new Options
+            return Path.GetRelativePath(project.DestinationFolder, result != null ? result.Path : PlannedPath(project, element));
+        }
+
+        /// <summary>
+        /// Nome finale degli episodi spuntati e non esclusi, relativo alla destinazione: quello del file a rinomina fatta o spenta,
+        /// altrimenti quello che la pila salvata darà al file, con i segnaposto tecnici scritti
+        /// </summary>
+        /// <returns>Nome per episodio</returns>
+        public Dictionary<string, string> FinalNames()
+        {
+            Dictionary<string, string> names = new Dictionary<string, string>(StringComparer.Ordinal);
+            lock (this.StateLock)
             {
-                SourceFolder = project.SourcePath,
-                DestinationFolder = project.DestinationFolder
-            });
-            return Path.GetRelativePath(project.DestinationFolder, path);
+                Project project = this._project;
+                if (project == null)
+                    return names;
+                ProjectLane lane = project.Lanes[0];
+                List<ProjectElement> elements = project.Elements.Where(item => item.Included && !IsExcluded(item, lane)).ToList();
+                List<RenamePreviewItem> preview = null;
+                if (project.Rename != null && ActiveFinalSteps(project).Exists(step => step.Kind == ProjectStepKind.Rename))
+                {
+                    List<RenameFileEntry> entries = elements.Select(element => PlannedPath(project, element))
+                        .Select(planned => new RenameFileEntry { FullPath = planned, Name = Path.GetFileName(planned) }).ToList();
+                    preview = RenameEngine.GeneratePreview(entries, project.Rename.ToMethods(project.Catalog?.Title ?? "", RenameCatalogValues(project, elements)));
+                }
+
+                for (int i = 0; i < elements.Count; i++)
+                {
+                    names[elements[i].Id] = preview != null && StateOf(elements[i], FINAL_LANE_ID, ProjectStepKind.Rename).Status != ProjectStepStatus.Done
+                        ? Path.GetRelativePath(project.DestinationFolder, preview[i].TargetFullPath) : this.FinalName(elements[i], lane);
+                }
+            }
+
+            return names;
         }
 
         /// <summary>
@@ -1323,7 +1437,8 @@ namespace RemuxForge.Web.Services.Toolbox
                 return AppText.T(TEXT_PREFIX + ".noEpisodes");
             foreach (ProjectFinalStep step in ActiveFinalSteps(project))
             {
-                if ((step.Kind == ProjectStepKind.Catalog && project.Catalog == null) || (step.Kind == ProjectStepKind.Preset && project.Preset == null))
+                if ((step.Kind == ProjectStepKind.Catalog && project.Catalog == null) || (step.Kind == ProjectStepKind.Preset && project.Preset == null) ||
+                    (step.Kind == ProjectStepKind.Rename && project.Rename == null))
                     return AppText.F(TEXT_PREFIX + ".finalNotConfigured", AppText.T(TEXT_PREFIX + ".stepName." + step.Kind));
             }
 
@@ -1526,17 +1641,29 @@ namespace RemuxForge.Web.Services.Toolbox
                     return;
                 if (step == ProjectStepKind.Remux)
                 {
-                    FileProcessingRecord record = this._merge.GetRecord(RecordIndexOf(this._merge, element, MatchOf(element, lane.Id).LangPath));
+                    int index = RecordIndexOf(this._merge, element, MatchOf(element, lane.Id).LangPath);
+                    FileProcessingRecord record = this._merge.GetRecord(index);
                     if (record == null)
                         return;
 
-                    // Con l'analisi valida si rifà solo il mux, altrimenti si rianalizza e l'episodio aspetta «Prosegui» come gli altri
-                    bool mux = record.Status == FileStatus.MuxError || record.Status == FileStatus.Analyzed;
-                    if (!mux)
+                    // Con l'analisi valida si rifà solo il mux, altrimenti si rianalizza e l'episodio aspetta «Prosegui» come gli altri. Un
+                    // episodio finito si rimuxa: dopo la riapertura la sua analisi si rifà, con il lavoro a mano salvato, e prosegue al mux
+                    bool done;
+                    lock (this.StateLock)
+                    {
+                        done = StateOf(element, lane.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done;
+                        ProjectRemuxWork work = element.RemuxWork.Find(item => item.LaneId == lane.Id);
+                        if (done && record.Status == FileStatus.Pending && work != null && (work.ManualMap != null || work.ManualAudioDelayMs != 0 || work.ManualSubDelayMs != 0))
+                            this._unrestored.Add(element.Id);
+                    }
+                    bool mux = record.Status == FileStatus.MuxError || record.Status == FileStatus.Analyzed || record.Status == FileStatus.Done;
+                    if (!mux && !done)
                         this.SavePhase(project, ProjectRunPhase.Analysis);
                     this.AppendLog(AppText.F(TEXT_PREFIX + ".retry", this.ElementLabel(element)));
                     RemuxOperationOutcome outcome = this.RunRemuxOperation(project, lane, new List<ProjectElement> { element }, mux ? RemuxOperationKind.Merge : RemuxOperationKind.Analysis);
                     this.RestoreWork(project, lane);
+                    if (outcome != null && !outcome.Stopped && !mux && done && this._merge.GetRecord(index)?.Status == FileStatus.Analyzed)
+                        outcome = this.RunRemuxOperation(project, lane, new List<ProjectElement> { element }, RemuxOperationKind.Merge);
                     if (outcome == null || outcome.Stopped || this.IsStopRequested())
                     {
                         this.AppendLog(AppText.T(TEXT_PREFIX + ".runStopped"));
@@ -1545,11 +1672,17 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
                 else
                 {
+                    // Lo step rifatto torna in attesa e quelli che lo seguono, già passati, sono superati
+                    string superseded;
                     lock (this.StateLock)
                     {
                         SetState(element, FINAL_LANE_ID, step, ProjectStepStatus.Pending, "");
+                        List<ProjectFinalStep> steps = ActiveFinalSteps(project);
+                        superseded = this.Supersede(element, steps.Skip(steps.FindIndex(item => item.Kind == step) + 1));
                     }
                     this.AppendLog(AppText.F(TEXT_PREFIX + ".retryFinal", AppText.T(TEXT_PREFIX + ".stepName." + step), this.ElementLabel(element)));
+                    if (superseded.Length > 0)
+                        this.AppendLog(superseded);
                 }
 
                 this.RunFinalSteps(project, lane, element.Id);
@@ -1600,7 +1733,8 @@ namespace RemuxForge.Web.Services.Toolbox
                 elements = project.Elements.Where(element => element.Included && (elementId.Length == 0 || element.Id == elementId) &&
                     StateOf(element, lane.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done &&
                     steps.Select(step => StateOf(element, FINAL_LANE_ID, step.Kind).Status)
-                        .FirstOrDefault(status => status is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings), ProjectStepStatus.Done) == ProjectStepStatus.Pending).ToList();
+                        .FirstOrDefault(status => status is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings), ProjectStepStatus.Done)
+                        is ProjectStepStatus.Pending or ProjectStepStatus.Superseded).ToList();
             }
 
             MetadataDirectChangeService service = new MetadataDirectChangeService(AppSettingsService.Instance.Settings.Tools.MkvMergePath,
@@ -1618,12 +1752,15 @@ namespace RemuxForge.Web.Services.Toolbox
 
                 foreach (ProjectFinalStep step in steps)
                 {
+                    // La rinomina è l'ultimo step e si fa in fondo, in una chiamata sola per tutti gli episodi
+                    if (step.Kind == ProjectStepKind.Rename)
+                        break;
                     lock (this.StateLock)
                     {
                         ProjectStepStatus current = StateOf(element, FINAL_LANE_ID, step.Kind).Status;
                         if (current is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings)
                             continue;
-                        if (current != ProjectStepStatus.Pending)
+                        if (current is not (ProjectStepStatus.Pending or ProjectStepStatus.Superseded))
                             break;
                         SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Running, "");
                         this._store.Save(project);
@@ -1676,7 +1813,137 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
             }
 
-            return elements.Count > 0;
+            bool renamed = !this.IsStopRequested() && this.RunRename(project, lane, elementId);
+            return elements.Count > 0 || renamed;
+        }
+
+        /// <summary>
+        /// Rinomina in una chiamata sola i Risultati degli episodi arrivati alla rinomina. I nomi si calcolano con la pila salvata su tutti
+        /// gli episodi del giro nell'ordine dell'elenco, partendo dal nome che il remux dà al file, così il contatore e i conflitti valgono
+        /// per tutto il Project; un nome che collide ferma solo il suo episodio, che attende l'utente
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="lane">Corsia</param>
+        /// <param name="elementId">Solo questo episodio, vuoto per tutti</param>
+        /// <returns>True se la rinomina è partita</returns>
+        private bool RunRename(Project project, ProjectLane lane, string elementId)
+        {
+            List<ProjectElement> elements;
+            List<ProjectElement> batch;
+            List<RenameFileEntry> entries = new List<RenameFileEntry>();
+            List<RenameMethod> methods;
+            ProjectCatalogMatch catalog;
+            bool usesCatalog;
+            lock (this.StateLock)
+            {
+                List<ProjectFinalStep> steps = ActiveFinalSteps(project);
+                int position = steps.FindIndex(step => step.Kind == ProjectStepKind.Rename);
+                if (position < 0 || project.Rename == null)
+                    return false;
+                elements = project.Elements.Where(element => element.Included && !IsExcluded(element, lane)).ToList();
+                batch = elements.Where(element => (elementId.Length == 0 || element.Id == elementId) &&
+                    StateOf(element, lane.Id, ProjectStepKind.Remux).Status == ProjectStepStatus.Done &&
+                    steps.Take(position).All(step => StateOf(element, FINAL_LANE_ID, step.Kind).Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings) &&
+                    StateOf(element, FINAL_LANE_ID, ProjectStepKind.Rename).Status is ProjectStepStatus.Pending or ProjectStepStatus.Superseded).ToList();
+                if (batch.Count == 0)
+                    return false;
+
+                foreach (ProjectElement element in batch)
+                    SetState(element, FINAL_LANE_ID, ProjectStepKind.Rename, ProjectStepStatus.Running, "");
+                catalog = project.Catalog;
+                usesCatalog = project.Rename.UsesCatalog;
+                methods = project.Rename.ToMethods(catalog?.Title ?? "", RenameCatalogValues(project, elements));
+                foreach (ProjectElement element in elements)
+                {
+                    string planned = PlannedPath(project, element);
+                    string current = ExistingResultPath(element, lane);
+                    entries.Add(new RenameFileEntry
+                    {
+                        FullPath = planned,
+                        Name = Path.GetFileName(planned),
+                        CurrentPath = current,
+                        LastModified = current.Length > 0 ? File.GetLastWriteTime(current) : DateTime.MinValue
+                    });
+                }
+                this._store.Save(project);
+            }
+            this.NotifyRecordsChanged();
+
+            // I segnaposto tecnici si leggono dai Risultati che esistono, anche degli episodi già rinominati, che così restano al loro posto
+            if (RenameMediaPlaceholders.UsesAny(methods))
+            {
+                MetadataMediaInfoReader reader = new MetadataMediaInfoReader(AppSettingsService.Instance.Settings.Tools.MediaInfoPath);
+                for (int i = 0; i < entries.Count && !this.IsStopRequested(); i++)
+                {
+                    if (entries[i].CurrentPath.Length == 0)
+                        continue;
+                    this.ReportProgress(i, entries.Count, this.ElementLabel(elements[i]));
+                    try
+                    {
+                        entries[i].MediaInfo = reader.ReadFile(entries[i].CurrentPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        if (!(ex is IOException || ex is InvalidOperationException || ex is JsonException || ex is Win32Exception))
+                            throw;
+                        entries[i].MediaInfoError = ex.Message;
+                    }
+                }
+            }
+
+            Dictionary<ProjectElement, (ProjectStepStatus Status, string Reason)> outcomes = new Dictionary<ProjectElement, (ProjectStepStatus Status, string Reason)>();
+            List<RenamePreviewItem> moves = new List<RenamePreviewItem>();
+            List<RenamePreviewItem> preview = RenameEngine.GeneratePreview(entries, methods);
+            foreach (ProjectElement element in batch)
+            {
+                int index = elements.IndexOf(element);
+                RenamePreviewItem item = preview[index];
+                if (this.IsStopRequested())
+                    outcomes[element] = (ProjectStepStatus.Pending, "");
+                else if (entries[index].CurrentPath.Length == 0)
+                    outcomes[element] = (ProjectStepStatus.Error, AppText.T(TEXT_PREFIX + ".resultMissing"));
+                else if (usesCatalog && (catalog == null || !catalog.IsMatched(element.Id)))
+                    outcomes[element] = (ProjectStepStatus.WaitingForUser, AppText.T(TEXT_PREFIX + ".catalogUnmatched"));
+                else if (item.Skipped)
+                    outcomes[element] = (ProjectStepStatus.Error, item.ErrorMessage);
+                else if (item.HasConflict)
+                    outcomes[element] = (ProjectStepStatus.WaitingForUser, AppText.T(TEXT_PREFIX + ".renameDuplicate"));
+                else if (item.HasError)
+                    outcomes[element] = (ProjectStepStatus.WaitingForUser, File.Exists(item.TargetFullPath) || Directory.Exists(item.TargetFullPath)
+                        ? AppText.T(TEXT_PREFIX + ".renameExists") : item.ErrorMessage);
+                else if (string.Equals(item.CurrentFullPath, item.TargetFullPath, StringComparison.Ordinal))
+                    outcomes[element] = (ProjectStepStatus.Done, "");
+                else
+                    moves.Add(item);
+            }
+
+            RenameExecutionResult result = moves.Count > 0 ? new RenameExecutionService().Execute(moves) : new RenameExecutionResult();
+            int done = 0;
+            lock (this.StateLock)
+            {
+                foreach (ProjectElement element in batch)
+                {
+                    if (!outcomes.TryGetValue(element, out (ProjectStepStatus Status, string Reason) outcome))
+                    {
+                        // Il file spostato porta con sé il Risultato, che riprende percorso, dimensione e data
+                        RenameFileOutcome file = result.Files.Find(item => item.OriginalFullPath == entries[elements.IndexOf(element)].FullPath);
+                        if (file != null && file.Renamed)
+                        {
+                            element.Artifacts.Find(item => item.Role == ProjectArtifactRole.Result && item.LaneId == lane.Id).Path = file.TargetFullPath;
+                            StampResult(element, lane.Id);
+                        }
+                        outcome = file == null ? (ProjectStepStatus.Error, result.ErrorMessage) : file.Renamed ? (ProjectStepStatus.Done, "") : (ProjectStepStatus.Error, file.ErrorMessage);
+                    }
+                    SetState(element, FINAL_LANE_ID, ProjectStepKind.Rename, outcome.Status, outcome.Reason);
+                    if (outcome.Status == ProjectStepStatus.Done)
+                        done++;
+                }
+                this._store.Save(project);
+            }
+
+            this.AppendLog(AppText.Count(TEXT_PREFIX + ".renameLog", done));
+            this.NotifyRecordsChanged();
+            return true;
         }
 
         /// <summary>
@@ -1808,7 +2075,7 @@ namespace RemuxForge.Web.Services.Toolbox
             this._merge.OperationCompleted += Completed;
             try
             {
-                bool started = kind == RemuxOperationKind.Analysis ? this._merge.AnalyzeFiles(indices) : this._merge.MergeFiles(indices);
+                bool started = kind == RemuxOperationKind.Analysis ? this._merge.AnalyzeFiles(indices) : this._merge.MergeFiles(indices, true);
                 if (!started)
                     return null;
                 done.Wait();
@@ -1890,6 +2157,7 @@ namespace RemuxForge.Web.Services.Toolbox
             Options options = this._merge.CurrentOptions;
             bool frameSyncOnly = options.FrameSync && !options.DeepAnalysis;
             bool changed = false;
+            List<string> logs = new List<string>();
             lock (this.StateLock)
             {
                 Project project = this._project;
@@ -1928,6 +2196,9 @@ namespace RemuxForge.Web.Services.Toolbox
                     // Un episodio muxato prima della riapertura resta fatto: la card lo ha ricaricato in attesa
                     if (!held && !(state.Status == ProjectStepStatus.Done && status == ProjectStepStatus.Pending) && (state.Status != status || state.Reason != reason))
                     {
+                        // Il remux di un episodio finito che riparte supera gli step in fondo, che si rifanno sul file nuovo
+                        if (state.Status == ProjectStepStatus.Done && status != ProjectStepStatus.Done)
+                            logs.Add(this.Supersede(element, ActiveFinalSteps(project)));
                         SetState(element, lane.Id, ProjectStepKind.Remux, status, reason);
                         changed = true;
                     }
@@ -1940,6 +2211,20 @@ namespace RemuxForge.Web.Services.Toolbox
                         DateTimeOffset modified = new DateTimeOffset(file.LastWriteTimeUtc);
                         if (file.Exists && !(result != null && result.Path == record.ResultFilePath && result.Size == file.Length && result.ModifiedAt == modified))
                         {
+                            // Il Risultato superato, rinominato altrove, si cancella solo ora che il mux nuovo è riuscito
+                            if (result != null && result.Path != record.ResultFilePath && File.Exists(result.Path))
+                            {
+                                try
+                                {
+                                    File.Delete(result.Path);
+                                }
+                                catch (Exception ex)
+                                {
+                                    if (!(ex is IOException || ex is UnauthorizedAccessException))
+                                        throw;
+                                    logs.Add(AppText.F(TEXT_PREFIX + ".oldResultKept", this.ElementLabel(element), result.Path, ex.Message));
+                                }
+                            }
                             element.Artifacts.RemoveAll(item => item.Role == ProjectArtifactRole.Result && item.LaneId == lane.Id);
                             element.Artifacts.Add(new ProjectArtifact
                             {
@@ -1970,6 +2255,8 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
             }
 
+            foreach (string line in logs.Where(item => item.Length > 0))
+                this.AppendLog(line);
             if (changed)
                 this.NotifyRecordsChanged();
         }
@@ -2084,7 +2371,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (status == ProjectStepStatus.Done)
                     work |= steps.Select(step => StateOf(element, FINAL_LANE_ID, step.Kind).Status)
                         .FirstOrDefault(final => final is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings), ProjectStepStatus.Done)
-                        is ProjectStepStatus.Pending or ProjectStepStatus.Running;
+                        is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded;
             }
 
             // Prima del mux la fermata dopo l'analisi attende sempre «Prosegui», anche con tutti gli episodi fermi
@@ -2222,6 +2509,78 @@ namespace RemuxForge.Web.Services.Toolbox
             state.Status = status;
             state.Reason = reason;
             state.UpdatedAt = DateTimeOffset.Now;
+        }
+
+        /// <summary>
+        /// Supera gli step in fondo di un episodio che erano già passati: il file su cui lavorano cambia e vanno rifatti. Da chiamare
+        /// sotto StateLock
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <param name="steps">Step da superare</param>
+        /// <returns>Riga di log con gli step superati, vuota se nessuno</returns>
+        private string Supersede(ProjectElement element, IEnumerable<ProjectFinalStep> steps)
+        {
+            List<string> names = new List<string>();
+            foreach (ProjectFinalStep step in steps)
+            {
+                if (StateOf(element, FINAL_LANE_ID, step.Kind).Status is ProjectStepStatus.Pending or ProjectStepStatus.Excluded or ProjectStepStatus.Superseded)
+                    continue;
+                SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Superseded, "");
+                names.Add(AppText.T(TEXT_PREFIX + ".stepName." + step.Kind));
+            }
+
+            if (names.Count == 0)
+                return "";
+            string list = names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + AppText.T(TEXT_PREFIX + ".listAnd") + names[names.Count - 1];
+            return AppText.Count(TEXT_PREFIX + ".superseded", names.Count, this.ElementLabel(element), list);
+        }
+
+        /// <summary>
+        /// Percorso che il remux dà al Risultato di un episodio nella destinazione: il nome di partenza della rinomina e la chiave dei
+        /// valori del catalogo
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="element">Episodio</param>
+        /// <returns>Percorso completo</returns>
+        private static string PlannedPath(Project project, ProjectElement element)
+        {
+            return new PipelineOutputManager().ComputeFinalOutputPath(element.SourcePath, new Options
+            {
+                SourceFolder = project.SourcePath,
+                DestinationFolder = project.DestinationFolder
+            });
+        }
+
+        /// <summary>
+        /// Percorso del Risultato di un episodio, se il file esiste
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <param name="lane">Corsia</param>
+        /// <returns>Percorso, vuoto senza Risultato o senza file</returns>
+        private static string ExistingResultPath(ProjectElement element, ProjectLane lane)
+        {
+            ProjectArtifact result = element.Artifacts.Find(item => item.Role == ProjectArtifactRole.Result && item.LaneId == lane.Id);
+            return result != null && File.Exists(result.Path) ? result.Path : "";
+        }
+
+        /// <summary>
+        /// Valori del catalogo della rinomina per gli episodi abbinati, per percorso pianificato del Risultato; da chiamare sotto
+        /// StateLock
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="elements">Episodi</param>
+        /// <returns>Valori per percorso, vuoto senza abbinamento</returns>
+        private static Dictionary<string, Dictionary<string, string>> RenameCatalogValues(Project project, List<ProjectElement> elements)
+        {
+            Dictionary<string, Dictionary<string, string>> values = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            foreach (ProjectElement element in elements)
+            {
+                Dictionary<string, string> matched = project.Catalog?.RenameValues(element.Id);
+                if (matched != null)
+                    values[PlannedPath(project, element)] = matched;
+            }
+
+            return values;
         }
 
         /// <summary>

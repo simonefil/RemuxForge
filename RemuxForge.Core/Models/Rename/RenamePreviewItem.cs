@@ -14,6 +14,7 @@ namespace RemuxForge.Core.Models
         {
             this.OriginalName = "";
             this.OriginalFullPath = "";
+            this.CurrentFullPath = "";
             this.NewName = "";
             this.TargetFullPath = "";
             this.HasConflict = false;
@@ -35,6 +36,12 @@ namespace RemuxForge.Core.Models
         /// Percorso completo originale
         /// </summary>
         public string OriginalFullPath { get; set; }
+
+        /// <summary>
+        /// Percorso dove il file si trova adesso: è quello originale, salvo un file già spostato altrove dopo che il suo nome di partenza
+        /// è stato fissato. Il file che sta già nella destinazione non è un conflitto e la rinomina sposta questo percorso
+        /// </summary>
+        public string CurrentFullPath { get; set; }
 
         /// <summary>
         /// Nome file calcolato

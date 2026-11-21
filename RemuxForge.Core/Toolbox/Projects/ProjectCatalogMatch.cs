@@ -1,7 +1,10 @@
+using RemuxForge.Core.MediaCatalog;
 using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace RemuxForge.Core.Toolbox.Projects
 {
@@ -57,6 +60,20 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Modello del titolo del segmento
         /// </summary>
         public string TitleTemplate { get; set; } = "";
+
+        /// <summary>
+        /// Titolo abbinato con l'anno fra parentesi, se noto
+        /// </summary>
+        [JsonIgnore]
+        public string Title
+        {
+            get
+            {
+                string title = this.Movie != null ? this.Movie.Title : this.Series?.Title ?? "";
+                int? year = this.Movie != null ? this.Movie.Year : this.Series?.Year;
+                return title + (year.HasValue ? " (" + year.Value.ToString(CultureInfo.InvariantCulture) + ")" : "");
+            }
+        }
 
         #endregion
 
@@ -144,6 +161,18 @@ namespace RemuxForge.Core.Toolbox.Projects
         public bool IsMatched(string elementId)
         {
             return this.Movie != null ? this.MovieElementId == elementId : this.EpisodesOf(elementId).Count > 0;
+        }
+
+        /// <summary>
+        /// Valori dei segnaposto del metodo Catalogo della rinomina per un episodio del Project
+        /// </summary>
+        /// <param name="elementId">Episodio del Project</param>
+        /// <returns>Valori per nome del segnaposto, null senza abbinamento</returns>
+        public Dictionary<string, string> RenameValues(string elementId)
+        {
+            if (!this.IsMatched(elementId))
+                return null;
+            return this.Movie != null ? MediaCatalogPlaceholders.FromMovie(this.Movie) : MediaCatalogPlaceholders.FromEpisodes(this.Series, this.EpisodesOf(elementId));
         }
 
         #endregion

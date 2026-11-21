@@ -9,6 +9,7 @@
 @inject ProjectCardContext ProjectCardContext
 @inject ContextMenuService ContextMenuService
 @inject MetadataOrchestrator MetadataOrchestrator
+@inject RenameOrchestrator RenameOrchestrator
 
 @{
     Project project = Orchestrator.CurrentProject;
@@ -318,7 +319,7 @@
                     </span>
                 </div>
                 <RadzenDataGrid TItem="ProjectFinalStep"
-                                Data="@project.FinalSteps.Where(step => step.Kind != ProjectStepKind.Rename).ToList()"
+                                Data="@project.FinalSteps"
                                 class="rf-data-grid rf-tool-grid rf-project-grid"
                                 AllowAlternatingRows="false"
                                 AllowPaging="false"
@@ -361,6 +362,7 @@
             {
                 ProjectLane lane = project.Lanes[0];
                 List<ProjectFinalStep> finalSteps = ProjectOrchestrator.ActiveFinalSteps(project);
+                Dictionary<string, string> finalNames = Orchestrator.FinalNames();
                 bool plan = _step == 2;
                 <div class="rf-tool-options">
                     <div class="rf-tool-options-row rf-project-switches">
@@ -441,7 +443,11 @@
                                                 @{ ProjectStepState state = ProjectOrchestrator.StateOf(element, "", step.Kind); }
                                                 @if (plan && state.Status != ProjectStepStatus.Excluded)
                                                 {
-                                                    @if (step.Kind != ProjectStepKind.Catalog)
+                                                    @if (step.Kind == ProjectStepKind.Rename && project.Rename != null && project.Rename.UsesCatalog && !(project.Catalog?.IsMatched(element.Id) ?? false))
+                                                    {
+                                                        <span class="rf-project-missing">@AppText.T("web.toolbox.project.catalogUnmatched")</span>
+                                                    }
+                                                    else if (step.Kind != ProjectStepKind.Catalog)
                                                     {
                                                         <RadzenIcon Icon="check" class="rf-project-muted" />
                                                     }
@@ -463,6 +469,11 @@
                                                             <RadzenButton Text="@AppText.T("web.toolbox.project.matchAction")" Icon="travel_explore" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
                                                                           class="rf-project-open" Disabled="@busy" Click="@ConfigureCatalogAsync" />
                                                         }
+                                                        else if (state.Status == ProjectStepStatus.WaitingForUser && step.Kind == ProjectStepKind.Rename)
+                                                        {
+                                                            <RadzenButton Text="@AppText.T("web.toolbox.project.conflictAction")" Icon="edit" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                                          class="rf-project-open" Disabled="@busy" Click="@(() => OpenRenameAsync(element))" />
+                                                        }
                                                     </span>
                                                 }
                                             </Template>
@@ -480,7 +491,10 @@
                                 }
                                 else
                                 {
-                                    <span class="rf-project-final @(status == ProjectStepStatus.Done ? "" : "rf-project-muted")">@Orchestrator.FinalName(element, lane)</span>
+                                    // Il nome è definitivo quando il file è passato da tutti gli step accesi
+                                    bool final = status == ProjectStepStatus.Done && finalSteps.TrueForAll(step =>
+                                        ProjectOrchestrator.StateOf(element, "", step.Kind).Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings);
+                                    <span class="rf-project-final @(final ? "" : "rf-project-muted")">@finalNames.GetValueOrDefault(element.Id, "")</span>
                                 }
                             </Template>
                         </RadzenDataGridColumn>
@@ -748,7 +762,7 @@
     }
 
     /// <summary>
-    /// Menu della riga: apre il Remux sull'episodio, ripete il suo remux o il suo catalogo, lo esclude
+    /// Menu della riga: apre il Remux sull'episodio, ripete il suo remux, il suo catalogo o la sua rinomina, lo esclude
     /// </summary>
     /// <param name="args">Clic sul pulsante</param>
     /// <param name="element">Episodio</param>
@@ -759,15 +773,21 @@
         bool owned = this.Orchestrator.OwnsRemux;
         bool matched = ProjectOrchestrator.MatchOf(element, lane.Id).LangPath.Length > 0;
         ProjectStepStatus status = StatusOf(element, lane);
-        bool catalogActive = ProjectOrchestrator.ActiveFinalSteps(this.Orchestrator.CurrentProject).Exists(step => step.Kind == ProjectStepKind.Catalog);
-        ProjectStepStatus catalog = ProjectOrchestrator.StateOf(element, "", ProjectStepKind.Catalog).Status;
+        List<ProjectFinalStep> active = ProjectOrchestrator.ActiveFinalSteps(this.Orchestrator.CurrentProject);
+        // Uno step in fondo si ripete se è fermo, o a remux fatto anche se è già passato: quelli che lo seguono diventano superati
+        bool Repeatable(ProjectStepKind kind)
+        {
+            ProjectStepStatus final = ProjectOrchestrator.StateOf(element, "", kind).Status;
+            return active.Exists(step => step.Kind == kind) && (final is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser ||
+                (status == ProjectStepStatus.Done && final is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Superseded));
+        }
         List<ContextMenuItem> items = new List<ContextMenuItem>
         {
             new ContextMenuItem { Text = AppText.T("web.toolbox.project.openInRemux"), Icon = "movie", Value = 0, Disabled = busy || !owned || !matched || status == ProjectStepStatus.Excluded },
             new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryRemux"), Icon = "replay", Value = 1,
-                Disabled = busy || !owned || !matched || (status != ProjectStepStatus.Error && status != ProjectStepStatus.WaitingForUser) },
-            new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryCatalog"), Icon = "replay", Value = 3,
-                Disabled = busy || !catalogActive || (catalog != ProjectStepStatus.Error && catalog != ProjectStepStatus.WaitingForUser) },
+                Disabled = busy || !owned || !matched || (status != ProjectStepStatus.Error && status != ProjectStepStatus.WaitingForUser && status != ProjectStepStatus.Done) },
+            new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryCatalog"), Icon = "replay", Value = 3, Disabled = busy || !Repeatable(ProjectStepKind.Catalog) },
+            new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryRename"), Icon = "replay", Value = 4, Disabled = busy || !Repeatable(ProjectStepKind.Rename) },
             new ContextMenuItem { Text = AppText.T("web.toolbox.project.exclude"), Icon = "remove_circle_outline", Value = 2, Disabled = busy || status == ProjectStepStatus.Excluded }
         };
         this.ContextMenuService.Open(args, items, choice =>
@@ -781,6 +801,8 @@
                 this.Orchestrator.ExcludeElement(element.Id);
             else if (choice.Value is int retryCatalog && retryCatalog == 3)
                 this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Catalog));
+            else if (choice.Value is int retryRename && retryRename == 4)
+                this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Rename));
         });
     }
 
@@ -804,6 +826,9 @@
     {
         if (step.Kind == ProjectStepKind.Preset)
             return project.Preset?.Name ?? "";
+        if (step.Kind == ProjectStepKind.Rename)
+            return project.Rename == null ? "" : string.Join(" · ", project.Rename.Methods.Select(method => method.GetDisplayName())
+                .Prepend(AppText.Count("web.toolbox.project.renameMethods", project.Rename.Methods.Count)));
         ProjectCatalogMatch match = project.Catalog;
         if (match == null)
             return "";
@@ -822,8 +847,8 @@
     }
 
     /// <summary>
-    /// Configura uno step in fondo: il catalogo nel suo dialog, il preset nella card Metadata aperta con i file del Project, che
-    /// sostituiscono quelli della card dopo la conferma
+    /// Configura uno step in fondo: il catalogo nel suo dialog, il preset nella card Metadata e la rinomina nella card Rinomina, aperte
+    /// con i file del Project, che sostituiscono quelli della card dopo la conferma
     /// </summary>
     /// <param name="kind">Step</param>
     private async Task ConfigureFinalStepAsync(ProjectStepKind kind)
@@ -831,6 +856,11 @@
         if (kind == ProjectStepKind.Catalog)
         {
             await this.ConfigureCatalogAsync();
+            return;
+        }
+        if (kind == ProjectStepKind.Rename)
+        {
+            await this.OpenRenameAsync(null);
             return;
         }
 
@@ -857,6 +887,42 @@
             CardId = Options.MODE_METADATA,
             Mode = ProjectCardMode.Configure,
             Step = ProjectStepKind.Preset
+        });
+    }
+
+    /// <summary>
+    /// Apre la card Rinomina con i file del Project, che sostituiscono quelli della card dopo la conferma: per configurare la pila, o su
+    /// un episodio fermo nella rinomina, dove «Riprova» la rifà
+    /// </summary>
+    /// <param name="element">Episodio, null per la configurazione</param>
+    private async Task OpenRenameAsync(ProjectElement element)
+    {
+        Project project = this.Orchestrator.CurrentProject;
+        string title = AppText.T("web.toolbox.project.stepName.Rename");
+        if (string.IsNullOrWhiteSpace(project.DestinationFolder))
+        {
+            this.Notify(NotificationSeverity.Warning, title, AppText.T("web.toolbox.project.destinationRequired"));
+            return;
+        }
+        if (this.RenameOrchestrator.IsBusy)
+        {
+            this.Notify(NotificationSeverity.Warning, title, AppText.T("web.toolbox.project.busy"));
+            return;
+        }
+        if (this.RenameOrchestrator.GetRecords().Count > 0 && !this.RenameOrchestrator.InProject && !await AppDialogs.ConfirmAsync(this.DialogService,
+                AppText.T("web.toolbox.project.renameInUseTitle"), AppText.T("web.toolbox.project.renameInUseMessage"), AppText.T("web.toolbox.project.configure"),
+                AppText.T("web.common.cancel")))
+            return;
+
+        this.ProjectCardContext.Open(new ProjectCardSession
+        {
+            ProjectId = project.Id,
+            ProjectName = ProjectOrchestrator.DisplayName(project),
+            CardId = ToolboxCatalog.RENAME_CARD_ID,
+            Mode = element != null ? ProjectCardMode.Episode : ProjectCardMode.Configure,
+            Step = ProjectStepKind.Rename,
+            ElementId = element?.Id ?? "",
+            ElementLabel = element != null ? this.Orchestrator.ElementLabel(element) : ""
         });
     }
 

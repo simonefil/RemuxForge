@@ -23,6 +23,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         public const string PROJECT_CARD_ID = "project";
 
+        /// <summary>
+        /// Identificativo della card Rinomina, che il Project apre per la sua rinomina
+        /// </summary>
+        public const string RENAME_CARD_ID = "rename";
+
         #endregion
 
         #region Variabili di classe
@@ -51,7 +56,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 new ToolboxCard("video-to-mkv", "web.toolbox.cards.videoToMkv.title", "web.toolbox.cards.videoToMkv.description", "video_file", typeof(VideoToMkvOrchestrator), typeof(VideoToMkvPage), "web.progress.file"),
                 new ToolboxCard("track-extraction", "web.toolbox.cards.trackExtraction.title", "web.toolbox.cards.trackExtraction.description", "call_split", typeof(TrackExtractionOrchestrator), typeof(TrackExtractionPage), "web.progress.file"),
                 new ToolboxCard("add-tracks", "web.toolbox.cards.addTracks.title", "web.toolbox.cards.addTracks.description", "playlist_add", typeof(AddTracksOrchestrator), typeof(AddTracksPage), "web.progress.file"),
-                new ToolboxCard("rename", "web.toolbox.cards.rename.title", "web.toolbox.cards.rename.description", "drive_file_rename_outline", typeof(RenameOrchestrator), typeof(RenamePage), "web.progress.file"),
+                new ToolboxCard(RENAME_CARD_ID, "web.toolbox.cards.rename.title", "web.toolbox.cards.rename.description", "drive_file_rename_outline", typeof(RenameOrchestrator), typeof(RenamePage), "web.progress.file"),
                 new ToolboxCard("subtitle-translation", "web.toolbox.cards.subtitleTranslation.title", "web.toolbox.cards.subtitleTranslation.description", "translate", typeof(SubtitleTranslationOrchestrator), typeof(SubtitleTranslationPage), "web.progress.episode", "web.toolbox.home.tagAi", "web.toolbox.home.tagBeta"),
                 new ToolboxCard(PROJECT_CARD_ID, "web.toolbox.cards.project.title", "web.toolbox.cards.project.description", "account_tree", typeof(ProjectOrchestrator), typeof(ProjectPage), "web.progress.episode")
             };

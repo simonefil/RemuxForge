@@ -23,6 +23,26 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         private readonly List<RenameMethod> _methods;
 
+        /// <summary>
+        /// Pila della card messa da parte mentre la card mostra i file di un Project, null fuori dal Project
+        /// </summary>
+        private List<RenameMethod> _methodsBeforeProject;
+
+        /// <summary>
+        /// Titolo dell'abbinamento unico del Project, per il metodo Catalogo
+        /// </summary>
+        private string _projectCatalogTitle;
+
+        /// <summary>
+        /// Valori del catalogo per nome previsto dei file del Project, per il metodo Catalogo
+        /// </summary>
+        private Dictionary<string, Dictionary<string, string>> _projectCatalogValues;
+
+        /// <summary>
+        /// Nome previsto del file dell'episodio su cui il Project ha aperto la card, vuoto altrimenti
+        /// </summary>
+        private string _focusPath;
+
         #endregion
 
         #region Costruttore
@@ -33,6 +53,10 @@ namespace RemuxForge.Web.Services.Toolbox
         public RenameOrchestrator() : base("web.toolbox.rename")
         {
             this._methods = new List<RenameMethod>();
+            this._methodsBeforeProject = null;
+            this._projectCatalogTitle = "";
+            this._projectCatalogValues = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            this._focusPath = "";
         }
 
         #endregion
@@ -149,6 +173,86 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
+        /// Mostra i file di un Project al posto dell'elenco della card, che resta bloccato: ogni riga ha il nome che il Project darà al file
+        /// e il file reale, se esiste già, da cui leggere i dati tecnici. La pila della card si mette da parte e prende il posto la pila
+        /// del Project
+        /// </summary>
+        /// <param name="files">Nome previsto e file reale di ogni episodio, vuoto se il file non esiste ancora</param>
+        /// <param name="methods">Pila del Project con i valori del catalogo</param>
+        /// <param name="catalogTitle">Titolo dell'abbinamento unico del Project</param>
+        /// <param name="catalogValues">Valori del catalogo per nome previsto</param>
+        /// <param name="focusPath">Nome previsto dell'episodio su cui la card si apre, vuoto in configurazione</param>
+        /// <param name="logLine">Riga di log, vuota per nessuna</param>
+        public void LoadProjectFiles(List<(string Planned, string Current)> files, List<RenameMethod> methods, string catalogTitle,
+            Dictionary<string, Dictionary<string, string>> catalogValues, string focusPath, string logLine)
+        {
+            lock (this.StateLock)
+            {
+                if (this.IsBusy)
+                    return;
+                if (this._methodsBeforeProject == null)
+                    this._methodsBeforeProject = new List<RenameMethod>(this._methods);
+                this.Records.Clear();
+                foreach ((string planned, string current) in files)
+                {
+                    FileInfo info = new FileInfo(current.Length > 0 ? current : planned);
+                    this.Records.Add(new RenameRecord(planned, info.Exists ? info.Length : 0) { CurrentPath = current });
+                }
+                this._methods.Clear();
+                this._methods.AddRange(methods);
+                this._projectCatalogTitle = catalogTitle;
+                this._projectCatalogValues = catalogValues;
+                this._focusPath = focusPath;
+                if (RenameMediaPlaceholders.UsesAny(this._methods) && this.Records.Exists(r => r.IsMediaInfoPending))
+                    this.TryRunExclusive(this.ReadWorker);
+            }
+
+            if (logLine.Length > 0)
+                this.AppendLog(logLine);
+            this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// Cambia l'abbinamento del Project nei metodi Catalogo della pila e in quello che si sta impostando
+        /// </summary>
+        /// <param name="catalogTitle">Titolo dell'abbinamento unico del Project</param>
+        /// <param name="catalogValues">Valori del catalogo per nome previsto</param>
+        public void SetProjectCatalog(string catalogTitle, Dictionary<string, Dictionary<string, string>> catalogValues)
+        {
+            this.ChangeMethods(() =>
+            {
+                this._projectCatalogTitle = catalogTitle;
+                this._projectCatalogValues = catalogValues;
+                foreach (RenameMethod method in this._methods.FindAll(item => item.MethodType == RenameMethodType.Catalog))
+                {
+                    method.CatalogTitle = catalogTitle;
+                    method.CatalogValues = new Dictionary<string, Dictionary<string, string>>(catalogValues, StringComparer.Ordinal);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Esce dal Project: la card torna vuota con la sua pila di prima
+        /// </summary>
+        public void LeaveProjectFiles()
+        {
+            lock (this.StateLock)
+            {
+                if (this._methodsBeforeProject == null)
+                    return;
+                this.Records.Clear();
+                this._methods.Clear();
+                this._methods.AddRange(this._methodsBeforeProject);
+                this._methodsBeforeProject = null;
+                this._projectCatalogTitle = "";
+                this._projectCatalogValues = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+                this._focusPath = "";
+            }
+
+            this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
         /// Rinomina i file che la pila cambia, in una chiamata sola. Anteprima e file si fissano sotto lo stesso lock della riserva
         /// </summary>
         public override void Start()
@@ -230,8 +334,9 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 RenameFileEntry entry = new RenameFileEntry();
                 entry.FullPath = record.InputPath;
+                entry.CurrentPath = record.CurrentPath;
                 entry.Name = Path.GetFileName(record.InputPath);
-                entry.LastModified = File.Exists(record.InputPath) ? File.GetLastWriteTime(record.InputPath) : DateTime.MinValue;
+                entry.LastModified = File.Exists(record.CurrentPath) ? File.GetLastWriteTime(record.CurrentPath) : DateTime.MinValue;
                 entry.MediaInfo = record.MediaInfo;
                 entry.MediaInfoError = record.MediaInfoError;
                 entries.Add(entry);
@@ -267,10 +372,10 @@ namespace RemuxForge.Web.Services.Toolbox
                     MkvMetadataFileInfo info = null;
                     string error = "";
 
-                    this.ReportProgress(i, targets.Count, Path.GetFileName(record.InputPath));
+                    this.ReportProgress(i, targets.Count, Path.GetFileName(record.CurrentPath));
                     try
                     {
-                        info = reader.ReadFile(record.InputPath);
+                        info = reader.ReadFile(record.CurrentPath);
                     }
                     catch (Exception ex) when (this.IsOperationStopped(ex))
                     {
@@ -291,7 +396,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     else
                     {
                         unreadable++;
-                        this.AppendLog(AppText.F(this.TextPrefix + ".fileUnreadable", Path.GetFileName(record.InputPath), error));
+                        this.AppendLog(AppText.F(this.TextPrefix + ".fileUnreadable", Path.GetFileName(record.CurrentPath), error));
                     }
                     this.NotifyRecordsChanged();
                 }
@@ -394,7 +499,8 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Proprietà
 
         /// <summary>
-        /// True se la pila cambia almeno un nome, l'anteprima non ha conflitti né errori e i dati tecnici che la pila chiede sono letti
+        /// True se la pila cambia almeno un nome, l'anteprima non ha conflitti né errori e i dati tecnici che la pila chiede sono letti.
+        /// Con i file di un Project la rinomina la fa il Project
         /// </summary>
         public override bool CanStart
         {
@@ -402,7 +508,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    if (this.IsBusy || this._methods.Count == 0)
+                    if (this.IsBusy || this._methods.Count == 0 || this._methodsBeforeProject != null)
                         return false;
                     if (RenameMediaPlaceholders.UsesAny(this._methods) && this.Records.Exists(r => r.IsMediaInfoPending))
                         return false;
@@ -411,6 +517,70 @@ namespace RemuxForge.Web.Services.Toolbox
                     return !preview.Exists(p => p.HasConflict || p.HasError) && preview.Exists(p => p.OriginalName != p.NewName);
                 }
             }
+        }
+
+        /// <summary>
+        /// True se la card mostra i file di un Project
+        /// </summary>
+        public bool InProject
+        {
+            get
+            {
+                lock (this.StateLock)
+                {
+                    return this._methodsBeforeProject != null;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Titolo dell'abbinamento unico del Project, vuoto fuori dal Project
+        /// </summary>
+        public string ProjectCatalogTitle
+        {
+            get
+            {
+                lock (this.StateLock)
+                {
+                    return this._projectCatalogTitle;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Valori del catalogo per nome previsto dei file del Project, vuoti fuori dal Project
+        /// </summary>
+        public Dictionary<string, Dictionary<string, string>> ProjectCatalogValues
+        {
+            get
+            {
+                lock (this.StateLock)
+                {
+                    return this._projectCatalogValues;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Nome previsto del file dell'episodio su cui il Project ha aperto la card, vuoto altrimenti
+        /// </summary>
+        public string FocusPath
+        {
+            get
+            {
+                lock (this.StateLock)
+                {
+                    return this._focusPath;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Con i file di un Project l'elenco non cambia
+        /// </summary>
+        protected override bool AcceptsListChanges
+        {
+            get { return this._methodsBeforeProject == null; }
         }
 
         #endregion
@@ -433,6 +603,7 @@ namespace RemuxForge.Web.Services.Toolbox
             this.Result = new ToolboxItemResult();
             this.MediaInfo = null;
             this.MediaInfoError = "";
+            this.CurrentPath = inputPath;
         }
 
         #endregion
@@ -455,11 +626,17 @@ namespace RemuxForge.Web.Services.Toolbox
         public string MediaInfoError { get; set; }
 
         /// <summary>
+        /// File reale da cui si leggono i dati tecnici: il file stesso, oppure, per un file di un Project, quello che porterà questo nome;
+        /// vuoto per un file che non esiste ancora, i cui segnaposto tecnici restano scritti
+        /// </summary>
+        public string CurrentPath { get; set; }
+
+        /// <summary>
         /// True se i dati tecnici non sono ancora stati letti né rifiutati
         /// </summary>
         public bool IsMediaInfoPending
         {
-            get { return this.MediaInfo == null && this.MediaInfoError.Length == 0; }
+            get { return this.MediaInfo == null && this.MediaInfoError.Length == 0 && this.CurrentPath.Length > 0; }
         }
 
         #endregion
