@@ -312,6 +312,17 @@
     {
         base.OnInitialized();
         this.ProjectOrchestrator.OnRecordsChanged += this.HandleProjectChanged;
+
+        // Aperta da un Project la card parte dal metodo Catalogo, con il modello dell'ultimo metodo della pila se è il Catalogo: così
+        // l'anteprima del metodo in editing coincide con quella della pila
+        List<RenameMethod> methods = Orchestrator.GetMethods();
+        if (Orchestrator.InProject && (methods.Count == 0 || methods[^1].MethodType == RenameMethodType.Catalog))
+        {
+            this._selectedMethodType = RenameMethodType.Catalog;
+            this.HandleMethodTypeChanged();
+            if (methods.Count > 0)
+                this._editingMethod.CatalogPattern = methods[^1].CatalogPattern;
+        }
     }
 
     /// <summary>

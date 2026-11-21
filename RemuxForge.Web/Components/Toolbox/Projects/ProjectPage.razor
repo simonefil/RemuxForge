@@ -471,7 +471,7 @@
                                                         }
                                                         else if (state.Status == ProjectStepStatus.WaitingForUser && step.Kind == ProjectStepKind.Rename)
                                                         {
-                                                            <RadzenButton Text="@AppText.T("web.toolbox.project.conflictAction")" Icon="edit" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                            <RadzenButton Text="@AppText.T("web.toolbox.project.conflictAction")" Icon="drive_file_rename_outline" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
                                                                           class="rf-project-open" Disabled="@busy" Click="@(() => OpenRenameAsync(element))" />
                                                         }
                                                     </span>
