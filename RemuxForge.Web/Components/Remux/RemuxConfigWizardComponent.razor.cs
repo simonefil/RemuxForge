@@ -37,6 +37,10 @@ namespace RemuxForge.Web.Components.Remux
         [Parameter] public IReadOnlySet<string> ManualSources { get; set; }
         /// <summary>Step del Project che scrive i sottotitoli esterni della corsia, vuoto se non c'è</summary>
         [Parameter] public string ExternalSubtitleSource { get; set; } = "";
+        /// <summary>Selezione avanzata delle tracce spenta: la corsia del Project non ha davanti il file da cui muxa</summary>
+        [Parameter] public bool AdvancedLocked { get; set; }
+        /// <summary>Profilo di encoding video spento: la corsia del Project non è l'ultima della catena</summary>
+        [Parameter] public bool EncodingLocked { get; set; }
         [Inject] private DialogService DialogService { get; set; }
         [Inject] private NotificationService NotificationService { get; set; }
 

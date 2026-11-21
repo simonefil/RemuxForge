@@ -791,8 +791,21 @@ namespace RemuxForge.Core.Pipeline
                     {
                         normalizeError = AppText.F("remux.pipeline.outputIsLangFile", Path.GetFileName(record.LangFilePath));
                     }
+                    else if (record.ChainSourceFilePath.Length > 0 && PathIdentity.IsSame(plannedOutput, record.ChainSourceFilePath))
+                    {
+                        // Il file di catena è l'ingresso di questo mux: scriverci sopra lo cancellerebbe
+                        normalizeError = AppText.F("remux.pipeline.outputIsChainSource", Path.GetFileName(record.ChainSourceFilePath));
+                    }
                     else
                     {
+                        // Il file di catena può essere stato riscritto da un mux precedente: le sue tracce si rileggono
+                        if (record.ChainSourceFilePath.Length > 0)
+                        {
+                            lock (this._fileInfoCacheLock)
+                            {
+                                this._fileInfoCache.Remove(record.ChainSourceFilePath);
+                            }
+                        }
                         media = PipelineRecordMedia.Open(record, this._opts, this._needsMerge, out normalizeError);
                     }
                     if (normalizeError.Length > 0)

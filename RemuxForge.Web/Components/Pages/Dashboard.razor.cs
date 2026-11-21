@@ -615,6 +615,8 @@ namespace RemuxForge.Web.Components.Pages
                 this.OpenCard(session.CardId);
                 if (session.CardId == Options.MODE_REMUX && session.Mode == ProjectCardMode.Episode)
                 {
+                    // La card mostra il lavoro della corsia della cella, con le sue analisi
+                    this.ProjectOrchestrator.ShowRemuxLane(session.LaneId);
                     int index = this.ProjectOrchestrator.FindRemuxRecordIndex(session.ElementId);
                     this._records = this.Orchestrator.GetRecords();
                     this._selection = new RowSelectionState();

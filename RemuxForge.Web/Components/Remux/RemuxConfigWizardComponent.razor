@@ -189,7 +189,7 @@
                     else if (_section == 2)
                     {
                         <RemuxFieldComponent Label="@AppText.T("web.remux.trackMode")" Field="ExplicitTrackSelection" HelpKey="tracks" Note="@(InventoryReady ? "" : AppText.T("web.remux.advancedNeedsInventory"))">
-                            <RadzenRadioButtonList TValue="bool" Name="ExplicitTrackSelection" Value="@Draft.Advanced" Change="SetAdvanced" Disabled="@EditingLocked">
+                            <RadzenRadioButtonList TValue="bool" Name="ExplicitTrackSelection" Value="@Draft.Advanced" Change="SetAdvanced" Disabled="@(EditingLocked || AdvancedLocked)">
                                 <Items>
                                     <RadzenRadioButtonListItem TValue="bool" Text="@AppText.T("web.remux.rules")" Value="false" />
                                     <RadzenRadioButtonListItem TValue="bool" Text="@AppText.T("web.remux.advanced")" Value="true" Disabled="@(!InventoryReady)" />
@@ -304,8 +304,8 @@
                         </RadzenPanel>
                         <RadzenPanel class="rf-remux-processing-card" Text="Video" AllowCollapse="false">
                             <RemuxFieldComponent Label="@AppText.T("web.remux.label.videoEncoding")" Field="EncodingProfileName" HelpKey="encoding">
-                                <RadzenDropDown TValue="string" Name="EncodingProfileName" Data="@ProfileNames" Disabled="@EditingLocked" Value="@(string.IsNullOrEmpty(O.EncodingProfileName) ? null : O.EncodingProfileName)" Change="@(v => Edit(() => O.EncodingProfileName = v as string ?? ""))" AllowClear="true" Placeholder="@AppText.T("web.remux.originalVideo")" Style="width:100%" />
-                                <RadzenButton Text="@AppText.T("web.remux.createProfile")" Icon="add" Variant="Variant.Outlined" Click="OpenProfilesAsync" Disabled="@EditingLocked" />
+                                <RadzenDropDown TValue="string" Name="EncodingProfileName" Data="@ProfileNames" Disabled="@(EditingLocked || EncodingLocked)" Value="@(string.IsNullOrEmpty(O.EncodingProfileName) ? null : O.EncodingProfileName)" Change="@(v => Edit(() => O.EncodingProfileName = v as string ?? ""))" AllowClear="true" Placeholder="@AppText.T("web.remux.originalVideo")" Style="width:100%" />
+                                <RadzenButton Text="@AppText.T("web.remux.createProfile")" Icon="add" Variant="Variant.Outlined" Click="OpenProfilesAsync" Disabled="@(EditingLocked || EncodingLocked)" />
                             </RemuxFieldComponent>
                         </RadzenPanel>
                         <RadzenPanel class="rf-remux-processing-card" Text="@AppText.T("web.detail.subtitlesLabel")" AllowCollapse="false">

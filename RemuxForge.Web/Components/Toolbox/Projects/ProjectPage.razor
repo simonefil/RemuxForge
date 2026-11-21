@@ -90,8 +90,7 @@
         <div class="rf-translation-body">
             @if (_step == 0)
             {
-                ProjectLane firstLane = project.Lanes[0];
-                int matched = project.Elements.Count(element => ProjectOrchestrator.MatchOf(element, firstLane.Id).LangPath.Length > 0);
+                int matched = project.Elements.Count(element => project.Lanes.TrueForAll(lane => ProjectOrchestrator.MatchOf(element, lane.Id).LangPath.Length > 0));
                 <div class="rf-tool-options">
                     <div class="rf-tool-options-row">
                         <div class="rf-tool-field">
@@ -134,10 +133,12 @@
 
                 <div class="rf-project-section">
                     <span>@AppText.T("web.toolbox.project.lanesTitle")</span>
-                    <RadzenButton Text="@AppText.T("web.toolbox.project.addLane")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small" Disabled="true" />
+                    <RadzenButton Text="@AppText.T("web.toolbox.project.addLane")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small" Disabled="@filesLocked"
+                                  Click="@Orchestrator.AddLane" />
                 </div>
+                @* Una copia a ogni rendering: aggiungere, spostare e togliere una corsia cambiano la lista sul posto *@
                 <RadzenDataGrid TItem="ProjectLane"
-                                Data="@project.Lanes"
+                                Data="@project.Lanes.ToList()"
                                 class="rf-data-grid rf-tool-grid rf-project-grid"
                                 AllowAlternatingRows="false"
                                 AllowPaging="false"
@@ -161,11 +162,14 @@
                         <RadzenDataGridColumn TItem="ProjectLane" Width="10%" TextAlign="TextAlign.Right">
                             <Template Context="lane">
                                 <span class="rf-translation-actions">
-                                    <RadzenButton Icon="arrow_upward" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small" Disabled="true"
+                                    <RadzenButton Icon="arrow_upward" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                                  Disabled="@(filesLocked || lane == project.Lanes[0])" Click="@(() => Orchestrator.MoveLane(lane.Id, -1))"
                                                   title="@AppText.T("web.toolbox.project.moveUp")" aria-label="@AppText.T("web.toolbox.project.moveUp")" />
-                                    <RadzenButton Icon="arrow_downward" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small" Disabled="true"
+                                    <RadzenButton Icon="arrow_downward" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                                  Disabled="@(filesLocked || lane == ProjectOrchestrator.ResultLane(project))" Click="@(() => Orchestrator.MoveLane(lane.Id, 1))"
                                                   title="@AppText.T("web.toolbox.project.moveDown")" aria-label="@AppText.T("web.toolbox.project.moveDown")" />
-                                    <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="true"
+                                    <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small"
+                                                  Disabled="@(filesLocked || project.Lanes.Count < 2)" Click="@(() => Orchestrator.RemoveLane(lane.Id))"
                                                   title="@AppText.T("web.toolbox.project.removeLane")" aria-label="@AppText.T("web.toolbox.project.removeLane")" />
                                 </span>
                             </Template>
@@ -180,7 +184,8 @@
                 @if (project.Elements.Count > 0)
                 {
                     int included = project.Elements.Count(element => element.Included);
-                    List<LangChoice> choices = Orchestrator.LangFiles(firstLane.Id).ConvertAll(path => new LangChoice(path, Path.GetFileName(path)));
+                    // Le colonne delle corsie si prendono spazio dal Source, che con più corsie si stringe
+                    int laneShare = project.Lanes.Count == 1 ? 34 : 56;
                     <RadzenDataGrid TItem="ProjectElement"
                                     Data="@project.Elements"
                                     class="rf-data-grid rf-tool-grid rf-project-grid"
@@ -216,43 +221,50 @@
                                     }
                                 </Template>
                             </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="ProjectElement" Title="Source" Width="42%">
+                            <RadzenDataGridColumn TItem="ProjectElement" Title="Source" Width="@(76 - laneShare + "%")">
                                 <Template Context="element"><span class="@(element.Included ? "" : "rf-project-muted")" title="@element.SourcePath">@Path.GetFileName(element.SourcePath)</span></Template>
                             </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="ProjectElement" Title="@Orchestrator.LaneLabel(firstLane)" Width="34%">
-                                <Template Context="element">
-                                    @{
-                                        ProjectLaneMatch match = ProjectOrchestrator.MatchOf(element, firstLane.Id);
-                                        // Il file abbinato a mano fuori dalla cartella della corsia resta fra quelli proposti
-                                        List<LangChoice> rowChoices = choices;
-                                        if (match.LangPath.Length > 0 && !choices.Exists(choice => choice.Path == match.LangPath))
-                                        {
-                                            rowChoices = new List<LangChoice>(choices);
-                                            rowChoices.Insert(0, new LangChoice(match.LangPath, Path.GetFileName(match.LangPath)));
+                            @foreach (ProjectLane lane in project.Lanes)
+                            {
+                                List<LangChoice> choices = Orchestrator.LangFiles(lane.Id).ConvertAll(path => new LangChoice(path, Path.GetFileName(path)));
+                                <RadzenDataGridColumn TItem="ProjectElement" Title="@Orchestrator.LaneLabel(lane)" Width="@(laneShare / project.Lanes.Count + "%")">
+                                    <Template Context="element">
+                                        @{
+                                            ProjectLaneMatch match = ProjectOrchestrator.MatchOf(element, lane.Id);
+                                            // Il file abbinato a mano fuori dalla cartella della corsia resta fra quelli proposti
+                                            List<LangChoice> rowChoices = choices;
+                                            if (match.LangPath.Length > 0 && !choices.Exists(choice => choice.Path == match.LangPath))
+                                            {
+                                                rowChoices = new List<LangChoice>(choices);
+                                                rowChoices.Insert(0, new LangChoice(match.LangPath, Path.GetFileName(match.LangPath)));
+                                            }
                                         }
-                                    }
-                                    <RadzenDropDown TValue="string" Data="@rowChoices" TextProperty="Name" ValueProperty="Path"
-                                                    Value="@(match.LangPath.Length > 0 ? match.LangPath : null)" Disabled="@filesLocked" AllowFiltering="true"
-                                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Placeholder="@AppText.T("web.common.choose")" Style="width:100%"
-                                                    AriaLabel="@AppText.F("web.toolbox.project.chooseLang", Path.GetFileName(element.SourcePath))"
-                                                    Change="@((object value) => Orchestrator.SetManualMatch(element.Id, firstLane.Id, value as string))">
-                                        <FooterTemplate>
-                                            <RadzenButton Text="@AppText.T("web.toolbox.project.browseLang")" Icon="folder_open" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
-                                                          Click="@(() => BrowseMatchAsync(element, firstLane))" />
-                                        </FooterTemplate>
-                                    </RadzenDropDown>
-                                </Template>
-                            </RadzenDataGridColumn>
+                                        <RadzenDropDown TValue="string" Data="@rowChoices" TextProperty="Name" ValueProperty="Path"
+                                                        Value="@(match.LangPath.Length > 0 ? match.LangPath : null)" Disabled="@filesLocked" AllowFiltering="true"
+                                                        FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Placeholder="@AppText.T("web.common.choose")" Style="width:100%"
+                                                        AriaLabel="@AppText.F("web.toolbox.project.chooseLang", Path.GetFileName(element.SourcePath))"
+                                                        Change="@((object value) => Orchestrator.SetManualMatch(element.Id, lane.Id, value as string))">
+                                            <FooterTemplate>
+                                                <RadzenButton Text="@AppText.T("web.toolbox.project.browseLang")" Icon="folder_open" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                              Click="@(() => BrowseMatchAsync(element, lane))" />
+                                            </FooterTemplate>
+                                        </RadzenDropDown>
+                                    </Template>
+                                </RadzenDataGridColumn>
+                            }
                             <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.dashboard.status")" Width="12%">
                                 <Template Context="element">
-                                    @{ ProjectLaneMatch state = ProjectOrchestrator.MatchOf(element, firstLane.Id); }
-                                    @if (state.LangPath.Length == 0)
+                                    @{
+                                        // Lo stato della coppia guarda tutte le corsie: senza abbinamento se ne manca uno, a mano se uno lo è
+                                        List<ProjectLaneMatch> matches = project.Lanes.ConvertAll(lane => ProjectOrchestrator.MatchOf(element, lane.Id));
+                                    }
+                                    @if (matches.Exists(state => state.LangPath.Length == 0))
                                     {
                                         <span class="rf-project-muted">@AppText.T("web.toolbox.project.unmatched")</span>
                                     }
                                     else
                                     {
-                                        <CellText Text="@AppText.T(state.Manual ? "web.toolbox.project.matchedManual" : "web.remux.matched")" />
+                                        <CellText Text="@AppText.T(matches.Exists(state => state.Manual) ? "web.toolbox.project.matchedManual" : "web.remux.matched")" />
                                     }
                                 </Template>
                             </RadzenDataGridColumn>
@@ -415,7 +427,7 @@
             }
             else
             {
-                ProjectLane lane = project.Lanes[0];
+                ProjectLane resultLane = ProjectOrchestrator.ResultLane(project);
                 List<ProjectFinalStep> finalSteps = ProjectOrchestrator.ActiveFinalSteps(project);
                 Dictionary<string, string> finalNames = Orchestrator.FinalNames();
                 bool plan = _step == 2;
@@ -426,7 +438,7 @@
                             <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.autoRemux")" Component="ProjectAutoRemux" />
                         </div>
                         <div class="rf-tool-field">
-                            <RadzenSwitch Name="ProjectAutoTranslation" Value="@project.AutoTranslation" Disabled="@(lane.Translation == null)"
+                            <RadzenSwitch Name="ProjectAutoTranslation" Value="@project.AutoTranslation" Disabled="@(!project.Lanes.Exists(lane => lane.Translation != null))"
                                           Change="@((bool value) => Orchestrator.SetAutoTranslation(value))" />
                             <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.autoTranslation")" Component="ProjectAutoTranslation" />
                         </div>
@@ -440,16 +452,15 @@
                                 AllowSorting="false"
                                 Density="Density.Compact"
                                 GridLines="DataGridGridLines.Horizontal"
-                                RowRender="@((RowRenderEventArgs<ProjectElement> args) => { if (StatusOf(args.Data, lane) == ProjectStepStatus.Excluded) args.Attributes["class"] = "rz-data-row rf-project-excluded"; })">
+                                RowRender="@((RowRenderEventArgs<ProjectElement> args) => { if (StatusOf(args.Data, resultLane) == ProjectStepStatus.Excluded) args.Attributes["class"] = "rz-data-row rf-project-excluded"; })">
                     <Columns>
                         <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="16%">
                             <Template Context="element">
                                 @{
                                     // Sotto l'episodio il motivo dello step fermo, o dell'estrazione in errore, che non ferma il remux
-                                    ProjectStepState state = ProjectOrchestrator.StuckState(project, element, lane);
-                                    if (state == null && ProjectOrchestrator.ExtractionState(element, lane) is ProjectStepState extraction &&
-                                        extraction.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
-                                        state = extraction;
+                                    ProjectStepState state = ProjectOrchestrator.StuckState(project, element) ?? project.Lanes
+                                        .Select(lane => ProjectOrchestrator.ExtractionState(element, lane))
+                                        .FirstOrDefault(extraction => extraction?.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser);
                                 }
                                 <span class="rf-project-episode">@Orchestrator.ElementLabel(element)</span>
                                 @if (!plan && state != null && state.Reason.Length > 0)
@@ -458,6 +469,8 @@
                                 }
                             </Template>
                         </RadzenDataGridColumn>
+                        @foreach (ProjectLane lane in project.Lanes)
+                        {
                         <RadzenDataGridColumn TItem="ProjectElement" Title="@Orchestrator.LaneLabel(lane)" HeaderCssClass="rf-project-group">
                             <Columns>
                                 @if (lane.Extraction != null)
@@ -591,6 +604,7 @@
                                 </RadzenDataGridColumn>
                             </Columns>
                         </RadzenDataGridColumn>
+                        }
                         @if (finalSteps.Count > 0)
                         {
                             <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.finalTitle")" HeaderCssClass="rf-project-group">
@@ -645,7 +659,7 @@
                         }
                         <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnFinalName")" CssClass="rf-project-lane-start" HeaderCssClass="rf-project-lane-start">
                             <Template Context="element">
-                                @{ ProjectStepStatus status = StatusOf(element, lane); }
+                                @{ ProjectStepStatus status = StatusOf(element, resultLane); }
                                 @if (status == ProjectStepStatus.Excluded)
                                 {
                                     <span class="rf-project-muted">—</span>
@@ -663,7 +677,7 @@
                             <Template Context="element">
                                 <RadzenButton Icon="more_vert" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
                                               title="@AppText.T("web.toolbox.project.rowActions")" aria-label="@AppText.T("web.toolbox.project.rowActions")"
-                                              Click="@((MouseEventArgs args) => OpenRowMenu(args, element, lane))" />
+                                              Click="@((MouseEventArgs args) => OpenRowMenu(args, element))" />
                             </Template>
                         </RadzenDataGridColumn>
                     </Columns>
@@ -967,60 +981,66 @@
         {
             this.ContextMenuService.Close();
             if (choice.Value is int retry && retry == 0)
-                this.NotifyRefusal(this.Orchestrator.RetryExtraction(element.Id));
+                this.NotifyRefusal(this.Orchestrator.RetryExtraction(element.Id, lane.Id));
             else if (choice.Value is int without && without == 1)
-                this.NotifyRefusal(this.Orchestrator.ProceedWithoutSubtitle(element.Id));
+                this.NotifyRefusal(this.Orchestrator.ProceedWithoutSubtitle(element.Id, lane.Id));
             else if (choice.Value is int exclude && exclude == 2)
                 this.Orchestrator.ExcludeElement(element.Id);
         });
     }
 
     /// <summary>
-    /// Menu della riga: apre il Remux sull'episodio, ripete il suo remux, il suo catalogo o la sua rinomina, lo esclude
+    /// Menu della riga: per ogni corsia apre il Remux o la Traduzione sull'episodio e ripete il suo remux; ripete il catalogo o la
+    /// rinomina dell'episodio, lo esclude
     /// </summary>
     /// <param name="args">Clic sul pulsante</param>
     /// <param name="element">Episodio</param>
-    /// <param name="lane">Corsia</param>
-    private void OpenRowMenu(MouseEventArgs args, ProjectElement element, ProjectLane lane)
+    private void OpenRowMenu(MouseEventArgs args, ProjectElement element)
     {
+        Project project = this.Orchestrator.CurrentProject;
         bool busy = this.Orchestrator.IsBusy;
         bool owned = this.Orchestrator.OwnsRemux;
-        bool matched = ProjectOrchestrator.MatchOf(element, lane.Id).LangPath.Length > 0;
-        ProjectStepStatus status = StatusOf(element, lane);
-        List<ProjectFinalStep> active = ProjectOrchestrator.ActiveFinalSteps(this.Orchestrator.CurrentProject);
+        ProjectStepStatus result = StatusOf(element, ProjectOrchestrator.ResultLane(project));
+        List<ProjectFinalStep> active = ProjectOrchestrator.ActiveFinalSteps(project);
         // Uno step in fondo si ripete se è fermo, o a remux fatto anche se è già passato: quelli che lo seguono diventano superati
         bool Repeatable(ProjectStepKind kind)
         {
             ProjectStepStatus final = ProjectOrchestrator.StateOf(element, "", kind).Status;
             return active.Exists(step => step.Kind == kind) && (final is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser ||
-                (status == ProjectStepStatus.Done && final is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Superseded));
+                (result == ProjectStepStatus.Done && final is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Superseded));
         }
-        List<ContextMenuItem> items = new List<ContextMenuItem>
+        List<ContextMenuItem> items = new List<ContextMenuItem>();
+        List<Action> actions = new List<Action>();
+        void Add(string text, string icon, bool disabled, Action action)
         {
-            new ContextMenuItem { Text = AppText.T("web.toolbox.project.openInRemux"), Icon = "movie", Value = 0, Disabled = busy || !owned || !matched || status == ProjectStepStatus.Excluded },
-            new ContextMenuItem { Text = AppText.T("web.toolbox.project.openInTranslation"), Icon = "translate", Value = 5,
-                Disabled = busy || lane.Translation == null || this.Orchestrator.TranslationFileId(element.Id, lane.Id).Length == 0 },
-            new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryRemux"), Icon = "replay", Value = 1,
-                Disabled = busy || !owned || !matched || (status != ProjectStepStatus.Error && status != ProjectStepStatus.WaitingForUser && status != ProjectStepStatus.Done) },
-            new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryCatalog"), Icon = "replay", Value = 3, Disabled = busy || !Repeatable(ProjectStepKind.Catalog) },
-            new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryRename"), Icon = "replay", Value = 4, Disabled = busy || !Repeatable(ProjectStepKind.Rename) },
-            new ContextMenuItem { Text = AppText.T("web.toolbox.project.exclude"), Icon = "remove_circle_outline", Value = 2, Disabled = busy || status == ProjectStepStatus.Excluded }
-        };
+            items.Add(new ContextMenuItem { Text = text, Icon = icon, Value = actions.Count, Disabled = disabled });
+            actions.Add(action);
+        }
+        foreach (ProjectLane lane in project.Lanes)
+        {
+            // Con più corsie ogni voce dice la sua
+            string suffix = project.Lanes.Count > 1 ? " · " + this.Orchestrator.LaneLabel(lane) : "";
+            bool matched = ProjectOrchestrator.MatchOf(element, lane.Id).LangPath.Length > 0;
+            ProjectStepStatus status = StatusOf(element, lane);
+            Add(AppText.T("web.toolbox.project.openInRemux") + suffix, "movie", busy || !owned || !matched || status == ProjectStepStatus.Excluded,
+                () => this.OpenOnEpisode(element, lane));
+            if (lane.Translation != null)
+                Add(AppText.T("web.toolbox.project.openInTranslation") + suffix, "translate", busy || this.Orchestrator.TranslationFileId(element.Id, lane.Id).Length == 0,
+                    () => this.OpenTranslationOnEpisode(element, lane));
+            Add(AppText.T("web.toolbox.project.retryRemux") + suffix, "replay",
+                busy || !owned || !matched || status is not (ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser or ProjectStepStatus.Done or ProjectStepStatus.Superseded),
+                () => this.NotifyRefusal(this.Orchestrator.RetryRemux(element.Id, lane.Id)));
+        }
+        Add(AppText.T("web.toolbox.project.retryCatalog"), "replay", busy || !Repeatable(ProjectStepKind.Catalog),
+            () => this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Catalog)));
+        Add(AppText.T("web.toolbox.project.retryRename"), "replay", busy || !Repeatable(ProjectStepKind.Rename),
+            () => this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Rename)));
+        Add(AppText.T("web.toolbox.project.exclude"), "remove_circle_outline", busy || result == ProjectStepStatus.Excluded, () => this.Orchestrator.ExcludeElement(element.Id));
         this.ContextMenuService.Open(args, items, choice =>
         {
             this.ContextMenuService.Close();
-            if (choice.Value is int action && action == 0)
-                this.OpenOnEpisode(element, lane);
-            else if (choice.Value is int retry && retry == 1)
-                this.NotifyRefusal(this.Orchestrator.RetryRemux(element.Id));
-            else if (choice.Value is int exclude && exclude == 2)
-                this.Orchestrator.ExcludeElement(element.Id);
-            else if (choice.Value is int retryCatalog && retryCatalog == 3)
-                this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Catalog));
-            else if (choice.Value is int retryRename && retryRename == 4)
-                this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Rename));
-            else if (choice.Value is int translation && translation == 5)
-                this.OpenTranslationOnEpisode(element, lane);
+            if (choice.Value is int index)
+                actions[index]();
         });
     }
 
@@ -1057,7 +1077,7 @@
             return catalog + " · " + match.Movie.Title + (match.Movie.Year.HasValue ? " (" + match.Movie.Year.Value + ")" : "") + Environment.NewLine + template;
 
         List<ProjectElement> elements = project.Elements.Where(element => element.Included &&
-            ProjectOrchestrator.StateOf(element, project.Lanes[0].Id, ProjectStepKind.Remux).Status != ProjectStepStatus.Excluded).ToList();
+            ProjectOrchestrator.StateOf(element, ProjectOrchestrator.ResultLane(project).Id, ProjectStepKind.Remux).Status != ProjectStepStatus.Excluded).ToList();
         string seasons = match.Seasons.Count == 1 ? AppText.F("web.mediaCatalogMatch.seasonNumber", match.Seasons[0])
             : AppText.F("web.toolbox.project.catalogSeasons", string.Join(", ", match.Seasons));
         return AppText.F("web.toolbox.project.catalogSummary", catalog, match.Series.Title + (match.Series.Year.HasValue ? " (" + match.Series.Year.Value + ")" : ""),
@@ -1097,7 +1117,8 @@
                 AppText.T("web.toolbox.project.metadataInUseMessage"), AppText.T("web.toolbox.project.configure"), AppText.T("web.common.cancel")))
             return;
 
-        await this.Orchestrator.ReadPreviewAsync(project.Lanes[0].Id);
+        foreach (ProjectLane lane in project.Lanes)
+            await this.Orchestrator.ReadPreviewAsync(lane.Id);
         this.ProjectCardContext.Open(new ProjectCardSession
         {
             ProjectId = project.Id,
@@ -1363,7 +1384,8 @@
             {
                 { "Options", options }, { "MuxKind", lane.Remux?.MuxKind ?? RemuxPresetUiHelper.MuxKindOf(options) },
                 { "PresetName", lane.Remux?.PresetName ?? "" }, { "JsModule", jsModule }, { "HostOptions", host },
-                { "TrackUiState", lane.Remux?.TrackUiState?.Clone() },
+                { "TrackUiState", lane == project.Lanes[0] ? lane.Remux?.TrackUiState?.Clone() : null },
+                { "AdvancedLocked", lane != project.Lanes[0] }, { "EncodingLocked", lane != ProjectOrchestrator.ResultLane(project) },
                 { "PreviewRequest", snapshot != null ? RemuxPreviewRequest.FromOptions(options) : null }, { "PreviewSnapshot", snapshot },
                 { "ApplyConfiguration", new Func<RemuxConfigurationDraft, Task<RemuxApplyResult>>(draft => orchestrator.SaveRemuxConfiguration(lane.Id, draft)) },
                 { "ProjectMode", true }, { "ManualSources", manual },

@@ -59,6 +59,7 @@ namespace RemuxForge.Core.Models
             this.ManualAudioDelayMs = 0;
             this.ManualSubDelayMs = 0;
             this.ExternalSubtitles = new List<ExternalSubtitle>();
+            this.ChainSourceFilePath = "";
             this.AnalysisLog = new List<string>();
             this.ErrorMessage = "";
             this.SourceFilePath = "";
@@ -447,6 +448,21 @@ namespace RemuxForge.Core.Models
         /// Sottotitoli esterni abbinati all'episodio: ingresso del mux come i ritardi manuali, l'analisi non li azzera
         /// </summary>
         public List<ExternalSubtitle> ExternalSubtitles { get; set; }
+
+        /// <summary>
+        /// File da cui il mux prende il Source al posto del Source originale, vuoto per il Source: il risultato di un remux precedente
+        /// sullo stesso video. Identità della coppia, nome dell'uscita e analisi restano sul Source; l'analisi non lo azzera
+        /// </summary>
+        public string ChainSourceFilePath { get; set; }
+
+        /// <summary>
+        /// File da cui il mux prende il Source: il file di catena se c'è, altrimenti il Source
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string MuxSourcePath
+        {
+            get { return string.IsNullOrEmpty(this.ChainSourceFilePath) ? this.SourceFilePath : this.ChainSourceFilePath; }
+        }
 
         /// <summary>
         /// Log catturato durante l'analisi del file

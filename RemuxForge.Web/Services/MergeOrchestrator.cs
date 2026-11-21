@@ -370,6 +370,63 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
+        /// Stacca il lavoro corrente (pipeline, episodi con le loro analisi, opzioni, inventario applicato) e lascia la card vuota, a
+        /// card libera: chi lo pilota lo tiene da parte e lo riattacca senza rifare le analisi. Gli editor aperti si chiudono e la cache
+        /// delle forme d'onda si svuota, come in Clear; il log resta
+        /// </summary>
+        /// <returns>Lavoro staccato, null con la card occupata</returns>
+        public RemuxWork DetachWork()
+        {
+            RemuxWork work;
+            lock (this.StateLock)
+            {
+                if (this.BusyState) return null;
+                work = new RemuxWork(this._pipeline, this._records, this._scannedFileCount, this._appliedSnapshotSignature, this._options);
+                this._audioCacheCancellation.Cancel();
+                this._audioCacheCancellation.Dispose();
+                this._audioCacheCancellation = new CancellationTokenSource();
+                this._audioExtractor.ClearTimelineCache();
+                this._records = new List<FileProcessingRecord>();
+                this._scannedFileCount = 0;
+                this._appliedSnapshotSignature = null;
+                this._options = new Options { Mode = Options.MODE_REMUX };
+                this._pipeline = new ProcessingPipeline();
+                this.ConnectPipeline();
+                this.SelectedIndexState = -1;
+            }
+            lock (this._editorSessions)
+            {
+                foreach (EditorMediaSession session in this._editorSessions.Values)
+                    session.Dispose();
+                this._editorSessions.Clear();
+            }
+            this.NotifyRecordsChanged();
+            return work;
+        }
+
+        /// <summary>
+        /// Rimette nella card un lavoro staccato con DetachWork, al posto di quello corrente, a card libera. La pipeline del lavoro è
+        /// già collegata alla card dalla sua creazione
+        /// </summary>
+        /// <param name="work">Lavoro staccato</param>
+        /// <returns>True se rimesso</returns>
+        public bool AttachWork(RemuxWork work)
+        {
+            lock (this.StateLock)
+            {
+                if (this.BusyState) return false;
+                this._pipeline = work.Pipeline;
+                this._records = work.Records;
+                this._scannedFileCount = work.ScannedFileCount;
+                this._appliedSnapshotSignature = work.AppliedSnapshotSignature;
+                this._options = work.Options;
+                this.SelectedIndexState = -1;
+            }
+            this.NotifyRecordsChanged();
+            return true;
+        }
+
+        /// <summary>
         /// Esegue scan delle cartelle in background (come flusso CLI: check opts + Initialize + ScanFiles)
         /// </summary>
         public void Scan()
@@ -594,12 +651,14 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
-        /// Sostituisce i sottotitoli esterni di un record con quelli dati da chi pilota la card, e ne rifà il comando di mux
+        /// Sostituisce gli ingressi del mux di un record dati da chi pilota la card, e ne rifà il comando di mux: i sottotitoli esterni e il
+        /// file di catena da cui prendere il Source
         /// </summary>
         /// <param name="index">Indice del record</param>
         /// <param name="subtitles">Sottotitoli esterni del record</param>
+        /// <param name="chainSourcePath">File di catena, vuoto per il Source</param>
         /// <returns>True se applicati</returns>
-        public bool SetExternalSubtitles(int index, List<ExternalSubtitle> subtitles)
+        public bool SetMuxInputs(int index, List<ExternalSubtitle> subtitles, string chainSourcePath)
         {
             if (this.BusyState)
                 return false;
@@ -608,6 +667,7 @@ namespace RemuxForge.Web.Services
                 return false;
 
             record.ExternalSubtitles = subtitles;
+            record.ChainSourceFilePath = chainSourcePath ?? "";
             this._pipeline.BuildMergeCommand(record);
             this.NotifyRecordsChanged();
             return true;
@@ -1463,6 +1523,7 @@ namespace RemuxForge.Web.Services
             result.ManualAudioDelayMs = record.ManualAudioDelayMs;
             result.ManualSubDelayMs = record.ManualSubDelayMs;
             result.ExternalSubtitles = record.ExternalSubtitles.Select(external => external.Clone()).ToList();
+            result.ChainSourceFilePath = record.ChainSourceFilePath;
             result.AnalysisLog = new List<string>(record.AnalysisLog);
             result.ErrorMessage = record.ErrorMessage;
             result.ErrorFromPreview = record.ErrorFromPreview;
