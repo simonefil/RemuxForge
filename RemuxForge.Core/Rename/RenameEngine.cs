@@ -477,12 +477,19 @@ namespace RemuxForge.Core.Rename
 
         /// <summary>
         /// Toglie i segnaposto tecnici rimasti vuoti: fra due spazi ne resta uno, accanto a un solo spazio o a una parentesi non resta
-        /// nulla, così «[1080p &lt;HDR&gt;]» diventa «[1080p]»
+        /// nulla, così «[1080p &lt;HDR&gt;]» diventa «[1080p]». Le parentesi tonde, quadre o graffe che contengono solo segnaposto vuoti
+        /// spariscono con loro, così «Titolo [&lt;SubLangs&gt;]» diventa «Titolo»
         /// </summary>
         /// <param name="name">Nome composto</param>
         /// <returns>Nome senza segnaposto vuoti</returns>
         private static string RemoveEmptyTags(string name)
         {
+            string inner = @"[\s" + EMPTY_TAG + @"]*" + EMPTY_TAG + @"[\s" + EMPTY_TAG + @"]*";
+            string brackets = @"\[" + inner + @"\]|\(" + inner + @"\)|\{" + inner + @"\}";
+            string collapsed;
+            // Le parentesi vuote diventano a loro volta un segnaposto vuoto, che può svuotare quelle che le contengono
+            while ((collapsed = Regex.Replace(name, brackets, EMPTY_TAG.ToString())) != name)
+                name = collapsed;
             return Regex.Replace(name, @"(\s*)" + EMPTY_TAG + @"(\s*)", match => match.Groups[1].Length > 0 && match.Groups[2].Length > 0 ? " " : "");
         }
 
