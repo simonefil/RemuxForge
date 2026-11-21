@@ -463,7 +463,7 @@
                                 GridLines="DataGridGridLines.Horizontal"
                                 RowRender="@((RowRenderEventArgs<ProjectElement> args) => { if (StatusOf(args.Data, resultLane) == ProjectStepStatus.Excluded) args.Attributes["class"] = "rz-data-row rf-project-excluded"; })">
                     <Columns>
-                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="16%">
+                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="13%">
                             <Template Context="element">
                                 @{
                                     // Sotto l'episodio il motivo dello step fermo, o dell'estrazione in errore, che non ferma il remux
@@ -487,7 +487,7 @@
                                 {
                                     string start = extraction == lane.Extractions[0] ? "rf-project-lane-start" : "";
                                     <RadzenDataGridColumn TItem="ProjectElement" Title="@(AppText.T("web.toolbox.project.stepName.Extraction") + (extraction.Language.Length > 0 ? " " + extraction.Language : ""))"
-                                                          Width="14%" CssClass="@start" HeaderCssClass="@start">
+                                                          CssClass="@start" HeaderCssClass="@start">
                                         <Template Context="element">
                                             @{ ProjectStepState state = ProjectOrchestrator.ExtractionState(element, lane, extraction); }
                                             @if (plan && state.Status != ProjectStepStatus.Excluded)
@@ -525,7 +525,7 @@
                                 }
                                 @foreach (ProjectTranslationConfiguration translation in lane.Translations)
                                 {
-                                    <RadzenDataGridColumn TItem="ProjectElement" Title="@(AppText.T("web.toolbox.project.stepName.Translation") + " " + translation.Settings.TargetLanguage)" Width="14%">
+                                    <RadzenDataGridColumn TItem="ProjectElement" Title="@(AppText.T("web.toolbox.project.stepName.Translation") + " " + translation.Settings.TargetLanguage)">
                                         <Template Context="element">
                                             @{
                                                 ProjectStepState state = ProjectOrchestrator.TranslationState(element, lane, translation);
@@ -568,7 +568,7 @@
                                 }
                                 @if (remuxLane)
                                 {
-                                <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.cards.remux.title")" Width="16%"
+                                <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.cards.remux.title")"
                                                       CssClass="@(lane.Extractions.Count == 0 ? "rf-project-lane-start" : "")" HeaderCssClass="@(lane.Extractions.Count == 0 ? "rf-project-lane-start" : "")">
                                     <Template Context="element">
                                         @{
@@ -635,7 +635,7 @@
                                     @foreach (ProjectFinalStep step in finalSteps)
                                     {
                                         bool first = step == finalSteps[0];
-                                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.stepName." + step.Kind)" Width="14%"
+                                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.stepName." + step.Kind)"
                                                               CssClass="@(first ? "rf-project-lane-start" : "")" HeaderCssClass="@(first ? "rf-project-lane-start" : "")">
                                             <Template Context="element">
                                                 @{ ProjectStepState state = ProjectOrchestrator.StateOf(element, "", step.Kind); }
@@ -680,7 +680,7 @@
                                 </Columns>
                             </RadzenDataGridColumn>
                         }
-                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnFinalName")" CssClass="rf-project-lane-start" HeaderCssClass="rf-project-lane-start">
+                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnFinalName")" Width="30%" CssClass="rf-project-lane-start" HeaderCssClass="rf-project-lane-start">
                             <Template Context="element">
                                 @{ ProjectStepStatus status = StatusOf(element, resultLane); }
                                 @if (status == ProjectStepStatus.Excluded)
