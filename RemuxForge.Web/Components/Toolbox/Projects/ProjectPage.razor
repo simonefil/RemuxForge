@@ -194,7 +194,7 @@
                                     AllowSorting="false"
                                     Density="Density.Compact"
                                     GridLines="DataGridGridLines.Horizontal"
-                                    RowRender="@((RowRenderEventArgs<ProjectElement> args) => { if (!args.Data.Included) args.Attributes["class"] = "rz-data-row rf-project-excluded"; })">
+                                    RowRender="@((RowRenderEventArgs<ProjectElement> args) => args.Attributes["class"] = args.Data.Included ? "rz-data-row" : "rz-data-row rf-project-excluded")">
                         <Columns>
                             <RadzenDataGridColumn TItem="ProjectElement" Width="4%" TextAlign="TextAlign.Center">
                                 <HeaderTemplate>
