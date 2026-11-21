@@ -101,6 +101,15 @@ namespace RemuxForge.Web.Services
 
         #endregion
 
+        #region Eventi
+
+        /// <summary>
+        /// Fine di un'analisi o di un merge partiti, emessa a card già libera
+        /// </summary>
+        public event Action<RemuxOperationOutcome> OperationCompleted;
+
+        #endregion
+
         #region Metodi pubblici
 
         private static RemuxApplyResult Failure(string message, string field = "", string section = "Configuration") =>
@@ -258,9 +267,9 @@ namespace RemuxForge.Web.Services
                             errorSection = "Processing";
                             foreach (FileProcessingRecord record in prepared)
                             {
-                                if (record.Status != FileStatus.Analyzed && !(record.Status == FileStatus.Error && record.DeepAnalysisApplied)) continue;
-                                record.Status = FileStatus.Analyzed;
-                                record.ErrorMessage = "";
+                                // Un errore di mux torna analizzato: il nuovo comando nasce dalla configurazione cambiata
+                                if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.MuxError) continue;
+                                record.ReopenForRemux();
                                 candidate.RecalculateDelays(record);
                                 candidate.BuildMergeCommand(record);
                                 if (!string.IsNullOrEmpty(record.ErrorMessage)) throw new InvalidOperationException(record.ErrorMessage);
@@ -447,376 +456,109 @@ namespace RemuxForge.Web.Services
         /// Analizza un singolo episodio in background
         /// </summary>
         /// <param name="index">Indice del record nella lista</param>
-        public void AnalyzeFile(int index)
+        /// <returns>True se l'analisi è partita</returns>
+        public bool AnalyzeFile(int index)
         {
             FileProcessingRecord record = this.GetRecord(index);
-
-            if (record == null)
-            {
-                return;
-            }
-
-            this.TryRunExclusive(() =>
-            {
-                try
-                {
-                    this.BeginProgress(AppText.T("web.progress.analyzeEpisode"), 1, false);
-
-                    try
-                    {
-                        this.UpdateProgress(record.SourceFileName, 1, 0, 5, AppText.T("web.progress.analysis"), false, false);
-                        this._pipeline.AnalyzeFile(record, this.OperationCancellationToken);
-                        this.NotifyRecordsChanged();
-                        this.UpdateProgress(record.SourceFileName, 1, 1, 100, AppText.T("web.progress.completed"), false, false);
-                        this.CompleteProgress(AppText.T("web.progress.analysisCompleted"));
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        this.AppendLog(AppText.T("web.merge.analysisSelectionStopped"));
-                        this.CompleteProgress(AppText.T("web.progress.analysisStopped"));
-                    }
-                    catch (Exception ex)
-                    {
-                        this.AppendLog(AppText.F("web.merge.analysisError", ex.Message));
-                        this.CompleteProgress(AppText.T("web.progress.analysisError"));
-                    }
-                }
-                finally
-                {
-                    this.SetBusy(false);
-                }
-            });
+            return record != null && this.RunAnalysis(new List<FileProcessingRecord> { record }, "web.progress.analyzeEpisode", "web.progress.analysisCompleted",
+                "web.merge.analysisSelectionStopped", "web.merge.analysisError", "web.progress.analysisError");
         }
 
         /// <summary>
-        /// Analizza una selezione di episodi in background
+        /// Analizza una selezione di episodi in background; un errore di mux selezionato si rianalizza da zero
         /// </summary>
         /// <param name="indices">Indici dei record da analizzare</param>
-        public void AnalyzeFiles(List<int> indices)
+        /// <returns>True se l'analisi è partita</returns>
+        public bool AnalyzeFiles(List<int> indices)
         {
             List<FileProcessingRecord> selected = this.GetRecordsByIndices(indices);
-
-            if (selected.Count == 0)
-            {
-                return;
-            }
-
-            this.TryRunExclusive(() =>
-            {
-                try
-                {
-                    bool stopped = false;
-                    this.BeginProgress(AppText.T("web.progress.analyzeSelection"), selected.Count, false);
-
-                    try
-                    {
-                        for (int i = 0; i < selected.Count; i++)
-                        {
-                            if (this.IsStopRequested())
-                            {
-                                stopped = true;
-                                this.AppendLog(AppText.T("web.merge.analysisSelectionStopped"));
-                                this.CompleteProgress(AppText.T("web.progress.analysisStopped"));
-                                break;
-                            }
-
-                            this.UpdateProgress(selected[i].SourceFileName, i + 1, i, 5, AppText.T("web.progress.analysis"), false, false);
-                            this._pipeline.AnalyzeFile(selected[i], this.OperationCancellationToken);
-                            this.NotifyRecordsChanged();
-                            this.UpdateProgress(selected[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
-                        }
-
-                        if (!stopped)
-                        {
-                            this.CompleteProgress(AppText.T("web.progress.analysisSelectionCompleted"));
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        this.AppendLog(AppText.T("web.merge.analysisSelectionStopped"));
-                        this.CompleteProgress(AppText.T("web.progress.analysisStopped"));
-                    }
-                    catch (Exception ex)
-                    {
-                        this.AppendLog(AppText.F("web.merge.analysisSelectionError", ex.Message));
-                        this.CompleteProgress(AppText.T("web.progress.analysisSelectionError"));
-                    }
-                }
-                finally
-                {
-                    this.SetBusy(false);
-                }
-            });
+            return selected.Count > 0 && this.RunAnalysis(selected, "web.progress.analyzeSelection", "web.progress.analysisSelectionCompleted",
+                "web.merge.analysisSelectionStopped", "web.merge.analysisSelectionError", "web.progress.analysisSelectionError");
         }
 
         /// <summary>
-        /// Analizza tutti gli episodi pendenti in background
+        /// Analizza tutti gli episodi pendenti in background: in attesa o con l'analisi fallita, mai quelli con il mux fallito
         /// </summary>
-        public void AnalyzeAll()
+        /// <returns>True se l'analisi è partita</returns>
+        public bool AnalyzeAll()
         {
-            this.TryRunExclusive(() =>
+            List<FileProcessingRecord> pending;
+            lock (this.StateLock)
             {
-                try
-                {
-                    List<FileProcessingRecord> snapshot;
-                    List<FileProcessingRecord> pending = new List<FileProcessingRecord>();
-                    bool stopped = false;
-                    lock (this.StateLock)
-                    {
-                        snapshot = new List<FileProcessingRecord>(this._records);
-                    }
-
-                    for (int i = 0; i < snapshot.Count; i++)
-                    {
-                        // Includi anche file in errore per ritentare (come flusso CLI)
-                        if (snapshot[i].Status == FileStatus.Pending || snapshot[i].Status == FileStatus.Error)
-                        {
-                            pending.Add(snapshot[i]);
-                        }
-                    }
-
-                    this.BeginProgress(AppText.T("web.progress.analyzeBatch"), pending.Count, false);
-
-                    try
-                    {
-                        for (int i = 0; i < pending.Count; i++)
-                        {
-                            if (this.IsStopRequested())
-                            {
-                                stopped = true;
-                                this.AppendLog(AppText.T("web.merge.analysisBatchStopped"));
-                                this.CompleteProgress(AppText.T("web.progress.analysisStopped"));
-                                break;
-                            }
-
-                            this.UpdateProgress(pending[i].SourceFileName, i + 1, i, 5, AppText.T("web.progress.analysis"), false, false);
-                            this._pipeline.AnalyzeFile(pending[i], this.OperationCancellationToken);
-                            this.NotifyRecordsChanged();
-                            this.UpdateProgress(pending[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
-                        }
-
-                        if (!stopped)
-                        {
-                            this.CompleteProgress(AppText.T("web.progress.analysisBatchCompleted"));
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        this.AppendLog(AppText.T("web.merge.analysisBatchStopped"));
-                        this.CompleteProgress(AppText.T("web.progress.analysisStopped"));
-                    }
-                    catch (Exception ex)
-                    {
-                        this.AppendLog(AppText.F("web.merge.analysisBatchError", ex.Message));
-                        this.CompleteProgress(AppText.T("web.progress.analysisBatchError"));
-                    }
-                }
-                finally
-                {
-                    this.SetBusy(false);
-                }
-            });
+                // Include anche i file con l'analisi in errore per ritentare (come flusso CLI)
+                pending = this._records.Where(record => record.Status == FileStatus.Pending || record.Status == FileStatus.Error).ToList();
+            }
+            return this.RunAnalysis(pending, "web.progress.analyzeBatch", "web.progress.analysisBatchCompleted",
+                "web.merge.analysisBatchStopped", "web.merge.analysisBatchError", "web.progress.analysisBatchError");
         }
 
         /// <summary>
         /// Esegue merge di un singolo episodio in background
         /// </summary>
         /// <param name="index">Indice del record nella lista</param>
-        public void MergeFile(int index)
+        /// <param name="rewriteDone">True per rifare il mux di un episodio completato, riscrivendo il suo risultato; vale solo con
+        /// la cartella di destinazione, perché con Sovrascrivi il sorgente è già stato sostituito</param>
+        /// <returns>True se il merge è partito</returns>
+        public bool MergeFile(int index, bool rewriteDone = false)
         {
             FileProcessingRecord record = this.GetRecord(index);
-
-            if (record == null)
-            {
-                return;
-            }
-
-            this.TryRunExclusive(() =>
-            {
-                try
-                {
-                    this.BeginProgress(AppText.T("web.progress.mergeEpisode"), 1, false);
-
-                    try
-                    {
-                        this.UpdateProgress(record.SourceFileName, 1, 0, 10, AppText.T("web.progress.merge"), false, false);
-                        this._pipeline.MergeFile(record, this.OperationCancellationToken);
-                        this.NotifyRecordsChanged();
-                        this.UpdateProgress(record.SourceFileName, 1, 1, 100, AppText.T("web.progress.completed"), false, false);
-                        // Lo stop che ha interrotto la coppia non è un merge completato
-                        this.CompleteProgress(this.IsStopRequested() ? AppText.T("web.progress.mergeStopped") : AppText.T("web.progress.mergeCompleted"));
-                    }
-                    catch (Exception ex)
-                    {
-                        this.AppendLog(AppText.F("web.merge.mergeError", ex.Message));
-                        this.CompleteProgress(AppText.T("web.progress.mergeError"));
-                    }
-
-                }
-                finally
-                {
-                    this.SetBusy(false);
-                }
-            });
+            return record != null && this.RunMerge(new List<FileProcessingRecord> { record }, rewriteDone, "web.progress.mergeEpisode", "",
+                "web.progress.mergeCompleted", "", "web.merge.mergeError", "web.progress.mergeError");
         }
 
         /// <summary>
         /// Esegue merge di una selezione di episodi in background
         /// </summary>
         /// <param name="indices">Indici dei record da processare</param>
-        public void MergeFiles(List<int> indices)
+        /// <param name="rewriteDone">True per rifare il mux degli episodi completati, come in MergeFile</param>
+        /// <returns>True se il merge è partito</returns>
+        public bool MergeFiles(List<int> indices, bool rewriteDone = false)
         {
             List<FileProcessingRecord> selected = this.GetRecordsByIndices(indices);
-
-            if (selected.Count == 0)
-            {
-                return;
-            }
-
-            this.TryRunExclusive(() =>
-            {
-                try
-                {
-                    this.BeginProgress(AppText.T("web.progress.mergeSelection"), selected.Count, false);
-
-                    try
-                    {
-                        for (int i = 0; i < selected.Count && !this.IsStopRequested(); i++)
-                        {
-                            this.UpdateProgress(selected[i].SourceFileName, i + 1, i, 10, AppText.T("web.progress.merge"), false, false);
-                            this._pipeline.MergeFile(selected[i], this.OperationCancellationToken);
-                            this.NotifyRecordsChanged();
-                            this.UpdateProgress(selected[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
-                        }
-
-                        // Lo stop si controlla anche dopo l'ultima coppia, che il controllo in testa al ciclo non rivede
-                        if (this.IsStopRequested())
-                        {
-                            this.AppendLog(AppText.T("web.merge.mergeSelectionStopped"));
-                            this.CompleteProgress(AppText.T("web.progress.mergeStopped"));
-                        }
-                        else
-                        {
-                            this.AppendLog(AppText.T("web.merge.mergeSelectionCompleted"));
-                            this.CompleteProgress(AppText.T("web.progress.mergeSelectionCompleted"));
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        this.AppendLog(AppText.F("web.merge.mergeSelectionError", ex.Message));
-                        this.CompleteProgress(AppText.T("web.progress.mergeSelectionError"));
-                    }
-
-                }
-                finally
-                {
-                    this.SetBusy(false);
-                }
-            });
+            return selected.Count > 0 && this.RunMerge(selected, rewriteDone, "web.progress.mergeSelection", "web.merge.mergeSelectionStopped",
+                "web.progress.mergeSelectionCompleted", "web.merge.mergeSelectionCompleted", "web.merge.mergeSelectionError", "web.progress.mergeSelectionError");
         }
 
         /// <summary>
-        /// Esegue merge di tutti gli episodi analizzati in background
+        /// Esegue merge di tutti gli episodi analizzati o con il mux fallito, in background; gli episodi completati restano come sono
         /// </summary>
-        public void MergeAll()
+        /// <returns>True se il merge è partito</returns>
+        public bool MergeAll()
         {
-            this.TryRunExclusive(() =>
+            List<FileProcessingRecord> analyzed;
+            lock (this.StateLock)
             {
-                try
-                {
-                    List<FileProcessingRecord> snapshot;
-                    List<FileProcessingRecord> analyzed = new List<FileProcessingRecord>();
-                    lock (this.StateLock)
-                    {
-                        snapshot = new List<FileProcessingRecord>(this._records);
-                    }
-
-                    for (int i = 0; i < snapshot.Count; i++)
-                    {
-                        if (snapshot[i].Status == FileStatus.Analyzed)
-                        {
-                            analyzed.Add(snapshot[i]);
-                        }
-                    }
-
-                    this.BeginProgress(AppText.T("web.progress.mergeBatch"), analyzed.Count, false);
-
-                    try
-                    {
-                        for (int i = 0; i < analyzed.Count && !this.IsStopRequested(); i++)
-                        {
-                            this.UpdateProgress(analyzed[i].SourceFileName, i + 1, i, 10, AppText.T("web.progress.merge"), false, false);
-                            this._pipeline.MergeFile(analyzed[i], this.OperationCancellationToken);
-                            this.NotifyRecordsChanged();
-                            this.UpdateProgress(analyzed[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
-                        }
-
-                        // Lo stop si controlla anche dopo l'ultima coppia, che il controllo in testa al ciclo non rivede
-                        if (this.IsStopRequested())
-                        {
-                            this.AppendLog(AppText.T("web.merge.mergeBatchStopped"));
-                            this.CompleteProgress(AppText.T("web.progress.mergeStopped"));
-                        }
-                        else
-                        {
-                            this.AppendLog(AppText.T("web.merge.mergeBatchCompleted"));
-                            this.CompleteProgress(AppText.T("web.progress.mergeBatchCompleted"));
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        this.AppendLog(AppText.F("web.merge.mergeBatchError", ex.Message));
-                        this.CompleteProgress(AppText.T("web.progress.mergeBatchError"));
-                    }
-
-                }
-                finally
-                {
-                    this.SetBusy(false);
-                }
-            });
+                analyzed = this._records.Where(record => record.Status == FileStatus.Analyzed || record.Status == FileStatus.MuxError).ToList();
+            }
+            return this.RunMerge(analyzed, false, "web.progress.mergeBatch", "web.merge.mergeBatchStopped",
+                "web.progress.mergeBatchCompleted", "web.merge.mergeBatchCompleted", "web.merge.mergeBatchError", "web.progress.mergeBatchError");
         }
 
         /// <summary>
         /// Alterna lo stato skip di un episodio
         /// </summary>
         /// <param name="index">Indice del record nella lista</param>
-        public void ToggleSkip(int index)
+        /// <returns>True se lo stato è cambiato</returns>
+        public bool ToggleSkip(int index)
         {
-            if (this.BusyState)
-                return;
-            FileProcessingRecord record = this.GetRecord(index);
-
-            if (record == null)
-            {
-                return;
-            }
-
-            this.ToggleSkipInternal(record);
-            this.NotifyRecordsChanged();
+            return this.ToggleSkip(new List<int> { index });
         }
 
         /// <summary>
         /// Alterna lo stato skip di una selezione di episodi
         /// </summary>
         /// <param name="indices">Indici dei record nella lista</param>
-        public void ToggleSkip(List<int> indices)
+        /// <returns>True se lo stato di almeno un episodio è cambiato</returns>
+        public bool ToggleSkip(List<int> indices)
         {
             if (this.BusyState)
-                return;
-            List<FileProcessingRecord> selected = this.GetRecordsByIndices(indices);
-
-            if (selected.Count == 0)
-            {
-                return;
-            }
-
-            for (int i = 0; i < selected.Count; i++)
-            {
-                this.ToggleSkipInternal(selected[i]);
-            }
-
-            this.NotifyRecordsChanged();
+                return false;
+            bool changed = false;
+            foreach (FileProcessingRecord record in this.GetRecordsByIndices(indices))
+                changed |= this.ToggleSkipInternal(record);
+            if (changed)
+                this.NotifyRecordsChanged();
+            return changed;
         }
 
         /// <summary>
@@ -825,15 +567,16 @@ namespace RemuxForge.Web.Services
         /// <param name="index">Indice del record</param>
         /// <param name="audioDelayMs">Delay audio in ms</param>
         /// <param name="subDelayMs">Delay sottotitoli in ms</param>
-        public void UpdateDelay(int index, int audioDelayMs, int subDelayMs)
+        /// <returns>True se il delay è stato applicato</returns>
+        public bool UpdateDelay(int index, int audioDelayMs, int subDelayMs)
         {
             if (this.BusyState)
-                return;
+                return false;
             FileProcessingRecord record = this.GetRecord(index);
 
             if (record == null)
             {
-                return;
+                return false;
             }
 
             record.ManualAudioDelayMs = audioDelayMs;
@@ -841,6 +584,7 @@ namespace RemuxForge.Web.Services
             this._pipeline.RecalculateDelays(record);
             this._pipeline.BuildMergeCommand(record);
             this.NotifyRecordsChanged();
+            return true;
         }
 
         /// <summary>
@@ -881,12 +625,14 @@ namespace RemuxForge.Web.Services
                     errorMessage = AppText.T("web.editMap.recordChanged");
                     return false;
                 }
-                if (original.Status == FileStatus.Done || original.Status == FileStatus.Processing || original.Status == FileStatus.Skipped)
+                // Un episodio completato si corregge solo con la cartella di destinazione: con Sovrascrivi il sorgente è già il risultato
+                if (original.Status == FileStatus.Analyzing || original.Status == FileStatus.Processing || original.Status == FileStatus.Encoding ||
+                    original.Status == FileStatus.Skipped || (original.Status == FileStatus.Done && this._options.Overwrite))
                 {
                     errorMessage = AppText.T("web.editMap.stateNotEditable");
                     return false;
                 }
-                if (this.IsBusy && original.Status != FileStatus.Analyzed && original.Status != FileStatus.Error)
+                if (this.IsBusy && original.Status != FileStatus.Analyzed && original.Status != FileStatus.Error && original.Status != FileStatus.MuxError)
                 {
                     errorMessage = AppText.T("web.editMap.busyPendingNotEditable");
                     return false;
@@ -911,8 +657,7 @@ namespace RemuxForge.Web.Services
                 updated.StretchFactor = projection.Map.StretchFactor;
                 updated.SpeedCorrectionApplied = !string.IsNullOrEmpty(projection.Map.StretchFactor);
                 updated.SyncOffsetMs = projection.Map.InitialDelayMs;
-                updated.Status = FileStatus.Analyzed;
-                updated.ErrorMessage = "";
+                updated.ReopenForRemux();
                 this._pipeline.RecalculateDelays(updated);
                 this._pipeline.BuildMergeCommand(updated);
                 if (updated.Status != FileStatus.Analyzed)
@@ -1082,6 +827,22 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
+        /// Cerca un record per identità, come fa la conferma dell'editor EditMap: l'indice di un episodio cambia con lo scan
+        /// </summary>
+        /// <param name="episodeId">Identificativo dell'episodio</param>
+        /// <param name="sourceFilePath">Percorso del file Source</param>
+        /// <param name="langFilePath">Percorso del file Lang</param>
+        /// <returns>Indice del record, -1 se non c'è</returns>
+        public int FindRecordIndex(string episodeId, string sourceFilePath, string langFilePath)
+        {
+            lock (this.StateLock)
+            {
+                return this._records.FindIndex(record => string.Equals(record.EpisodeId, episodeId, StringComparison.Ordinal) &&
+                    string.Equals(record.SourceFilePath, sourceFilePath, StringComparison.Ordinal) && string.Equals(record.LangFilePath, langFilePath, StringComparison.Ordinal));
+            }
+        }
+
+        /// <summary>
         /// Restituisce un record per indice
         /// </summary>
         /// <param name="index">Indice nella lista</param>
@@ -1103,6 +864,145 @@ namespace RemuxForge.Web.Services
         #endregion
 
         #region Metodi privati
+
+        /// <summary>
+        /// Analizza in background i record dati, nell'ordine
+        /// </summary>
+        /// <param name="records">Record da analizzare</param>
+        /// <param name="operationKey">Testo dell'operazione nell'avanzamento</param>
+        /// <param name="completedKey">Stato finale dell'avanzamento senza stop</param>
+        /// <param name="stoppedLogKey">Riga di log dello stop</param>
+        /// <param name="errorLogKey">Riga di log di un errore, con il messaggio</param>
+        /// <param name="errorProgressKey">Stato finale dell'avanzamento con un errore</param>
+        /// <returns>True se l'analisi è partita</returns>
+        private bool RunAnalysis(List<FileProcessingRecord> records, string operationKey, string completedKey, string stoppedLogKey, string errorLogKey, string errorProgressKey)
+        {
+            return this.TryRunExclusive(() =>
+            {
+                bool stopped = false;
+                bool failed = false;
+                try
+                {
+                    this.BeginProgress(AppText.T(operationKey), records.Count, false);
+                    try
+                    {
+                        for (int i = 0; i < records.Count && !stopped; i++)
+                        {
+                            if (this.IsStopRequested())
+                            {
+                                stopped = true;
+                                break;
+                            }
+
+                            this.UpdateProgress(records[i].SourceFileName, i + 1, i, 5, AppText.T("web.progress.analysis"), false, false);
+                            this._pipeline.AnalyzeFile(records[i], this.OperationCancellationToken);
+                            this.NotifyRecordsChanged();
+                            this.UpdateProgress(records[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        stopped = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        failed = true;
+                        this.AppendLog(AppText.F(errorLogKey, ex.Message));
+                        this.CompleteProgress(AppText.T(errorProgressKey));
+                    }
+
+                    if (stopped)
+                    {
+                        this.AppendLog(AppText.T(stoppedLogKey));
+                        this.CompleteProgress(AppText.T("web.progress.analysisStopped"));
+                    }
+                    else if (!failed)
+                    {
+                        this.CompleteProgress(AppText.T(completedKey));
+                    }
+                }
+                finally
+                {
+                    this.SetBusy(false);
+                    this.RaiseOperationCompleted(RemuxOperationKind.Analysis, !failed, stopped);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Esegue in background il merge dei record dati, nell'ordine; un record completato si rielabora solo con rewriteDone e con la
+        /// cartella di destinazione, e torna analizzato soltanto qui, a operazione partita
+        /// </summary>
+        /// <param name="records">Record da processare</param>
+        /// <param name="rewriteDone">True per riscrivere il risultato dei record completati</param>
+        /// <param name="operationKey">Testo dell'operazione nell'avanzamento</param>
+        /// <param name="stoppedLogKey">Riga di log dello stop, vuota per non scriverla</param>
+        /// <param name="completedKey">Stato finale dell'avanzamento senza stop</param>
+        /// <param name="completedLogKey">Riga di log della fine, vuota per non scriverla</param>
+        /// <param name="errorLogKey">Riga di log di un errore, con il messaggio</param>
+        /// <param name="errorProgressKey">Stato finale dell'avanzamento con un errore</param>
+        /// <returns>True se il merge è partito</returns>
+        private bool RunMerge(List<FileProcessingRecord> records, bool rewriteDone, string operationKey, string stoppedLogKey, string completedKey, string completedLogKey, string errorLogKey, string errorProgressKey)
+        {
+            return this.TryRunExclusive(() =>
+            {
+                bool stopped = false;
+                bool failed = false;
+                try
+                {
+                    this.BeginProgress(AppText.T(operationKey), records.Count, false);
+                    try
+                    {
+                        for (int i = 0; i < records.Count && !this.IsStopRequested(); i++)
+                        {
+                            if (rewriteDone && records[i].Status == FileStatus.Done && !this._options.Overwrite)
+                                records[i].ReopenForRemux();
+                            this.UpdateProgress(records[i].SourceFileName, i + 1, i, 10, AppText.T("web.progress.merge"), false, false);
+                            this._pipeline.MergeFile(records[i], this.OperationCancellationToken);
+                            this.NotifyRecordsChanged();
+                            this.UpdateProgress(records[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
+                        }
+
+                        // Lo stop si controlla anche dopo l'ultima coppia, che il controllo in testa al ciclo non rivede
+                        stopped = this.IsStopRequested();
+                        string logKey = stopped ? stoppedLogKey : completedLogKey;
+                        if (logKey.Length > 0)
+                            this.AppendLog(AppText.T(logKey));
+                        this.CompleteProgress(AppText.T(stopped ? "web.progress.mergeStopped" : completedKey));
+                    }
+                    catch (Exception ex)
+                    {
+                        failed = true;
+                        stopped = this.IsStopRequested();
+                        this.AppendLog(AppText.F(errorLogKey, ex.Message));
+                        this.CompleteProgress(AppText.T(errorProgressKey));
+                    }
+                }
+                finally
+                {
+                    this.SetBusy(false);
+                    this.RaiseOperationCompleted(RemuxOperationKind.Merge, !failed, stopped);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Avvisa chi pilota l'orchestratore della fine di un'operazione, a card già libera: può avviare subito la successiva
+        /// </summary>
+        /// <param name="kind">Tipo dell'operazione</param>
+        /// <param name="succeeded">False se l'operazione si è interrotta per un errore; gli esiti per episodio stanno nei record</param>
+        /// <param name="stopped">True se l'operazione è stata fermata</param>
+        private void RaiseOperationCompleted(RemuxOperationKind kind, bool succeeded, bool stopped)
+        {
+            try
+            {
+                this.OperationCompleted?.Invoke(new RemuxOperationOutcome(kind, succeeded, stopped));
+            }
+            catch (Exception ex)
+            {
+                this.AppendLog(ex.Message);
+            }
+        }
 
         /// <summary>Collega anche la nuova pipeline creata da Clear, senza cambiare callback globali.</summary>
         private void ConnectPipeline()
@@ -1304,7 +1204,7 @@ namespace RemuxForge.Web.Services
         private static bool PairAnalysisInputsChanged(FileProcessingRecord record, Options previousOptions, Options options)
         {
             if (record.Status == FileStatus.Done) return TrackSelectionChanged(record, options);
-            if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error) return false;
+            if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error && record.Status != FileStatus.MuxError) return false;
             if (SourceFillGainChanged(record, previousOptions, options)) return true;
             if (!options.DeepAnalysis) return false;
             RemuxPairTrackSelection previous = record.ExplicitTrackSelection;
@@ -1449,8 +1349,10 @@ namespace RemuxForge.Web.Services
         /// Applica la logica skip/unskip su un record
         /// </summary>
         /// <param name="record">Record da aggiornare</param>
-        private void ToggleSkipInternal(FileProcessingRecord record)
+        /// <returns>True se lo stato è cambiato</returns>
+        private bool ToggleSkipInternal(FileProcessingRecord record)
         {
+            bool changed = false;
             if (record.Status == FileStatus.Skipped)
             {
                 // In merge mode, consenti unskip solo se c'è un file lingua associato
@@ -1458,14 +1360,17 @@ namespace RemuxForge.Web.Services
                 {
                     record.Status = FileStatus.Pending;
                     record.SkipReason = "";
+                    changed = true;
                 }
             }
-            else if (record.Status == FileStatus.Pending || record.Status == FileStatus.Analyzed || record.Status == FileStatus.Error)
+            else if (record.Status == FileStatus.Pending || record.Status == FileStatus.Analyzed || record.Status == FileStatus.Error || record.Status == FileStatus.MuxError)
             {
                 record.SetManualSkip("");
                 record.SkipCode = FileProcessingRecord.SKIP_BY_USER;
+                changed = true;
             }
             this._pipeline.ApplyTrackSelections(new[] { record });
+            return changed;
         }
 
         /// <summary>

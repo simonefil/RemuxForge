@@ -2043,13 +2043,9 @@ namespace RemuxForge.Web.Components.Pages
             }
 
             selectedIndices = this.GetActionSelectionIndices();
-            if (!this.Orchestrator.IsBusy && selectedIndices.Count > 1)
+            if (!this.Orchestrator.IsBusy && selectedIndices.Count > 0)
             {
-                this.Orchestrator.MergeFiles(selectedIndices);
-            }
-            else if (!this.Orchestrator.IsBusy && selectedIndices.Count == 1)
-            {
-                this.Orchestrator.MergeFile(selectedIndices[0]);
+                _ = this.MergeRemuxSelectionAsync(selectedIndices);
             }
             else if (this.Orchestrator.IsBusy)
             {
@@ -2059,6 +2055,42 @@ namespace RemuxForge.Web.Components.Pages
             {
                 this.Orchestrator.Log(AppText.T("web.log.selectEpisodeProcess"));
             }
+        }
+
+        /// <summary>
+        /// Esegue il merge della selezione Remux; gli episodi completati si rielaborano dopo la conferma che il loro risultato
+        /// viene riscritto, e solo con la cartella di destinazione
+        /// </summary>
+        /// <param name="selectedIndices">Indici selezionati</param>
+        private async Task MergeRemuxSelectionAsync(List<int> selectedIndices)
+        {
+            bool rewriteDone = false;
+
+            // Durante la conferma l'orchestrator non è ancora occupato: senza il controllo qui un doppio click aprirebbe due dialog
+            if (this._operationConfirming)
+                return;
+
+            if (!this.Orchestrator.CurrentOptions.Overwrite && selectedIndices.Exists(index => this._records[index].Status == FileStatus.Done))
+            {
+                if (!await this.ConfirmOperationAsync(AppText.T("web.remux.rewriteDoneConfirm"), AppText.T("web.menu.processSelected")))
+                    return;
+                rewriteDone = true;
+            }
+
+            if (selectedIndices.Count > 1)
+                this.Orchestrator.MergeFiles(selectedIndices, rewriteDone);
+            else
+                this.Orchestrator.MergeFile(selectedIndices[0], rewriteDone);
+        }
+
+        /// <summary>
+        /// True se la selezione Remux ha solo episodi completati e la configurazione sovrascrive il sorgente: non c'è nulla da rielaborare
+        /// </summary>
+        private bool IsRemuxSelectionOnlyOverwrittenDone()
+        {
+            List<int> selectedIndices = this.GetActionSelectionIndices();
+            return this.Orchestrator.CurrentOptions.Overwrite && selectedIndices.Count > 0 &&
+                selectedIndices.TrueForAll(index => this._records[index].Status == FileStatus.Done);
         }
 
         /// <summary>
@@ -2384,7 +2416,7 @@ namespace RemuxForge.Web.Components.Pages
                 ToolbarLabel = AppText.T("web.status.skip"),
                 ToolbarOrder = 40
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.processSelected"), "F9", "merge_type", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoMergeSelected)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.processSelected"), "F9", "merge_type", allSurfaces, UiCommandMenuSection.Actions, busy || this.IsRemuxSelectionOnlyOverwrittenDone(), this.DoMergeSelected)
             {
                 ToolbarLabel = AppText.T("web.status.process"),
                 ToolbarOrder = 50
@@ -3086,10 +3118,11 @@ namespace RemuxForge.Web.Components.Pages
             // fotografata all'avvio e i record che deve ancora processare vengono mutati in place, cancellando la mappa manuale
             if (this.Orchestrator.IsBusy)
             {
-                if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error)
+                if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error && record.Status != FileStatus.MuxError)
                     return;
             }
-            else if (record.Status != FileStatus.Pending && record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error)
+            else if (record.Status != FileStatus.Pending && record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error && record.Status != FileStatus.MuxError &&
+                !(record.Status == FileStatus.Done && !this.Orchestrator.CurrentOptions.Overwrite))
             {
                 return;
             }

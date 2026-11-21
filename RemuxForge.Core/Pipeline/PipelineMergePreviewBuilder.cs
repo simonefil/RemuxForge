@@ -59,7 +59,7 @@ namespace RemuxForge.Core.Pipeline
                 return;
             }
             // Anche un record fallito deve avere tracce e piano audio: l'editor EditMap serve proprio a sistemarlo a mano
-            if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error)
+            if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error && record.Status != FileStatus.MuxError)
                 return;
             int effectiveAudioDelay = record.SyncOffsetMs + options.AudioDelay + record.ManualAudioDelayMs;
             int effectiveSubDelay = record.SyncOffsetMs + options.SubtitleDelay + record.ManualSubDelayMs;

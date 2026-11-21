@@ -171,16 +171,25 @@ namespace RemuxForge.Core.Models
         /// <param name="message">Messaggio localizzato</param>
         public void FailPreview(string message)
         {
-            this.ErrorFromPreview = this.ErrorFromPreview || this.Status == FileStatus.Analyzed;
+            this.ErrorFromPreview = this.ErrorFromPreview || this.Status == FileStatus.Analyzed || this.Status == FileStatus.MuxError;
+            // Un errore di mux resta tale: l'analisi è valida e il nuovo mux ripeterà lo stesso controllo
+            if (this.Status == FileStatus.MuxError)
+            {
+                ConsoleHelper.Write(LogSection.Merge, LogLevel.Error, "  " + message);
+                this.ErrorMessage = message;
+                return;
+            }
             this.Fail(LogSection.Merge, message);
         }
 
         /// <summary>
-        /// Anteprima riuscita: azzera il messaggio e riporta ad Analyzed il record che aveva messo in errore l'anteprima
+        /// Anteprima riuscita: azzera il messaggio e riporta ad Analyzed il record che aveva messo in errore l'anteprima;
+        /// il motivo di un errore di mux resta finché il mux non riesce
         /// </summary>
         public void ClearPreviewError()
         {
-            this.ErrorMessage = "";
+            if (this.Status != FileStatus.MuxError || this.ErrorFromPreview)
+                this.ErrorMessage = "";
             if (this.ErrorFromPreview && this.Status == FileStatus.Error)
                 this.Status = FileStatus.Analyzed;
             this.ErrorFromPreview = false;
@@ -188,15 +197,49 @@ namespace RemuxForge.Core.Models
 
         /// <summary>
         /// Riporta ad Analyzed un'elaborazione interrotta, che si rilancia senza rianalizzare. Resta com'è il record saltato o
-        /// con il remux già riuscito: con la sovrascrittura il sorgente è già stato sostituito e un nuovo remux lo rielaborerebbe
+        /// con il remux già riuscito: il risultato prende il nome finale solo a elaborazione conclusa
         /// </summary>
         public void RestoreAfterCancelledProcessing()
         {
-            if (this.Success || this.Status == FileStatus.Skipped)
+            if (this.Status == FileStatus.Done || this.Status == FileStatus.Skipped)
                 return;
 
             this.Status = FileStatus.Analyzed;
+            this.Success = false;
             this.ErrorMessage = "";
+        }
+
+        /// <summary>
+        /// Chiude un'elaborazione fallita dopo l'ingresso in Processing: offset, stretch, EditMap e ritardi restano, e il mux si
+        /// ripete senza rianalizzare
+        /// </summary>
+        public void FailProcessing()
+        {
+            if (this.Status == FileStatus.Done || this.Status == FileStatus.Skipped)
+                return;
+
+            if (string.IsNullOrEmpty(this.ErrorMessage))
+                this.ErrorMessage = AppText.T("remux.pipeline.processingFailed");
+            this.Status = FileStatus.MuxError;
+            this.Success = false;
+        }
+
+        /// <summary>
+        /// Riporta ad Analyzed un record analizzato, elaborato o con il mux fallito, per un nuovo mux: restano offset, stretch, EditMap,
+        /// risultati d'analisi e ritardi manuali, si azzerano solo gli esiti del mux
+        /// </summary>
+        public void ReopenForRemux()
+        {
+            this.Status = FileStatus.Analyzed;
+            this.Success = false;
+            this.ErrorMessage = "";
+            this.ErrorFromPreview = false;
+            this.ResultSize = 0;
+            this.MergeTimeMs = 0;
+            this.EncodingProfileName = "";
+            this.EncodingTimeMs = 0;
+            this.EncodedSize = 0;
+            this.EncodingCommand = "";
         }
 
         #endregion

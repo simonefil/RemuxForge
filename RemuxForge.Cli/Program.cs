@@ -280,7 +280,7 @@ namespace RemuxForge.Cli
                     stats.SyncFailed++;
                 }
                 // Errori generici (merge fallito, encoding fallito, etc.)
-                else if (r.Status == FileStatus.Error)
+                else if (r.Status == FileStatus.Error || r.Status == FileStatus.MuxError)
                 {
                     stats.Errors++;
                 }

@@ -7,6 +7,7 @@ using RemuxForge.Core.Media;
 using RemuxForge.Core.Media.Mkv;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Subtitles;
+using RemuxForge.Core.Toolbox.Common;
 using RemuxForge.Core.Tools;
 using System;
 using System.Collections.Generic;
@@ -741,13 +742,14 @@ namespace RemuxForge.Core.Pipeline
             bool done = false;
             bool started = false;
             string finalOutput = "";
+            StagedOutputFile output = null;
             MkvFileInfo sourceInfo = null;
             List<TrackInfo> sourceTracks = null;
             int effectiveAudioDelay = 0;
             int effectiveSubDelay = 0;
             PipelineRecordMedia media = null;
-            // Verifica stato
-            if (record.Status != FileStatus.Analyzed)
+            // Si elabora un record analizzato o con il mux fallito: l'analisi resta quella
+            if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.MuxError)
             {
                 done = true;
             }
@@ -762,6 +764,7 @@ namespace RemuxForge.Core.Pipeline
 
                     // Aggiorna stato
                     record.Status = FileStatus.Processing;
+                    record.ErrorMessage = "";
                     if (this.OnFileUpdated != null)
                     {
                         this.OnFileUpdated(record);
@@ -800,7 +803,7 @@ namespace RemuxForge.Core.Pipeline
                 // Fase remux (merge e/o filtro tracce)
                 if (!done && this._needsRemux)
                 {
-                    finalOutput = this.ExecuteRemuxPhase(record, media, sourceInfo, effectiveAudioDelay, effectiveSubDelay);
+                    finalOutput = this.ExecuteRemuxPhase(record, media, sourceInfo, effectiveAudioDelay, effectiveSubDelay, out output);
                     if (record.Status == FileStatus.Error || record.Status == FileStatus.Skipped)
                     {
                         done = true;
@@ -810,19 +813,35 @@ namespace RemuxForge.Core.Pipeline
                 // Fase encode-only (senza remux)
                 if (!done && !this._needsRemux && this._needsEncode)
                 {
-                    finalOutput = this.ExecuteEncodeOnlyPhase(record, media, sourceTracks);
+                    finalOutput = this.ExecuteEncodeOnlyPhase(record, media, sourceTracks, out output);
                 }
 
-                // Fase encoding video
+                // Fase encoding video, sul temporaneo quando c'è: il risultato prende il nome finale solo dopo
                 // Entra se: remux completato (Done) oppure encode-only (Processing), mai in dry-run
                 if (!done && !this._opts.DryRun && (record.Status == FileStatus.Done || record.Status == FileStatus.Processing) && this._needsEncode && !string.IsNullOrEmpty(this._ffmpegPath))
                 {
-                    this._outputManager.RunEncodingAndRecord(record, finalOutput, this._opts, this._ffmpegPath, this.OnFileUpdated);
+                    this._outputManager.RunEncodingAndRecord(record, output != null ? output.TempPath : finalOutput, this._opts, this._ffmpegPath, this.OnFileUpdated);
                 }
 
+                if (!done && output != null && record.Status == FileStatus.Done)
+                {
+                    this._outputManager.PublishOutput(record, output, finalOutput, this._opts);
+                }
+            }
+            catch (Exception ex) when (started && !cancellationToken.IsCancellationRequested)
+            {
+                // Destinazione non scrivibile, sostituzione non riuscita, comando non costruibile: è un errore della coppia
+                record.Fail(LogSection.Merge, ex.Message);
             }
             finally
             {
+                // Senza commit il temporaneo dell'uscita sparisce: il risultato precedente resta intero
+                if (output != null)
+                {
+                    foreach (string leftover in output.Discard())
+                        ConsoleHelper.Write(LogSection.Merge, LogLevel.Warning, "  " + leftover);
+                }
+
                 // I temporanei normalizzati non servono oltre l'elaborazione: via dalla cache delle info e, con l'ultimo lease, dal disco
                 if (media != null)
                 {
@@ -837,9 +856,12 @@ namespace RemuxForge.Core.Pipeline
                 // Notifica e cleanup garantito anche in caso di errore
                 if (started)
                 {
-                    // Il fallimento di un processo ucciso dallo stop non è un errore della coppia
+                    // Il fallimento di un processo ucciso dallo stop non è un errore della coppia; ogni altro fallimento
+                    // dopo l'ingresso in elaborazione è un errore di mux, con l'analisi conservata
                     if (cancellationToken.IsCancellationRequested)
                         record.RestoreAfterCancelledProcessing();
+                    else
+                        record.FailProcessing();
                     if (this.OnFileUpdated != null)
                     {
                         this.OnFileUpdated(record);
@@ -931,12 +953,13 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="sourceInfo">Info complete file sorgente (tracce, titolo container)</param>
         /// <param name="effectiveAudioDelay">Delay audio effettivo in ms</param>
         /// <param name="effectiveSubDelay">Delay sottotitoli effettivo in ms</param>
+        /// <param name="output">Temporaneo scritto da mkvmerge, null in dry-run o se il mux non parte</param>
         /// <returns>Percorso output finale o stringa vuota se errore</returns>
-        private string ExecuteRemuxPhase(FileProcessingRecord record, PipelineRecordMedia media, MkvFileInfo sourceInfo, int effectiveAudioDelay, int effectiveSubDelay)
+        private string ExecuteRemuxPhase(FileProcessingRecord record, PipelineRecordMedia media, MkvFileInfo sourceInfo, int effectiveAudioDelay, int effectiveSubDelay, out StagedOutputFile output)
         {
             List<TrackInfo> sourceTracks = (sourceInfo != null) ? sourceInfo.Tracks : null;
             string finalOutput = "";
-            string tempOutput;
+            output = null;
             List<int> sourceAudioIds;
             List<int> sourceSubIds;
             List<TrackInfo> audioTracks = new List<TrackInfo>();
@@ -1077,12 +1100,14 @@ namespace RemuxForge.Core.Pipeline
                 // Costruzione e esecuzione merge
                 if (!done)
                 {
-                    this._outputManager.PrepareOutputPaths(record.SourceFilePath, this._opts, out tempOutput, out finalOutput);
+                    finalOutput = this._outputManager.ComputeFinalOutputPath(record.SourceFilePath, this._opts);
+                    if (!this._opts.DryRun)
+                        output = new StagedOutputFile(finalOutput);
 
                     MergeRequest mergeReq = new MergeRequest();
                     mergeReq.SourceFile = media.SourcePath;
                     mergeReq.LanguageFile = this._needsMerge ? media.LangCommandPath : "";
-                    mergeReq.OutputFile = tempOutput;
+                    mergeReq.OutputFile = output != null ? output.TempPath : finalOutput;
                     mergeReq.SourceAudioIds = sourceAudioIds;
                     if (sourceAudioIds.Count > 0)
                     {
@@ -1137,7 +1162,7 @@ namespace RemuxForge.Core.Pipeline
                     }
 
                     // Esegui merge e registra risultato
-                    this._outputManager.RunMergeAndRecord(record, mergeArgs, tempOutput, finalOutput, this._opts, this._mkvService);
+                    this._outputManager.RunMergeAndRecord(record, mergeArgs, this._opts, this._mkvService);
 
                 }
             }
@@ -1163,19 +1188,23 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="record">Record del file</param>
         /// <param name="media">Matroska da leggere</param>
         /// <param name="sourceTracks">Tracce file sorgente</param>
+        /// <param name="output">Temporaneo da codificare, null quando si codifica sul posto l'originale .mkv</param>
         /// <returns>Percorso output finale</returns>
-        private string ExecuteEncodeOnlyPhase(FileProcessingRecord record, PipelineRecordMedia media, List<TrackInfo> sourceTracks)
+        private string ExecuteEncodeOnlyPhase(FileProcessingRecord record, PipelineRecordMedia media, List<TrackInfo> sourceTracks, out StagedOutputFile output)
         {
             string finalOutput;
+            output = null;
             ConsoleHelper.Write(LogSection.Encode, LogLevel.Header, "Encode: " + record.SourceFileName);
 
-            this._outputManager.PrepareOutputPaths(record.SourceFilePath, this._opts, out _, out finalOutput);
+            finalOutput = this._outputManager.ComputeFinalOutputPath(record.SourceFilePath, this._opts);
 
-            // Per encode-only l'encoding lavora in place: copia in destinazione, o accanto all'originale quando questo non è un .mkv
+            // Per encode-only l'encoding lavora su una copia, che prende il nome finale in destinazione o accanto all'originale
+            // quando questo non è un .mkv; un .mkv con Sovrascrivi si codifica sul posto
             if (!this._opts.Overwrite || !MediaContainerFormats.IsMatroska(record.SourceFilePath))
             {
                 ConsoleHelper.Write(LogSection.Encode, LogLevel.Debug, AppText.T("remux.pipeline.copyingToDestination"));
-                File.Copy(media.SourcePath, finalOutput, true);
+                output = new StagedOutputFile(finalOutput);
+                File.Copy(media.SourcePath, output.TempPath, true);
             }
 
             record.ResultFileName = Path.GetFileName(finalOutput);

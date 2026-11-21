@@ -87,7 +87,7 @@
     {
         string result = "";
         if (status == FileStatus.Done) result = "status-done";
-        else if (status == FileStatus.Error) result = "status-error";
+        else if (status == FileStatus.Error || status == FileStatus.MuxError) result = "status-error";
         else if (status == FileStatus.Skipped) result = "status-skipped";
         return result;
     }

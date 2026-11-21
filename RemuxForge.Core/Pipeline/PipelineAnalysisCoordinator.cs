@@ -145,8 +145,8 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="cancellationToken">Token per interrompere cooperativamente le analisi lunghe</param>
         public void AnalyzeFile(FileProcessingRecord record, CancellationToken cancellationToken = default)
         {
-            // Ignora i record che non sono in uno stato rielaborabile
-            if (record.Status != FileStatus.Pending && record.Status != FileStatus.Error)
+            // Ignora i record che non sono in uno stato rielaborabile; un errore di mux si rianalizza da zero solo se chiesto
+            if (record.Status != FileStatus.Pending && record.Status != FileStatus.Error && record.Status != FileStatus.MuxError)
             {
                 return;
             }

@@ -395,9 +395,11 @@
         // Con un'operazione in corso gli episodi ancora in coda non sono modificabili: la coda di AnalyzeAll e'
         // fotografata all'avvio e i record che deve ancora processare vengono mutati in place, cancellando la mappa manuale
         if (this.IsBusy)
-            return this.Record.Status == FileStatus.Analyzed || this.Record.Status == FileStatus.Error;
+            return this.Record.Status == FileStatus.Analyzed || this.Record.Status == FileStatus.Error || this.Record.Status == FileStatus.MuxError;
 
-        return this.Record.Status == FileStatus.Pending || this.Record.Status == FileStatus.Analyzed || this.Record.Status == FileStatus.Error;
+        // Un episodio completato si corregge e si rielabora solo con la cartella di destinazione
+        return this.Record.Status == FileStatus.Pending || this.Record.Status == FileStatus.Analyzed || this.Record.Status == FileStatus.Error ||
+            this.Record.Status == FileStatus.MuxError || (this.Record.Status == FileStatus.Done && this.Options != null && !this.Options.Overwrite);
     }
 
     /// <summary>
