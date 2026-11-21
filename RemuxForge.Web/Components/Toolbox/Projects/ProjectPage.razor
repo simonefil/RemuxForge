@@ -57,7 +57,8 @@
                             }
                             else
                             {
-                                <RadzenBadge BadgeStyle="@RunBadgeStyle(item.RunState)" IsPill="true" Text="@ProjectOrchestrator.RunStateLabel(item.RunState)" />
+                                <RadzenBadge IsPill="true" Text="@ProjectOrchestrator.RunStateLabel(item.RunState)"
+                                             BadgeStyle="@(item.RunState switch { ProjectRunState.Working => BadgeStyle.Info, ProjectRunState.WaitingForUser => BadgeStyle.Warning, ProjectRunState.Finished => BadgeStyle.Success, ProjectRunState.FinishedWithStuck => BadgeStyle.Danger, _ => BadgeStyle.Base })" />
                             }
                         </Template>
                     </RadzenDataGridColumn>
@@ -357,7 +358,9 @@
                                         else
                                         {
                                             <span class="rf-project-you">
-                                                <RadzenBadge BadgeStyle="@StepBadgeStyle(state.Status)" Variant="@StepBadgeVariant(state.Status)" IsPill="true" Text="@StepLabel(state.Status)" />
+                                                <RadzenBadge IsPill="true" Text="@AppText.T("web.toolbox.project.status." + state.Status)"
+                                                             BadgeStyle="@(state.Status switch { ProjectStepStatus.Running or ProjectStepStatus.Analyzed => BadgeStyle.Info, ProjectStepStatus.Done => BadgeStyle.Success, ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.WaitingForUser => BadgeStyle.Warning, ProjectStepStatus.Error => BadgeStyle.Danger, ProjectStepStatus.Superseded => BadgeStyle.Secondary, _ => BadgeStyle.Base })"
+                                                             Variant="@(state.Status is ProjectStepStatus.Analyzed or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded or ProjectStepStatus.Superseded ? Variant.Outlined : Variant.Filled)" />
                                                 @if (state.Status == ProjectStepStatus.WaitingForUser && match.LangPath.Length > 0)
                                                 {
                                                     <RadzenButton Text="EditMap" Icon="edit" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
@@ -685,62 +688,6 @@
     private static ProjectStepStatus StatusOf(ProjectElement element, ProjectLane lane)
     {
         return ProjectOrchestrator.StateOf(element, lane.Id, ProjectStepKind.Remux).Status;
-    }
-
-    /// <summary>
-    /// Nome dello stato di uno step nella cella
-    /// </summary>
-    /// <param name="status">Stato</param>
-    /// <returns>Nome</returns>
-    private static string StepLabel(ProjectStepStatus status)
-    {
-        return AppText.T("web.toolbox.project.status." + status);
-    }
-
-    /// <summary>
-    /// Colore del badge di uno step, come nel resto dell'app
-    /// </summary>
-    /// <param name="status">Stato</param>
-    /// <returns>Stile del badge</returns>
-    private static BadgeStyle StepBadgeStyle(ProjectStepStatus status)
-    {
-        return status switch
-        {
-            ProjectStepStatus.Running or ProjectStepStatus.Analyzed => BadgeStyle.Info,
-            ProjectStepStatus.Done => BadgeStyle.Success,
-            ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.WaitingForUser => BadgeStyle.Warning,
-            ProjectStepStatus.Error => BadgeStyle.Danger,
-            ProjectStepStatus.Superseded => BadgeStyle.Secondary,
-            _ => BadgeStyle.Base
-        };
-    }
-
-    /// <summary>
-    /// Variante del badge di uno step: i passaggi intermedi e gli esclusi sono a contorno
-    /// </summary>
-    /// <param name="status">Stato</param>
-    /// <returns>Variante</returns>
-    private static Variant StepBadgeVariant(ProjectStepStatus status)
-    {
-        return status is ProjectStepStatus.Analyzed or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded or ProjectStepStatus.Superseded
-            ? Variant.Outlined : Variant.Filled;
-    }
-
-    /// <summary>
-    /// Colore del badge dello stato del giro nell'elenco
-    /// </summary>
-    /// <param name="state">Stato del giro</param>
-    /// <returns>Stile del badge</returns>
-    private static BadgeStyle RunBadgeStyle(ProjectRunState state)
-    {
-        return state switch
-        {
-            ProjectRunState.Working => BadgeStyle.Info,
-            ProjectRunState.WaitingForUser => BadgeStyle.Warning,
-            ProjectRunState.Finished => BadgeStyle.Success,
-            ProjectRunState.FinishedWithStuck => BadgeStyle.Danger,
-            _ => BadgeStyle.Base
-        };
     }
 
     /// <summary>
