@@ -244,6 +244,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string LaneId { get; set; } = "";
 
         /// <summary>
+        /// Estrazione o traduzione della corsia che l'ha prodotto, vuoto per gli altri step
+        /// </summary>
+        public string StepId { get; set; } = "";
+
+        /// <summary>
         /// Step che l'ha prodotto, null per i file di partenza
         /// </summary>
         public ProjectStepKind? ProducedBy { get; set; }
@@ -297,6 +302,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Step
         /// </summary>
         public ProjectStepKind Step { get; set; }
+
+        /// <summary>
+        /// Estrazione o traduzione della corsia, vuoto per gli altri step
+        /// </summary>
+        public string StepId { get; set; } = "";
 
         /// <summary>
         /// Stato

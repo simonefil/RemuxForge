@@ -1,4 +1,5 @@
 using RemuxForge.Core.Toolbox.TrackExtraction;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
@@ -12,6 +13,11 @@ namespace RemuxForge.Core.Toolbox.Projects
     public class ProjectExtractionConfiguration
     {
         #region Proprietà
+
+        /// <summary>
+        /// Identificativo dello step nella corsia
+        /// </summary>
+        public string Id { get; set; } = "";
 
         /// <summary>
         /// Scelta delle tracce
@@ -48,7 +54,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <returns>Configurazione</returns>
         public static ProjectExtractionConfiguration Create(TrackExtractionSettings settings, IEnumerable<(string Path, List<ExtractableTrack> Tracks)> videos)
         {
-            ProjectExtractionConfiguration configuration = new ProjectExtractionConfiguration { Settings = settings.Clone() };
+            ProjectExtractionConfiguration configuration = new ProjectExtractionConfiguration { Id = Guid.NewGuid().ToString("N"), Settings = settings.Clone() };
             foreach ((string path, List<ExtractableTrack> tracks) in videos)
             {
                 configuration.Videos.Add(new ProjectExtractionVideo

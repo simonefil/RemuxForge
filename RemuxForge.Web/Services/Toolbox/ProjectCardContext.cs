@@ -55,6 +55,12 @@ namespace RemuxForge.Web.Services.Toolbox
         public ProjectStepKind Step { get; init; }
 
         /// <summary>
+        /// Estrazione o traduzione della corsia, vuoto per una nuova e per gli altri step; il primo salvataggio di una nuova la riempie,
+        /// così i salvataggi seguenti cambiano lo stesso step
+        /// </summary>
+        public string StepId { get; set; } = "";
+
+        /// <summary>
         /// Episodio, vuoto in configurazione
         /// </summary>
         public string ElementId { get; init; } = "";

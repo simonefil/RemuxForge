@@ -348,7 +348,7 @@
 
         List<(string Path, List<ExtractableTrack> Tracks)> videos = Orchestrator.GetRecords().Where(file => file.State == TrackExtractionFileState.Read)
             .Select(file => (file.InputPath, file.Tracks.ConvertAll(track => track.Track))).ToList();
-        this.ProjectOrchestrator.SaveExtraction(session.LaneId, Orchestrator.GetSettings(), videos);
+        session.StepId = this.ProjectOrchestrator.SaveExtraction(session.LaneId, session.StepId, Orchestrator.GetSettings(), videos);
         this.Notify(NotificationSeverity.Success, title, AppText.T("web.toolbox.project.extractionSavedNotify"));
         return Task.CompletedTask;
     }

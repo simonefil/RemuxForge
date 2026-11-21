@@ -243,14 +243,14 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectRemuxConfiguration Remux { get; set; }
 
         /// <summary>
-        /// Estrazione salvata dalla card, null se la corsia non ha l'estrazione
+        /// Estrazioni salvate dalla card, nell'ordine in cui girano
         /// </summary>
-        public ProjectExtractionConfiguration Extraction { get; set; }
+        public List<ProjectExtractionConfiguration> Extractions { get; set; } = new List<ProjectExtractionConfiguration>();
 
         /// <summary>
-        /// Traduzione salvata dalla card, null se la corsia non ha la traduzione
+        /// Traduzioni salvate dalla card, ciascuna con il suo lavoro
         /// </summary>
-        public ProjectTranslationConfiguration Translation { get; set; }
+        public List<ProjectTranslationConfiguration> Translations { get; set; } = new List<ProjectTranslationConfiguration>();
 
         #endregion
     }

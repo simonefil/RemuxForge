@@ -311,9 +311,9 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             if (this.IsBusy)
                 return false;
-            foreach (ProjectLane lane in StepLanes(project).Where(item => item.Translation != null && item.Translation.TaskId.Length > 0))
+            foreach (ProjectTranslationConfiguration translation in StepLanes(project).SelectMany(lane => lane.Translations).Where(item => item.TaskId.Length > 0))
             {
-                if (!this._translation.DeleteOwnedTask(lane.Translation.TaskId, project.Id))
+                if (!this._translation.DeleteOwnedTask(translation.TaskId, project.Id))
                     return false;
             }
 
@@ -568,7 +568,7 @@ namespace RemuxForge.Web.Services.Toolbox
             options.ExternalSubtitleFolder = "";
             // I sottotitoli tradotti dagli step li dà il Project, episodio per episodio: quelli della corsia e, nel primo remux, quelli
             // tradotti dal Source
-            options.ExternalSubtitlesSupplied = lane.Translation != null || (lane == RemuxLanes(project)[0] && project.SourceLane.Translation != null);
+            options.ExternalSubtitlesSupplied = lane.Translations.Count > 0 || (lane == RemuxLanes(project)[0] && project.SourceLane.Translations.Count > 0);
             options.ExplicitPairs = this.PairsOf(project, lane.Id);
             options.MkvMergePath = current.MkvMergePath;
             options.DryRun = current.DryRun;
@@ -788,10 +788,10 @@ namespace RemuxForge.Web.Services.Toolbox
                 foreach (ProjectLane lane in StepLanes(this._project))
                 {
                     SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Excluded, "");
-                    if (lane.Extraction != null)
-                        SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Excluded, "");
-                    if (lane.Translation != null)
-                        SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Excluded, "");
+                    foreach (ProjectExtractionConfiguration extraction in lane.Extractions)
+                        SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Excluded, "", extraction.Id);
+                    foreach (ProjectTranslationConfiguration translation in lane.Translations)
+                        SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Excluded, "", translation.Id);
                 }
                 foreach (ProjectFinalStep step in this._project.FinalSteps)
                     SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Excluded, "");
@@ -1021,26 +1021,40 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Salva l'estrazione di una corsia dalla card Estrazione: la scelta e le tracce che prende nei video letti. Gli episodi fermi
-        /// nell'estrazione tornano in attesa
+        /// Salva un'estrazione di una corsia dalla card Estrazione: la scelta e le tracce che prende nei video letti. Gli episodi fermi
+        /// in quell'estrazione tornano in attesa
         /// </summary>
         /// <param name="laneId">Corsia</param>
+        /// <param name="stepId">Estrazione da cambiare, vuoto per aggiungerne una</param>
         /// <param name="settings">Scelta della card</param>
         /// <param name="videos">Video letti dalla card con le loro tracce</param>
-        public void SaveExtraction(string laneId, TrackExtractionSettings settings, List<(string Path, List<ExtractableTrack> Tracks)> videos)
+        /// <returns>Estrazione salvata, vuoto se la corsia non c'è più</returns>
+        public string SaveExtraction(string laneId, string stepId, TrackExtractionSettings settings, List<(string Path, List<ExtractableTrack> Tracks)> videos)
         {
             string label = "";
+            string savedId = "";
             this.Change(project =>
             {
                 ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
                 if (lane == null)
                     return;
-                lane.Extraction = ProjectExtractionConfiguration.Create(settings, videos);
+                ProjectExtractionConfiguration saved = ProjectExtractionConfiguration.Create(settings, videos);
+                int index = lane.Extractions.FindIndex(item => item.Id == stepId);
+                if (index >= 0)
+                {
+                    saved.Id = stepId;
+                    lane.Extractions[index] = saved;
+                }
+                else
+                {
+                    lane.Extractions.Add(saved);
+                }
                 label = this.LaneLabel(lane);
+                savedId = saved.Id;
                 foreach (ProjectElement element in project.Elements.Where(item => item.Included && MatchOf(item, lane.Id).LangPath.Length > 0))
                 {
-                    if (StateOf(element, lane.Id, ProjectStepKind.Extraction).Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
-                        SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Pending, "");
+                    if (ExtractionState(element, lane, saved).Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
+                        SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Pending, "", saved.Id);
                 }
                 if (project.RunState != ProjectRunState.NotStarted)
                     project.RunState = this.IdleRunState(project);
@@ -1049,23 +1063,25 @@ namespace RemuxForge.Web.Services.Toolbox
 
             if (label.Length > 0)
                 this.AppendLog(AppText.F(TEXT_PREFIX + ".extractionSaved", label));
+            return savedId;
         }
 
         /// <summary>
-        /// Toglie l'estrazione da una corsia, solo prima dell'avvio del giro
+        /// Toglie un'estrazione da una corsia, solo prima dell'avvio del giro; l'ultima resta finché la corsia traduce
         /// </summary>
         /// <param name="laneId">Corsia</param>
-        public void RemoveExtraction(string laneId)
+        /// <param name="stepId">Estrazione</param>
+        public void RemoveExtraction(string laneId, string stepId)
         {
             string label = "";
             this.Change(project =>
             {
                 ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
-                if (lane == null || lane.Extraction == null || lane.Translation != null || project.RunState != ProjectRunState.NotStarted)
+                if (lane == null || project.RunState != ProjectRunState.NotStarted || (lane.Extractions.Count == 1 && lane.Translations.Count > 0) ||
+                    lane.Extractions.RemoveAll(item => item.Id == stepId) == 0)
                     return;
-                lane.Extraction = null;
                 foreach (ProjectElement element in project.Elements)
-                    element.States.RemoveAll(state => state.LaneId == lane.Id && state.Step == ProjectStepKind.Extraction);
+                    element.States.RemoveAll(state => state.LaneId == lane.Id && state.Step == ProjectStepKind.Extraction && state.StepId == stepId);
                 label = this.LaneLabel(lane);
             });
 
@@ -1074,11 +1090,12 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Apre la card Estrazione sui video di una corsia: i file Lang degli episodi spuntati e non esclusi, ciascuno con la sua
-        /// cartella di lavoro, e la scelta salvata
+        /// Apre la card Estrazione sui video di una corsia: i file degli episodi spuntati e non esclusi, ciascuno con la sua cartella di
+        /// lavoro, e la scelta salvata dell'estrazione
         /// </summary>
         /// <param name="laneId">Corsia</param>
-        public void LoadExtractionCard(string laneId)
+        /// <param name="stepId">Estrazione, vuoto per una nuova</param>
+        public void LoadExtractionCard(string laneId, string stepId)
         {
             List<(string Video, string Folder)> videos = new List<(string Video, string Folder)>();
             TrackExtractionSettings settings;
@@ -1095,7 +1112,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     if (langPath.Length > 0)
                         videos.Add((langPath, this.WorkFolder(project, element, lane)));
                 }
-                settings = lane.Extraction?.Settings;
+                settings = lane.Extractions.Find(item => item.Id == stepId)?.Settings;
                 log = AppText.F(TEXT_PREFIX + ".extractionFiles", DisplayName(project), videos.Count);
             }
 
@@ -1103,54 +1120,66 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Stato dell'estrazione di un episodio in una corsia
+        /// Stato di un episodio in un'estrazione della corsia
         /// </summary>
         /// <param name="element">Episodio</param>
         /// <param name="lane">Corsia</param>
-        /// <returns>Stato, null se la corsia non ha l'estrazione</returns>
-        public static ProjectStepState ExtractionState(ProjectElement element, ProjectLane lane)
+        /// <param name="extraction">Estrazione</param>
+        /// <returns>Stato</returns>
+        public static ProjectStepState ExtractionState(ProjectElement element, ProjectLane lane, ProjectExtractionConfiguration extraction)
         {
-            return lane.Extraction != null ? StateOf(element, lane.Id, ProjectStepKind.Extraction) : null;
+            return StateOf(element, lane.Id, ProjectStepKind.Extraction, extraction.Id);
         }
 
         /// <summary>
-        /// Salva nella corsia la traduzione impostata dalla card, finché il giro non ne ha creato il lavoro
+        /// Salva in una corsia con estrazioni una traduzione impostata dalla card, finché il giro non ne ha creato il lavoro
         /// </summary>
         /// <param name="laneId">Corsia</param>
+        /// <param name="stepId">Traduzione da cambiare, vuoto per aggiungerne una</param>
         /// <param name="settings">Impostazione della card</param>
-        /// <returns>True se salvata</returns>
-        public bool SaveTranslation(string laneId, TranslationTaskSettings settings)
+        /// <returns>Traduzione salvata, vuoto se il suo lavoro è già nato</returns>
+        public string SaveTranslation(string laneId, string stepId, TranslationTaskSettings settings)
         {
             string label = "";
+            string savedId = "";
             this.Change(project =>
             {
                 ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
-                if (lane == null || lane.Extraction == null || lane.Translation?.TaskId.Length > 0)
+                if (lane == null || lane.Extractions.Count == 0)
                     return;
-                lane.Translation = new ProjectTranslationConfiguration { Settings = settings };
+                ProjectTranslationConfiguration saved = lane.Translations.Find(item => item.Id == stepId);
+                if (saved?.TaskId.Length > 0)
+                    return;
+                if (saved == null)
+                {
+                    saved = new ProjectTranslationConfiguration { Id = Guid.NewGuid().ToString("N") };
+                    lane.Translations.Add(saved);
+                }
+                saved.Settings = settings;
+                savedId = saved.Id;
                 label = this.LaneLabel(lane);
             });
 
             if (label.Length > 0)
                 this.AppendLog(AppText.F(TEXT_PREFIX + ".translationSaved", label));
-            return label.Length > 0;
+            return savedId;
         }
 
         /// <summary>
-        /// Toglie la traduzione da una corsia, solo prima dell'avvio del giro
+        /// Toglie una traduzione da una corsia, solo prima dell'avvio del giro
         /// </summary>
         /// <param name="laneId">Corsia</param>
-        public void RemoveTranslation(string laneId)
+        /// <param name="stepId">Traduzione</param>
+        public void RemoveTranslation(string laneId, string stepId)
         {
             string label = "";
             this.Change(project =>
             {
                 ProjectLane lane = StepLanes(project).Find(item => item.Id == laneId);
-                if (lane == null || lane.Translation == null || project.RunState != ProjectRunState.NotStarted)
+                if (lane == null || project.RunState != ProjectRunState.NotStarted || lane.Translations.RemoveAll(item => item.Id == stepId) == 0)
                     return;
-                lane.Translation = null;
                 foreach (ProjectElement element in project.Elements)
-                    element.States.RemoveAll(state => state.LaneId == lane.Id && state.Step == ProjectStepKind.Translation);
+                    element.States.RemoveAll(state => state.LaneId == lane.Id && state.Step == ProjectStepKind.Translation && state.StepId == stepId);
                 label = this.LaneLabel(lane);
             });
 
@@ -1159,12 +1188,13 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Apre la card Traduzione sull'impostazione della traduzione di una corsia, senza aprire né creare lavori: come file i sottotitoli
-        /// di testo che l'estrazione salvata scriverà nelle cartelle di lavoro, con i nomi che dà loro l'estrazione. Una corsia senza
-        /// traduzione parte dalla lingua dell'estrazione verso quella della corsia
+        /// Apre la card Traduzione sull'impostazione di una traduzione della corsia, senza aprire né creare lavori: come file i sottotitoli
+        /// di testo che le estrazioni salvate scriveranno nelle cartelle di lavoro, con i nomi che danno loro le estrazioni. Una traduzione
+        /// nuova parte dalla lingua dei sottotitoli estratti verso quella della corsia
         /// </summary>
         /// <param name="laneId">Corsia</param>
-        public void LoadTranslationCard(string laneId)
+        /// <param name="stepId">Traduzione, vuoto per una nuova</param>
+        public void LoadTranslationCard(string laneId, string stepId)
         {
             List<string> planned = new List<string>();
             TranslationTaskSettings settings;
@@ -1173,39 +1203,46 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 Project project = this._project;
                 ProjectLane lane = (project == null ? null : StepLanes(project).Find(item => item.Id == laneId));
-                if (lane == null || lane.Extraction == null)
+                if (lane == null || lane.Extractions.Count == 0)
                     return;
                 foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, lane)))
                 {
                     string langPath = MatchOf(element, lane.Id).LangPath;
-                    ProjectExtractionVideo video = langPath.Length > 0 ? lane.Extraction.VideoOf(Path.GetFullPath(langPath)) : null;
-                    foreach (ProjectExtractionTrack track in video?.Tracks ?? new List<ProjectExtractionTrack>())
+                    foreach (ProjectExtractionVideo video in langPath.Length > 0 ? lane.Extractions.Select(item => item.VideoOf(Path.GetFullPath(langPath))).Where(item => item != null) : Enumerable.Empty<ProjectExtractionVideo>())
                     {
-                        TrackExtractionFormat format = TrackExtractionFormat.FromName(track.Format);
-                        if (track.Kind == TrackExtractionKind.Subtitles && format != null && !format.IsImage)
-                            planned.Add(TrackExtractionService.GetDesiredPath(video.Path, this.WorkFolder(project, element, lane), track.Language, format));
+                        foreach (ProjectExtractionTrack track in video.Tracks)
+                        {
+                            TrackExtractionFormat format = TrackExtractionFormat.FromName(track.Format);
+                            if (track.Kind == TrackExtractionKind.Subtitles && format != null && !format.IsImage)
+                                planned.Add(TrackExtractionService.GetDesiredPath(video.Path, this.WorkFolder(project, element, lane), track.Language, format));
+                        }
                     }
                 }
-                settings = lane.Translation?.Settings ?? new TranslationTaskSettings
+                // Una traduzione nuova parte dalla lingua dei sottotitoli estratti, se è una sola
+                List<string> subtitleLanguages = lane.Extractions.SelectMany(item => item.Videos).SelectMany(video => video.Tracks)
+                    .Where(track => track.Kind == TrackExtractionKind.Subtitles).Select(track => track.Language).Distinct().ToList();
+                settings = lane.Translations.Find(item => item.Id == stepId)?.Settings ?? new TranslationTaskSettings
                 {
                     Name = DisplayName(project),
-                    SourceLanguage = lane.Extraction.Language,
+                    SourceLanguage = subtitleLanguages.Count == 1 ? subtitleLanguages[0] : "",
                     TargetLanguage = lane.Language
                 };
                 log = AppText.F(TEXT_PREFIX + ".translationFiles", DisplayName(project), planned.Count);
             }
 
-            this._translation.LoadProjectSettings(settings, planned, log);
+            this._translation.LoadProjectSettings(settings, planned.Distinct().ToList(), log);
         }
 
         /// <summary>
-        /// Apre nella card Traduzione il lavoro di traduzione di una corsia, per lavorare su un episodio
+        /// Apre nella card Traduzione il lavoro di una traduzione della corsia, per lavorare su un episodio
         /// </summary>
         /// <param name="laneId">Corsia</param>
-        public void LoadTranslationTask(string laneId)
+        /// <param name="stepId">Traduzione</param>
+        public void LoadTranslationTask(string laneId, string stepId)
         {
             ProjectLane lane = (this.CurrentProject == null ? null : StepLanes(this.CurrentProject).Find(item => item.Id == laneId));
-            if (lane != null && this.OpenTranslationTask(lane))
+            ProjectTranslationConfiguration translation = lane?.Translations.Find(item => item.Id == stepId);
+            if (translation != null && this.OpenTranslationTask(translation))
                 this.SyncTranslation();
         }
 
@@ -1214,50 +1251,56 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         /// <param name="elementId">Episodio</param>
         /// <param name="laneId">Corsia</param>
+        /// <param name="stepId">Traduzione</param>
         /// <returns>Identificativo del file, vuoto se l'episodio non è nel lavoro aperto</returns>
-        public string TranslationFileId(string elementId, string laneId)
+        public string TranslationFileId(string elementId, string laneId, string stepId)
         {
             TranslationTask task = this._translation.CurrentTask;
             lock (this.StateLock)
             {
                 ProjectLane lane = (this._project == null ? null : StepLanes(this._project).Find(item => item.Id == laneId));
+                ProjectTranslationConfiguration translation = lane?.Translations.Find(item => item.Id == stepId);
                 ProjectElement element = this._project?.Elements.Find(item => item.Id == elementId);
-                ProjectArtifact source = element != null && lane?.Translation != null ? TranslationSourceOf(element, lane) : null;
-                if (task == null || source == null || task.Id != lane.Translation.TaskId)
+                ProjectArtifact source = element != null && translation != null ? TranslationSourceOf(element, lane, translation) : null;
+                if (task == null || source == null || task.Id != translation.TaskId)
                     return "";
                 return task.Files.Find(file => file.Path == source.Path)?.Id ?? "";
             }
         }
 
         /// <summary>
-        /// Manda al mux senza il sottotitolo tradotto un episodio per cui la traduzione non lo produce
+        /// Manda al mux senza il sottotitolo tradotto un episodio per cui una traduzione non lo produce
         /// </summary>
         /// <param name="elementId">Episodio</param>
         /// <param name="laneId">Corsia</param>
+        /// <param name="stepId">Traduzione</param>
         /// <returns>Motivo per cui non parte, vuoto se è partito</returns>
-        public string ProceedWithoutSubtitle(string elementId, string laneId)
+        public string ProceedWithoutSubtitle(string elementId, string laneId, string stepId)
         {
             string line;
             lock (this.StateLock)
             {
                 ProjectElement element = this._project?.Elements.Find(item => item.Id == elementId);
                 ProjectLane lane = (this._project == null ? null : StepLanes(this._project).Find(item => item.Id == laneId));
-                if (element == null || lane == null || !MissingSubtitle(element, lane))
+                ProjectTranslationConfiguration translation = lane?.Translations.Find(item => item.Id == stepId);
+                if (element == null || translation == null || !MissingSubtitle(this._project, element, lane, translation))
                     return AppText.T(TEXT_PREFIX + ".noProject");
                 if (this.BusyState)
                     return AppText.T(TEXT_PREFIX + ".busy");
-                SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Excluded, "");
+                SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Excluded, "", translation.Id);
                 this._store.Save(this._project);
-                line = AppText.F(TEXT_PREFIX + ".withoutSubtitle", this.ElementLabel(element), lane.Translation.Settings.TargetLanguage);
+                line = AppText.F(TEXT_PREFIX + ".withoutSubtitle", this.ElementLabel(element), translation.Settings.TargetLanguage);
             }
 
             this.AppendLog(line);
             this.NotifyRecordsChanged();
-            return this.RetryRemux(elementId, laneId);
+            // Il sottotitolo tradotto dal Source entra nel primo remux
+            return this.RetryRemux(elementId, laneId == Project.SOURCE_LANE_ID ? RemuxLanes(this.CurrentProject)[0].Id : laneId);
         }
 
         /// <summary>
-        /// Rifà l'estrazione di un episodio a cui manca il sottotitolo da tradurre; un lavoro di traduzione già nato non lo riceve più
+        /// Rifà le estrazioni della corsia di un episodio a cui manca il sottotitolo da tradurre; un lavoro di traduzione già nato non lo
+        /// riceve più
         /// </summary>
         /// <param name="elementId">Episodio</param>
         /// <param name="laneId">Corsia</param>
@@ -1272,44 +1315,52 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Stato della traduzione di un episodio in una corsia
+        /// Stato di un episodio in una traduzione della corsia
         /// </summary>
         /// <param name="element">Episodio</param>
         /// <param name="lane">Corsia</param>
-        /// <returns>Stato, null se la corsia non ha la traduzione</returns>
-        public static ProjectStepState TranslationState(ProjectElement element, ProjectLane lane)
+        /// <param name="translation">Traduzione</param>
+        /// <returns>Stato</returns>
+        public static ProjectStepState TranslationState(ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
         {
-            return lane.Translation != null ? StateOf(element, lane.Id, ProjectStepKind.Translation) : null;
+            return StateOf(element, lane.Id, ProjectStepKind.Translation, translation.Id);
         }
 
         /// <summary>
-        /// True se l'episodio aspetta la scelta sul sottotitolo tradotto che la traduzione non produce: estrazione fallita, nessun
-        /// sottotitolo da tradurre o file tolto dal lavoro, finché l'utente non lo manda al mux senza
+        /// True se l'episodio aspetta la scelta sul sottotitolo tradotto che una traduzione non produce: estrazione fallita, nessun
+        /// sottotitolo da tradurre o file tolto dal lavoro, finché l'utente non lo manda al mux senza. Il sottotitolo tradotto dal Source
+        /// lo aspetta il primo remux
         /// </summary>
+        /// <param name="project">Project</param>
         /// <param name="element">Episodio</param>
         /// <param name="lane">Corsia</param>
+        /// <param name="translation">Traduzione</param>
         /// <returns>True se attende la scelta</returns>
-        public static bool MissingSubtitle(ProjectElement element, ProjectLane lane)
+        public static bool MissingSubtitle(Project project, ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
         {
-            return TranslationState(element, lane)?.Status == ProjectStepStatus.Error &&
-                StateOf(element, lane.Id, ProjectStepKind.Remux).Status is not (ProjectStepStatus.Done or ProjectStepStatus.Excluded);
+            string remuxLaneId = lane == project.SourceLane ? RemuxLanes(project)[0].Id : lane.Id;
+            return TranslationState(element, lane, translation).Status == ProjectStepStatus.Error &&
+                StateOf(element, remuxLaneId, ProjectStepKind.Remux).Status is not (ProjectStepStatus.Done or ProjectStepStatus.Excluded);
         }
 
         /// <summary>
-        /// Cosa manca, nel piano, perché la traduzione abbia il suo sottotitolo: nessuna traccia di testo nella lingua d'origine fra quelle
-        /// che l'estrazione salvata prende dal video dell'episodio
+        /// Cosa manca, nel piano, perché una traduzione abbia il suo sottotitolo: nessuna traccia di testo nella lingua d'origine fra
+        /// quelle che le estrazioni salvate prendono dal video dell'episodio
         /// </summary>
         /// <param name="element">Episodio</param>
         /// <param name="lane">Corsia</param>
-        /// <returns>Testo breve, vuoto se il sottotitolo arriverà o se l'estrazione segnala già il suo problema</returns>
-        public static string TranslationGap(ProjectElement element, ProjectLane lane)
+        /// <param name="translation">Traduzione</param>
+        /// <returns>Testo breve, vuoto se il sottotitolo arriverà o se le estrazioni segnalano già il loro problema</returns>
+        public static string TranslationGap(ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
         {
             string langPath = MatchOf(element, lane.Id).LangPath;
-            ProjectExtractionVideo video = lane.Translation != null && lane.Extraction != null && langPath.Length > 0 ? lane.Extraction.VideoOf(Path.GetFullPath(langPath)) : null;
-            if (video == null || video.Tracks.Count == 0)
+            List<ProjectExtractionTrack> extracted = langPath.Length > 0
+                ? lane.Extractions.Select(item => item.VideoOf(Path.GetFullPath(langPath))).Where(video => video != null).SelectMany(video => video.Tracks).ToList()
+                : new List<ProjectExtractionTrack>();
+            if (extracted.Count == 0)
                 return "";
-            string source = LanguageValidator.NormalizeToIso6392(lane.Translation.Settings.SourceLanguage);
-            List<ProjectExtractionTrack> tracks = video.Tracks.FindAll(track => track.Kind == TrackExtractionKind.Subtitles && LanguageValidator.NormalizeToIso6392(track.Language) == source);
+            string source = LanguageValidator.NormalizeToIso6392(translation.Settings.SourceLanguage);
+            List<ProjectExtractionTrack> tracks = extracted.FindAll(track => track.Kind == TrackExtractionKind.Subtitles && LanguageValidator.NormalizeToIso6392(track.Language) == source);
             if (tracks.Exists(track => TrackExtractionFormat.FromName(track.Format) is TrackExtractionFormat format && TranslationFilePreparer.TryGetFormat(format.Extension, out _)))
                 return "";
             return tracks.Count > 0 ? AppText.F(TEXT_PREFIX + ".translationOnlyFormat", tracks[0].Format) : AppText.F(TEXT_PREFIX + ".translationNoSourceShort", source);
@@ -1396,9 +1447,10 @@ namespace RemuxForge.Web.Services.Toolbox
                 ProjectStepState remux = remuxLanes.Contains(lane) ? StateOf(element, lane.Id, ProjectStepKind.Remux) : null;
                 if (remux?.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
                     return remux;
-                if (MissingSubtitle(element, lane))
-                    return ExtractionState(element, lane) is ProjectStepState extraction && extraction.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser
-                        ? extraction : StateOf(element, lane.Id, ProjectStepKind.Translation);
+                ProjectTranslationConfiguration missing = lane.Translations.Find(translation => MissingSubtitle(project, element, lane, translation));
+                if (missing != null)
+                    return lane.Extractions.Select(extraction => ExtractionState(element, lane, extraction)).FirstOrDefault(state => state.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
+                        ?? TranslationState(element, lane, missing);
             }
             if (StateOf(element, ResultLane(project).Id, ProjectStepKind.Remux).Status != ProjectStepStatus.Done)
                 return null;
@@ -1421,8 +1473,8 @@ namespace RemuxForge.Web.Services.Toolbox
         public string StepName(ProjectStepState state)
         {
             ProjectLane lane = this.CurrentProject == null ? null : StepLanes(this.CurrentProject).Find(item => item.Id == state.LaneId);
-            if (state.Step == ProjectStepKind.Translation && lane?.Translation != null)
-                return AppText.T(TEXT_PREFIX + ".stepName.Translation") + " " + lane.Translation.Settings.TargetLanguage;
+            if (state.Step == ProjectStepKind.Translation && lane?.Translations.Find(item => item.Id == state.StepId) is ProjectTranslationConfiguration translation)
+                return AppText.T(TEXT_PREFIX + ".stepName.Translation") + " " + translation.Settings.TargetLanguage;
             if (state.Step != ProjectStepKind.Remux)
                 return AppText.T(TEXT_PREFIX + ".stepName." + state.Step);
             return AppText.T("web.toolbox.cards.remux.title") + (lane != null ? " " + this.LaneLabel(lane) : "");
@@ -1660,13 +1712,14 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <param name="element">Episodio</param>
         /// <param name="laneId">Corsia dello step</param>
         /// <param name="step">Step</param>
+        /// <param name="stepId">Estrazione o traduzione della corsia, vuoto per gli altri step</param>
         /// <returns>Stato</returns>
-        public static ProjectStepState StateOf(ProjectElement element, string laneId, ProjectStepKind step)
+        public static ProjectStepState StateOf(ProjectElement element, string laneId, ProjectStepKind step, string stepId = "")
         {
-            ProjectStepState state = element.States.Find(item => item.LaneId == laneId && item.Step == step);
+            ProjectStepState state = element.States.Find(item => item.LaneId == laneId && item.Step == step && item.StepId == stepId);
             if (state == null)
             {
-                state = new ProjectStepState { LaneId = laneId, Step = step, Status = ProjectStepStatus.Pending, UpdatedAt = DateTimeOffset.Now };
+                state = new ProjectStepState { LaneId = laneId, Step = step, StepId = stepId, Status = ProjectStepStatus.Pending, UpdatedAt = DateTimeOffset.Now };
                 element.States.Add(state);
             }
 
@@ -1741,8 +1794,8 @@ namespace RemuxForge.Web.Services.Toolbox
             List<ProjectElement> included = project.Elements.FindAll(element => element.Included);
             // Manca un ingresso anche all'episodio in cui l'estrazione di una corsia non trova tracce
             int missing = included.Count(element => StepLanes(project).Exists(lane => MatchOf(element, lane.Id).LangPath is string langPath &&
-                (langPath.Length == 0 || (lane.Extraction != null && !(lane.Extraction.VideoOf(Path.GetFullPath(langPath))?.Tracks.Count > 0)) ||
-                TranslationGap(element, lane).Length > 0)));
+                (langPath.Length == 0 || lane.Extractions.Exists(extraction => !(extraction.VideoOf(Path.GetFullPath(langPath))?.Tracks.Count > 0)) ||
+                lane.Translations.Exists(translation => TranslationGap(element, lane, translation).Length > 0))));
             this.AppendLog(AppText.F(TEXT_PREFIX + ".planLog", included.Count, missing));
         }
 
@@ -2013,8 +2066,8 @@ namespace RemuxForge.Web.Services.Toolbox
                 return AppText.F(TEXT_PREFIX + ".remuxNotConfigured", this.LaneLabel(unconfigured));
             if (!project.Elements.Exists(element => element.Included))
                 return AppText.T(TEXT_PREFIX + ".noEpisodes");
-            List<ProjectLane> translating = StepLanes(project).FindAll(lane => lane.Translation != null);
-            if (translating.Exists(lane => lane.Translation.Settings.SourceLanguage.Length == 0 || lane.Translation.Settings.TargetLanguage.Length == 0))
+            List<ProjectTranslationConfiguration> translating = StepLanes(project).SelectMany(lane => lane.Translations).ToList();
+            if (translating.Exists(translation => translation.Settings.SourceLanguage.Length == 0 || translation.Settings.TargetLanguage.Length == 0))
                 return AppText.T(TEXT_PREFIX + ".translationNotConfigured");
             if (translating.Count > 0 && this._translation.IsBusy)
                 return AppText.T(TEXT_PREFIX + ".translationBusy");
@@ -2062,12 +2115,12 @@ namespace RemuxForge.Web.Services.Toolbox
                                 if (remuxLanes.Contains(lane))
                                     SetState(element, lane.Id, ProjectStepKind.Remux, missingLang ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
                                         missingLang ? AppText.T(TEXT_PREFIX + ".missingLang") : "");
-                                if (lane.Extraction != null)
+                                foreach (ProjectExtractionConfiguration extraction in lane.Extractions)
                                     SetState(element, lane.Id, ProjectStepKind.Extraction, missingLang ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
-                                        missingLang ? AppText.T(TEXT_PREFIX + ".missingLang") : "");
-                                if (lane.Translation != null)
+                                        missingLang ? AppText.T(TEXT_PREFIX + ".missingLang") : "", extraction.Id);
+                                foreach (ProjectTranslationConfiguration translation in lane.Translations)
                                     SetState(element, lane.Id, ProjectStepKind.Translation, missingLang ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
-                                        missingLang ? AppText.T(TEXT_PREFIX + ".missingLang") : "");
+                                        missingLang ? AppText.T(TEXT_PREFIX + ".missingLang") : "", translation.Id);
                             }
                             foreach (ProjectFinalStep step in project.FinalSteps)
                                 SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Pending, "");
@@ -2134,9 +2187,9 @@ namespace RemuxForge.Web.Services.Toolbox
                 bool resumeIdle = mode == RunMode.Resume && prior != ProjectRunState.Working;
                 if (!resumeIdle)
                 {
-                    foreach (ProjectLane lane in StepLanes(project))
+                    foreach ((ProjectLane lane, ProjectExtractionConfiguration extraction) in StepLanes(project).SelectMany(lane => lane.Extractions.Select(extraction => (lane, extraction))))
                     {
-                        this.RunExtraction(project, lane);
+                        this.RunExtraction(project, lane, extraction);
                         if (this.IsStopRequested())
                         {
                             this.AppendLog(AppText.T(TEXT_PREFIX + ".runStopped"));
@@ -2197,9 +2250,9 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
 
                 // L'analisi delle traduzioni segue quella del remux e la fermata è una sola: con un glossario da approvare il giro si ferma
-                foreach (ProjectLane lane in StepLanes(project))
+                foreach ((ProjectLane lane, ProjectTranslationConfiguration translation) in StepLanes(project).SelectMany(lane => lane.Translations.Select(translation => (lane, translation))))
                 {
-                    this.PrepareTranslation(project, lane, mode);
+                    this.PrepareTranslation(project, lane, translation, mode);
                     if (this.IsStopRequested())
                     {
                         this.AppendLog(AppText.T(TEXT_PREFIX + ".runStopped"));
@@ -2207,17 +2260,17 @@ namespace RemuxForge.Web.Services.Toolbox
                     }
                 }
                 mux &= !this.GlossaryPending;
-                if (!mux && !resumeIdle && (analyzed || StepLanes(project).Exists(lane => lane.Translation != null)))
+                if (!mux && !resumeIdle && (analyzed || StepLanes(project).Exists(lane => lane.Translations.Count > 0)))
                     this.NotifyWaiting(project, this.StuckElements(project));
 
                 if (mux)
                 {
                     // Prima le traduzioni e gli export di tutte le corsie, poi il mux corsia dopo corsia
                     this.SavePhase(project, ProjectRunPhase.Mux);
-                    Dictionary<string, List<ProjectElement>> rewrite = new Dictionary<string, List<ProjectElement>>(StringComparer.Ordinal);
-                    foreach (ProjectLane lane in StepLanes(project))
+                    Dictionary<string, List<ProjectElement>> rewrite = StepLanes(project).ToDictionary(lane => lane.Id, lane => new List<ProjectElement>(), StringComparer.Ordinal);
+                    foreach ((ProjectLane lane, ProjectTranslationConfiguration translation) in StepLanes(project).SelectMany(lane => lane.Translations.Select(translation => (lane, translation))))
                     {
-                        rewrite[lane.Id] = this.TranslateAndExport(project, lane, mode);
+                        rewrite[lane.Id] = rewrite[lane.Id].Union(this.TranslateAndExport(project, lane, translation, mode)).ToList();
                         if (this.IsStopRequested())
                         {
                             this.AppendLog(AppText.T(TEXT_PREFIX + ".runStopped"));
@@ -2436,17 +2489,21 @@ namespace RemuxForge.Web.Services.Toolbox
                 else if (step == ProjectStepKind.Extraction)
                 {
                     // L'estrazione rifatta dà il sottotitolo al lavoro di traduzione solo se il lavoro non è ancora nato
+                    List<ProjectExtractionConfiguration> failed;
                     lock (this.StateLock)
                     {
-                        SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Pending, "");
+                        failed = lane.Extractions.FindAll(extraction => ExtractionState(element, lane, extraction).Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser);
+                        foreach (ProjectExtractionConfiguration extraction in failed)
+                            SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Pending, "", extraction.Id);
                     }
                     this.AppendLog(AppText.F(TEXT_PREFIX + ".retryFinal", AppText.T(TEXT_PREFIX + ".stepName.Extraction"), this.ElementLabel(element)));
-                    this.RunExtraction(project, lane);
+                    foreach (ProjectExtractionConfiguration extraction in failed)
+                        this.RunExtraction(project, lane, extraction);
                     lock (this.StateLock)
                     {
-                        if (lane.Translation != null && TranslationSourceOf(element, lane) != null)
-                            SetState(element, lane.Id, ProjectStepKind.Translation, lane.Translation.TaskId.Length > 0 ? ProjectStepStatus.Error : ProjectStepStatus.Pending,
-                                lane.Translation.TaskId.Length > 0 ? AppText.T(TEXT_PREFIX + ".translationLate") : "");
+                        foreach (ProjectTranslationConfiguration translation in lane.Translations.Where(item => TranslationState(element, lane, item).Status == ProjectStepStatus.Error && TranslationSourceOf(element, lane, item) != null))
+                            SetState(element, lane.Id, ProjectStepKind.Translation, translation.TaskId.Length > 0 ? ProjectStepStatus.Error : ProjectStepStatus.Pending,
+                                translation.TaskId.Length > 0 ? AppText.T(TEXT_PREFIX + ".translationLate") : "", translation.Id);
                         this._store.Save(project);
                     }
                 }
@@ -2496,23 +2553,20 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Estrae le tracce degli episodi in attesa nell'estrazione della corsia, uno alla volta, nella loro cartella di lavoro: rilegge il
+        /// Estrae le tracce degli episodi in attesa in un'estrazione della corsia, uno alla volta, nella loro cartella di lavoro: rilegge il
         /// file Lang, applica la scelta salvata e registra un artefatto per ogni traccia scritta. Un episodio in errore non ferma gli altri
         /// né il remux; uno interrotto dallo stop torna in attesa
         /// </summary>
         /// <param name="project">Project</param>
         /// <param name="lane">Corsia</param>
-        private void RunExtraction(Project project, ProjectLane lane)
+        /// <param name="configuration">Estrazione</param>
+        private void RunExtraction(Project project, ProjectLane lane, ProjectExtractionConfiguration configuration)
         {
-            ProjectExtractionConfiguration configuration;
             List<ProjectElement> elements;
             lock (this.StateLock)
             {
-                configuration = lane.Extraction;
-                if (configuration == null)
-                    return;
                 elements = project.Elements.Where(element => element.Included && !IsExcluded(element, lane) && MatchOf(element, lane.Id).LangPath.Length > 0 &&
-                    StateOf(element, lane.Id, ProjectStepKind.Extraction).Status is ProjectStepStatus.Pending or ProjectStepStatus.Superseded).ToList();
+                    ExtractionState(element, lane, configuration).Status is ProjectStepStatus.Pending or ProjectStepStatus.Superseded).ToList();
             }
 
             TrackExtractionService service = new TrackExtractionService(AppSettingsService.Instance.Settings.Tools.MkvMergePath, AppSettingsService.Instance.Settings.Tools.MkvExtractPath,
@@ -2529,9 +2583,9 @@ namespace RemuxForge.Web.Services.Toolbox
                 {
                     folder = this.WorkFolder(project, element, lane);
                     langPath = MatchOf(element, lane.Id).LangPath;
-                    previous = element.Artifacts.FindAll(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Extraction);
+                    previous = element.Artifacts.FindAll(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Extraction && item.StepId == configuration.Id);
                     element.Artifacts.RemoveAll(previous.Contains);
-                    SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Running, "");
+                    SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Running, "", configuration.Id);
                     this._store.Save(project);
                 }
                 this.ReportProgress(i, elements.Count, stepName + " · " + label);
@@ -2588,6 +2642,7 @@ namespace RemuxForge.Web.Services.Toolbox
                                 TrackDefault = result.Track.IsDefault,
                                 TrackForced = result.Track.IsForced,
                                 LaneId = lane.Id,
+                                StepId = configuration.Id,
                                 ProducedBy = ProjectStepKind.Extraction,
                                 Path = result.OutputPath,
                                 Size = file.Length,
@@ -2617,7 +2672,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 lock (this.StateLock)
                 {
                     element.Artifacts.AddRange(artifacts);
-                    SetState(element, lane.Id, ProjectStepKind.Extraction, status, stopped ? "" : reason);
+                    SetState(element, lane.Id, ProjectStepKind.Extraction, status, stopped ? "" : reason, configuration.Id);
                     this._store.Save(project);
                 }
                 if (!stopped)
@@ -2627,36 +2682,34 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Crea il lavoro di traduzione della corsia con i sottotitoli estratti, a estrazione conclusa, e ne fa l'analisi: con AUTO
+        /// Crea il lavoro di una traduzione della corsia con i sottotitoli estratti, a estrazioni concluse, e ne fa l'analisi: con AUTO
         /// traduzione il glossario proposto si approva così com'è. Gli episodi senza un sottotitolo da tradurre restano fuori dal lavoro
         /// e attendono la scelta prima del mux. Alla riapertura il lavoro si riapre e basta
         /// </summary>
         /// <param name="project">Project</param>
         /// <param name="lane">Corsia</param>
         /// <param name="mode">Avvio, prosecuzione o riapertura</param>
-        private void PrepareTranslation(Project project, ProjectLane lane, RunMode mode)
+        private void PrepareTranslation(Project project, ProjectLane lane, ProjectTranslationConfiguration translation, RunMode mode)
         {
             List<string> sources = new List<string>();
             TranslationTaskSettings settings;
             lock (this.StateLock)
             {
-                if (lane.Translation == null)
-                    return;
-                settings = lane.Translation.Settings;
+                settings = translation.Settings;
                 List<ProjectElement> elements = project.Elements.Where(element => element.Included && !IsExcluded(element, lane) && MatchOf(element, lane.Id).LangPath.Length > 0 &&
-                    StateOf(element, lane.Id, ProjectStepKind.Translation).Status != ProjectStepStatus.Excluded).ToList();
+                    TranslationState(element, lane, translation).Status != ProjectStepStatus.Excluded).ToList();
                 // Il lavoro nasce una volta, con l'elenco completo: aspetta la fine dell'estrazione
-                if (mode != RunMode.Resume && lane.Translation.TaskId.Length == 0 &&
-                    !elements.Exists(element => ExtractionState(element, lane).Status is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded))
+                if (mode != RunMode.Resume && translation.TaskId.Length == 0 && !elements.Exists(element => lane.Extractions.Exists(extraction =>
+                    ExtractionState(element, lane, extraction).Status is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded)))
                 {
                     foreach (ProjectElement element in elements)
                     {
-                        ProjectArtifact source = TranslationSourceOf(element, lane);
+                        ProjectArtifact source = TranslationSourceOf(element, lane, translation);
                         string reason = "";
                         if (source == null)
                         {
                             // Con l'estrazione fallita il motivo è il suo
-                            if (ExtractionState(element, lane).Status is not (ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser))
+                            if (!lane.Extractions.Exists(extraction => ExtractionState(element, lane, extraction).Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser))
                                 reason = AppText.F(TEXT_PREFIX + ".translationNoSource", settings.SourceLanguage);
                         }
                         else
@@ -2674,12 +2727,12 @@ namespace RemuxForge.Web.Services.Toolbox
 
                         if (source == null || reason.Length > 0)
                         {
-                            SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Error, reason);
+                            SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Error, reason, translation.Id);
                         }
                         else
                         {
                             sources.Add(source.Path);
-                            SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Pending, "");
+                            SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Pending, "", translation.Id);
                         }
                     }
                     this._store.Save(project);
@@ -2696,12 +2749,12 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
                 lock (this.StateLock)
                 {
-                    lane.Translation.TaskId = created.Id;
+                    translation.TaskId = created.Id;
                     this._store.Save(project);
                 }
                 this.AppendLog(AppText.Count(TEXT_PREFIX + ".translationCreated", sources.Count));
             }
-            if (!this.OpenTranslationTask(lane))
+            if (!this.OpenTranslationTask(translation))
                 return;
 
             TranslationTask task = this._translation.CurrentTask;
@@ -2741,12 +2794,13 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         /// <param name="project">Project</param>
         /// <param name="lane">Corsia</param>
+        /// <param name="translation">Traduzione</param>
         /// <param name="mode">Avvio, prosecuzione o riapertura</param>
         /// <returns>Episodi già muxati il cui sottotitolo tradotto è cambiato</returns>
-        private List<ProjectElement> TranslateAndExport(Project project, ProjectLane lane, RunMode mode)
+        private List<ProjectElement> TranslateAndExport(Project project, ProjectLane lane, ProjectTranslationConfiguration translation, RunMode mode)
         {
             List<ProjectElement> rewrite = new List<ProjectElement>();
-            if (lane.Translation == null || !this.OpenTranslationTask(lane))
+            if (!this.OpenTranslationTask(translation))
                 return rewrite;
 
             TranslationTask task = this._translation.CurrentTask;
@@ -2780,8 +2834,8 @@ namespace RemuxForge.Web.Services.Toolbox
             bool missing;
             lock (this.StateLock)
             {
-                missing = project.Elements.Exists(element => element.Included && TranslationSourceOf(element, lane) is ProjectArtifact source &&
-                    task.Files.Exists(file => file.Path == source.Path) && !(element.Artifacts.Find(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Translation)
+                missing = project.Elements.Exists(element => element.Included && TranslationSourceOf(element, lane, translation) is ProjectArtifact source &&
+                    task.Files.Exists(file => file.Path == source.Path) && !(element.Artifacts.Find(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Translation && item.StepId == translation.Id)
                     is ProjectArtifact translated && File.Exists(translated.Path)));
             }
             List<TranslationExportRow> rows = mode != RunMode.Resume && task.ReachedStep >= TranslationTaskStep.Export && this._translation.CanEditCues && (!job.Exported || missing)
@@ -2797,11 +2851,11 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
                 lock (this.StateLock)
                 {
-                    ProjectElement element = project.Elements.Find(item => TranslationSourceOf(item, lane)?.Path == file.Path);
+                    ProjectElement element = project.Elements.Find(item => TranslationSourceOf(item, lane, translation)?.Path == file.Path);
                     if (element == null)
                         continue;
-                    ProjectArtifact previous = element.Artifacts.Find(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Translation);
-                    element.Artifacts.RemoveAll(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Translation);
+                    ProjectArtifact previous = element.Artifacts.Find(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Translation && item.StepId == translation.Id);
+                    element.Artifacts.RemoveAll(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Translation && item.StepId == translation.Id);
                     element.Artifacts.Add(new ProjectArtifact
                     {
                         Id = Guid.NewGuid().ToString("N"),
@@ -2811,8 +2865,9 @@ namespace RemuxForge.Web.Services.Toolbox
                         Format = info.Extension.TrimStart('.'),
                         Class = ProjectArtifactClass.Text,
                         TimeBase = lane == project.SourceLane ? ProjectTimeBase.Source : ProjectTimeBase.Lang,
-                        TrackForced = TranslationSourceOf(element, lane).TrackForced,
+                        TrackForced = TranslationSourceOf(element, lane, translation).TrackForced,
                         LaneId = lane.Id,
+                        StepId = translation.Id,
                         ProducedBy = ProjectStepKind.Translation,
                         Path = info.FullName,
                         Size = info.Length,
@@ -2839,13 +2894,13 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Apre nella card Traduzione il lavoro di traduzione della corsia, se non è già quello aperto e la card è libera
+        /// Apre nella card Traduzione il lavoro di una traduzione, se non è già quello aperto e la card è libera
         /// </summary>
-        /// <param name="lane">Corsia</param>
-        /// <returns>True se il lavoro della corsia è aperto nella card</returns>
-        private bool OpenTranslationTask(ProjectLane lane)
+        /// <param name="translation">Traduzione</param>
+        /// <returns>True se il lavoro della traduzione è aperto nella card</returns>
+        private bool OpenTranslationTask(ProjectTranslationConfiguration translation)
         {
-            string taskId = lane.Translation?.TaskId ?? "";
+            string taskId = translation.TaskId;
             if (taskId.Length == 0)
                 return false;
             if (this._translation.CurrentTask?.Id != taskId && !this._translation.IsBusy)
@@ -2904,24 +2959,25 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 Project project = this._project;
-                ProjectLane lane = project == null ? null : StepLanes(project).Find(item => item.Translation != null && item.Translation.TaskId == task.Id);
+                ProjectLane lane = project == null ? null : StepLanes(project).Find(item => item.Translations.Exists(translation => translation.TaskId == task.Id));
                 if (lane == null)
                     return;
+                ProjectTranslationConfiguration translation = lane.Translations.Find(item => item.TaskId == task.Id);
                 if (task.Analysis?.Status == TranslationAnalysisStatus.Completed && task.Glossary?.Status == GlossaryStatus.Draft)
-                    this._pendingGlossaries.Add(lane.Id);
+                    this._pendingGlossaries.Add(translation.Id);
                 else
-                    this._pendingGlossaries.Remove(lane.Id);
+                    this._pendingGlossaries.Remove(translation.Id);
 
                 foreach (ProjectElement element in project.Elements.Where(item => item.Included))
                 {
-                    ProjectArtifact source = TranslationSourceOf(element, lane);
+                    ProjectArtifact source = TranslationSourceOf(element, lane, translation);
                     TranslationTaskFile file = source != null ? task.Files.Find(item => item.Path == source.Path) : null;
-                    ProjectStepState state = StateOf(element, lane.Id, ProjectStepKind.Translation);
+                    ProjectStepState state = TranslationState(element, lane, translation);
                     if (file == null || state.Status == ProjectStepStatus.Excluded)
                         continue;
 
                     TranslationJobFileRow row = rows.Find(item => item.FileId == file.Id);
-                    bool exported = job != null && job.Exported && element.Artifacts.Exists(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Translation);
+                    bool exported = job != null && job.Exported && element.Artifacts.Exists(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Translation && item.StepId == translation.Id);
                     TranslationStop stop = job?.Status == TranslationJobStatus.Paused ? job.Pause : task.Analysis?.Stop;
                     string pause = stop == null ? AppText.T(TEXT_PREFIX + ".translationPause.Stop")
                         : AppText.F(TEXT_PREFIX + ".translationPause." + stop.Reason, stop.Message ?? "");
@@ -2943,7 +2999,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     };
                     if (state.Status != status || state.Reason != reason)
                     {
-                        SetState(element, lane.Id, ProjectStepKind.Translation, status, reason);
+                        SetState(element, lane.Id, ProjectStepKind.Translation, status, reason, translation.Id);
                         changed = true;
                     }
                 }
@@ -2990,29 +3046,32 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Sottotitolo estratto che la traduzione della corsia prende per un episodio: il primo di testo, valido, nella lingua d'origine
+        /// Sottotitolo estratto che una traduzione della corsia prende per un episodio: il primo di testo, valido, nella lingua d'origine,
+        /// fra quelli delle estrazioni della corsia
         /// </summary>
         /// <param name="element">Episodio</param>
-        /// <param name="lane">Corsia con la traduzione</param>
-        /// <returns>Artefatto, null se l'estrazione non l'ha prodotto</returns>
-        private static ProjectArtifact TranslationSourceOf(ProjectElement element, ProjectLane lane)
+        /// <param name="lane">Corsia</param>
+        /// <param name="translation">Traduzione</param>
+        /// <returns>Artefatto, null se le estrazioni non l'hanno prodotto</returns>
+        private static ProjectArtifact TranslationSourceOf(ProjectElement element, ProjectLane lane, ProjectTranslationConfiguration translation)
         {
-            string language = LanguageValidator.NormalizeToIso6392(lane.Translation.Settings.SourceLanguage);
+            string language = LanguageValidator.NormalizeToIso6392(translation.Settings.SourceLanguage);
             return element.Artifacts.Find(artifact => artifact.LaneId == lane.Id && artifact.ProducedBy == ProjectStepKind.Extraction && artifact.State == ProjectArtifactState.Valid &&
                 artifact.Kind == ProjectArtifactKind.Subtitle && artifact.Class == ProjectArtifactClass.Text && TranslationFilePreparer.TryGetFormat(artifact.Path, out _) &&
                 LanguageValidator.NormalizeToIso6392(artifact.Language) == language);
         }
 
         /// <summary>
-        /// True se il mux dell'episodio aspetta il sottotitolo tradotto: la corsia traduce e il sottotitolo non è ancora scritto, né
-        /// l'utente ha mandato l'episodio al mux senza
+        /// True se il mux dell'episodio aspetta un sottotitolo tradotto: una traduzione della corsia non l'ha ancora scritto, né l'utente
+        /// ha mandato l'episodio al mux senza
         /// </summary>
         /// <param name="element">Episodio</param>
         /// <param name="lane">Corsia</param>
         /// <returns>True se il mux aspetta</returns>
         private static bool HeldForTranslation(ProjectElement element, ProjectLane lane)
         {
-            return TranslationState(element, lane)?.Status is not (null or ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded);
+            return lane.Translations.Exists(translation =>
+                TranslationState(element, lane, translation).Status is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded));
         }
 
         /// <summary>
@@ -3735,13 +3794,14 @@ namespace RemuxForge.Web.Services.Toolbox
                 foreach (ProjectLane lane in StepLanes(project))
                 {
                     ProjectStepStatus? remux = RemuxLanes(project).Contains(lane) ? StateOf(element, lane.Id, ProjectStepKind.Remux).Status : null;
-                    ProjectStepStatus? extraction = ExtractionState(element, lane)?.Status;
+                    List<ProjectStepStatus> extractions = lane.Extractions.ConvertAll(extraction => ExtractionState(element, lane, extraction).Status);
                     work |= remux is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Analyzed or ProjectStepStatus.Superseded;
-                    work |= extraction is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded;
+                    work |= extractions.Exists(extraction => extraction is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded);
                     // La traduzione che attende glossario, revisione o ripresa è lavoro da fare con «Prosegui»; senza file Lang non parte mai
                     if (MatchOf(element, lane.Id).LangPath.Length > 0 && !IsExcluded(element, ResultLane(project)))
-                        work |= TranslationState(element, lane)?.Status is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.WaitingForUser;
-                    stuck |= extraction is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser;
+                        work |= lane.Translations.Exists(translation =>
+                            TranslationState(element, lane, translation).Status is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.WaitingForUser);
+                    stuck |= extractions.Exists(extraction => extraction is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser);
                 }
                 stuck |= StuckState(project, element) != null;
                 // A remux fatto resta lavoro il primo step in fondo acceso non ancora fatto
@@ -3828,14 +3888,17 @@ namespace RemuxForge.Web.Services.Toolbox
                         ProjectStepState state = StuckState(project, element);
                         ProjectLane lane = StepLanes(project).Find(item => item.Id == state.LaneId);
                         if (lane != null && state.Step is ProjectStepKind.Extraction or ProjectStepKind.Translation)
-                            return AppText.F(TEXT_PREFIX + ".waitingSubtitle", this.ElementLabel(element), lane.Translation.Settings.TargetLanguage);
+                            return AppText.F(TEXT_PREFIX + ".waitingSubtitle", this.ElementLabel(element),
+                                lane.Translations.Find(translation => MissingSubtitle(project, element, lane, translation)).Settings.TargetLanguage);
                         if (state.Step == ProjectStepKind.Remux)
                             return AppText.F(state.Status == ProjectStepStatus.WaitingForUser && MatchOf(element, lane.Id).LangPath.Length > 0 ? TEXT_PREFIX + ".waitingEditMap"
                                 : TEXT_PREFIX + ".waitingReason", this.ElementLabel(element), state.Reason);
                         return AppText.F(TEXT_PREFIX + ".waitingReason", this.ElementLabel(element), AppText.F(TEXT_PREFIX + ".stepReason", this.StepName(state), state.Reason));
                     }).ToList();
-                parts.AddRange(StepLanes(project).SelectMany(lane => project.Elements.Where(element => element.Included && MatchOf(element, lane.Id).LangPath.Length > 0 &&
-                    TranslationState(element, lane)?.Status == ProjectStepStatus.WaitingForUser).Select(element => StateOf(element, lane.Id, ProjectStepKind.Translation).Reason)).Distinct());
+                parts.AddRange(StepLanes(project).SelectMany(lane => lane.Translations.SelectMany(translation => project.Elements
+                    .Where(element => element.Included && MatchOf(element, lane.Id).LangPath.Length > 0)
+                    .Select(element => TranslationState(element, lane, translation)).Where(state => state.Status == ProjectStepStatus.WaitingForUser)
+                    .Select(state => state.Reason))).Distinct());
                 detail = parts.Count == 0 ? AppText.Count(TEXT_PREFIX + ".waitingAnalyzed", project.Elements.Count(element => RemuxLanes(project).Exists(lane =>
                     this.ElementsIn(project, lane, ProjectStepStatus.Analyzed).Contains(element)))) : string.Join(" · ", parts);
             }
@@ -3858,7 +3921,8 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 // Fra gli episodi fermi alla fine c'è anche quello con un'estrazione in errore, che non ha fermato il remux
                 stuck = string.Join(", ", project.Elements.Where(element => element.Included && (StuckState(project, element) != null ||
-                    StepLanes(project).Exists(lane => ExtractionState(element, lane)?.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser))).Select(this.ElementLabel));
+                    StepLanes(project).Exists(lane => lane.Extractions.Exists(extraction =>
+                        ExtractionState(element, lane, extraction).Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)))).Select(this.ElementLabel));
                 done = this.ElementsIn(project, ResultLane(project), ProjectStepStatus.Done).Count;
                 excluded = project.Elements.Count(element => element.Included && IsExcluded(element, ResultLane(project)));
             }
@@ -3886,9 +3950,10 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <param name="step">Step</param>
         /// <param name="status">Stato</param>
         /// <param name="reason">Motivo</param>
-        private static void SetState(ProjectElement element, string laneId, ProjectStepKind step, ProjectStepStatus status, string reason)
+        /// <param name="stepId">Estrazione o traduzione della corsia, vuoto per gli altri step</param>
+        private static void SetState(ProjectElement element, string laneId, ProjectStepKind step, ProjectStepStatus status, string reason, string stepId = "")
         {
-            ProjectStepState state = StateOf(element, laneId, step);
+            ProjectStepState state = StateOf(element, laneId, step, stepId);
             state.Status = status;
             state.Reason = reason;
             state.UpdatedAt = DateTimeOffset.Now;

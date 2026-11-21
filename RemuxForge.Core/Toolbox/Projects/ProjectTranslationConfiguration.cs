@@ -10,6 +10,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Proprietà
 
         /// <summary>
+        /// Identificativo dello step nella corsia
+        /// </summary>
+        public string Id { get; set; } = "";
+
+        /// <summary>
         /// Impostazione del lavoro, glossario caricato compreso
         /// </summary>
         public TranslationTaskSettings Settings { get; set; } = new TranslationTaskSettings();

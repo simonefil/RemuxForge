@@ -645,15 +645,15 @@ namespace RemuxForge.Web.Components.Pages
                 else if (session.CardId == ToolboxCatalog.TRACK_EXTRACTION_CARD_ID)
                 {
                     // La card mostra i video della corsia, con la scelta salvata
-                    this.ProjectOrchestrator.LoadExtractionCard(session.LaneId);
+                    this.ProjectOrchestrator.LoadExtractionCard(session.LaneId, session.StepId);
                 }
                 else if (session.CardId == ToolboxCatalog.SUBTITLE_TRANSLATION_CARD_ID)
                 {
                     // Configura mostra l'impostazione della corsia, l'episodio il lavoro di traduzione del Project
                     if (session.Mode == ProjectCardMode.Episode)
-                        this.ProjectOrchestrator.LoadTranslationTask(session.LaneId);
+                        this.ProjectOrchestrator.LoadTranslationTask(session.LaneId, session.StepId);
                     else
-                        this.ProjectOrchestrator.LoadTranslationCard(session.LaneId);
+                        this.ProjectOrchestrator.LoadTranslationCard(session.LaneId, session.StepId);
                 }
                 this.StateHasChanged();
             });

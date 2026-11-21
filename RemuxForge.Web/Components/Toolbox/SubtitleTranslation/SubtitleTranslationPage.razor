@@ -1109,7 +1109,7 @@
         ProjectCardSession session = this.ProjectCardContext.For(ToolboxCatalog.SUBTITLE_TRANSLATION_CARD_ID);
         if (session != null && session.Mode == ProjectCardMode.Episode)
         {
-            string fileId = this.ProjectOrchestrator.TranslationFileId(session.ElementId, session.LaneId);
+            string fileId = this.ProjectOrchestrator.TranslationFileId(session.ElementId, session.LaneId, session.StepId);
             if (fileId.Length > 0)
                 this._reviewFileId = fileId;
         }
@@ -1234,10 +1234,15 @@
         TranslationTaskSettings settings = this.Orchestrator.GetSettings();
         if (settings == null || settings.SourceLanguage.Length == 0 || settings.TargetLanguage.Length == 0)
             this.Notify(NotificationSeverity.Warning, title, AppText.T("web.toolbox.project.translationLanguagesRequired"));
-        else if (!this.ProjectOrchestrator.SaveTranslation(session.LaneId, settings))
-            this.Notify(NotificationSeverity.Warning, title, AppText.T("web.toolbox.project.translationStarted"));
-        else
+        else if (this.ProjectOrchestrator.SaveTranslation(session.LaneId, session.StepId, settings) is string stepId && stepId.Length > 0)
+        {
+            session.StepId = stepId;
             this.Notify(NotificationSeverity.Success, title, AppText.T("web.toolbox.project.translationSavedNotify"));
+        }
+        else
+        {
+            this.Notify(NotificationSeverity.Warning, title, AppText.T("web.toolbox.project.translationStarted"));
+        }
         return Task.CompletedTask;
     }
 
