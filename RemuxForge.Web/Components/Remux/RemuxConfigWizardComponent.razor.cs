@@ -125,6 +125,12 @@ namespace RemuxForge.Web.Components.Remux
                 this._focusSession = this.JsModule.InvokeAsync<IJSObjectReference>("focusRemuxDialog", this._content).AsTask();
                 await this._focusSession;
             }
+            // Dal Project i file sono già decisi: la lettura parte all'apertura, così il passo File mostra le coppie
+            if (firstRender && this.ProjectMode && !this.Draft.HasMatching)
+            {
+                await this.RefreshAsync();
+                if (!this._disposed) this.StateHasChanged();
+            }
             if (this._focusMuxCard is int card)
             {
                 this._focusMuxCard = null;

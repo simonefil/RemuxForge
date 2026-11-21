@@ -44,7 +44,7 @@
                         <Template Context="item"><CellText Text="@item.Elements.Count(element => element.Included).ToString(CultureInfo.CurrentCulture)" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="Project" Title="@AppText.T("web.toolbox.project.columnLanes")" Width="22%">
-                        <Template Context="item"><CellText Text="@LanesText(item)" /></Template>
+                        <Template Context="item"><CellText Text="@(string.Join(" · ", item.Lanes.Select((lane, index) => AppText.F("web.toolbox.project.lane", string.IsNullOrEmpty(lane.Language) ? (index + 1).ToString(CultureInfo.CurrentCulture) : lane.Language))))" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="Project" Title="@AppText.T("web.dashboard.status")" Width="24%">
                         <Template Context="item"><span class="rf-project-muted">—</span></Template>
@@ -201,8 +201,17 @@
                             </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="ProjectElement" Title="@Orchestrator.LaneLabel(firstLane)" Width="34%">
                                 <Template Context="element">
-                                    @{ ProjectLaneMatch match = ProjectOrchestrator.MatchOf(element, firstLane.Id); }
-                                    <RadzenDropDown TValue="string" Data="@ChoicesWith(choices, match.LangPath)" TextProperty="Name" ValueProperty="Path"
+                                    @{
+                                        ProjectLaneMatch match = ProjectOrchestrator.MatchOf(element, firstLane.Id);
+                                        // Il file abbinato a mano fuori dalla cartella della corsia resta fra quelli proposti
+                                        List<LangChoice> rowChoices = choices;
+                                        if (match.LangPath.Length > 0 && !choices.Exists(choice => choice.Path == match.LangPath))
+                                        {
+                                            rowChoices = new List<LangChoice>(choices);
+                                            rowChoices.Insert(0, new LangChoice(match.LangPath, Path.GetFileName(match.LangPath)));
+                                        }
+                                    }
+                                    <RadzenDropDown TValue="string" Data="@rowChoices" TextProperty="Name" ValueProperty="Path"
                                                     Value="@(match.LangPath.Length > 0 ? match.LangPath : null)" Disabled="@busy" AllowFiltering="true"
                                                     FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Placeholder="@AppText.T("web.common.choose")" Style="width:100%"
                                                     AriaLabel="@AppText.F("web.toolbox.project.chooseLang", Path.GetFileName(element.SourcePath))"
@@ -259,7 +268,12 @@
                                     }
                                     else
                                     {
-                                        <span class="rf-project-summary">@RemuxSummary(item.Remux)</span>
+                                        // Le righe del riepilogo del wizard, senza file e uscita che sono quelli del Project, su due righe
+                                        RemuxConfigurationDraft draft = new RemuxConfigurationDraft(item.Remux.Options, item.Remux.MuxKind, item.Remux.PresetName);
+                                        List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(item.Remux.Options))
+                                            .Where(row => row.Section != 1 && row.Section != 5)
+                                            .Select(row => row.Value.Replace(Environment.NewLine, " · ")).ToList();
+                                        <span class="rf-project-summary">@(string.Join(" · ", parts.Take(2)) + Environment.NewLine + string.Join(" · ", parts.Skip(2)))</span>
                                     }
                                 </Template>
                             </RadzenDataGridColumn>
@@ -533,48 +547,6 @@
             }, host);
         if (saved is bool done && done)
             this.Notify(NotificationSeverity.Success, title, AppText.T("web.toolbox.project.remuxSavedNotify"));
-    }
-
-    /// <summary>
-    /// Riepilogo della configurazione del remux nella riga dello step: le righe del riepilogo del wizard, senza file e uscita che
-    /// sono quelli del Project
-    /// </summary>
-    /// <param name="configuration">Configurazione salvata</param>
-    /// <returns>Riepilogo su due righe</returns>
-    private static string RemuxSummary(ProjectRemuxConfiguration configuration)
-    {
-        RemuxConfigurationDraft draft = new RemuxConfigurationDraft(configuration.Options, configuration.MuxKind, configuration.PresetName);
-        List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(configuration.Options))
-            .Where(row => row.Section != 1 && row.Section != 5)
-            .Select(row => row.Value.Replace(Environment.NewLine, " · ")).ToList();
-        return string.Join(" · ", parts.Take(2)) + Environment.NewLine + string.Join(" · ", parts.Skip(2));
-    }
-
-    /// <summary>
-    /// Corsie di un Project per l'elenco, con la lingua letta
-    /// </summary>
-    /// <param name="project">Project</param>
-    /// <returns>Corsie separate da un punto</returns>
-    private static string LanesText(Project project)
-    {
-        return string.Join(" · ", project.Lanes.Select((lane, index) =>
-            AppText.F("web.toolbox.project.lane", string.IsNullOrEmpty(lane.Language) ? (index + 1).ToString(CultureInfo.CurrentCulture) : lane.Language)));
-    }
-
-    /// <summary>
-    /// File proposti per una coppia: quelli della corsia più quello abbinato, se sta fuori dalla cartella
-    /// </summary>
-    /// <param name="choices">File della corsia</param>
-    /// <param name="current">File abbinato, vuoto se nessuno</param>
-    /// <returns>File proposti</returns>
-    private static List<LangChoice> ChoicesWith(List<LangChoice> choices, string current)
-    {
-        if (current.Length == 0 || choices.Exists(choice => choice.Path == current))
-            return choices;
-
-        List<LangChoice> result = new List<LangChoice>(choices);
-        result.Insert(0, new LangChoice(current, Path.GetFileName(current)));
-        return result;
     }
 
     #endregion
