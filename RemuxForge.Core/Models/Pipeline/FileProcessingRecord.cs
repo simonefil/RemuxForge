@@ -58,6 +58,7 @@ namespace RemuxForge.Core.Models
             this.Status = FileStatus.Pending;
             this.ManualAudioDelayMs = 0;
             this.ManualSubDelayMs = 0;
+            this.ExternalSubtitles = new List<ExternalSubtitle>();
             this.AnalysisLog = new List<string>();
             this.ErrorMessage = "";
             this.SourceFilePath = "";
@@ -279,7 +280,8 @@ namespace RemuxForge.Core.Models
             bool wasSelectionSkip = this.SkippedByTrackSelection;
             // Un record saltato per altri motivi non diventa uno skip derivato e non viene riattivato.
             if (this.Status == FileStatus.Skipped && !wasSelectionSkip) return;
-            this.SkippedByTrackSelection = noLangTracks;
+            // Un sottotitolo esterno basta a rendere la coppia elaborabile
+            this.SkippedByTrackSelection = noLangTracks && this.ExternalSubtitles.Count == 0;
             if (this.SkippedByTrackSelection && (this.Status != FileStatus.Skipped || wasSelectionSkip))
             {
                 this.ResetDerivedState();
@@ -440,6 +442,11 @@ namespace RemuxForge.Core.Models
         /// Override delay sottotitoli per-file impostato dall'utente nella UI
         /// </summary>
         public int ManualSubDelayMs { get; set; }
+
+        /// <summary>
+        /// Sottotitoli esterni abbinati all'episodio: ingresso del mux come i ritardi manuali, l'analisi non li azzera
+        /// </summary>
+        public List<ExternalSubtitle> ExternalSubtitles { get; set; }
 
         /// <summary>
         /// Log catturato durante l'analisi del file

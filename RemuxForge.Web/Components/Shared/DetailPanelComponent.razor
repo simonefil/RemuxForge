@@ -79,6 +79,16 @@
                         {
                             @TrackGroup(AppText.T("web.detail.importTracks"), _builder.FormatImportedAudioTrackList(Record.ImportedAudioTracks, Record.AudioProcessingPreview, Options), Utils.FormatTrackList(Record.ImportedSubTracks))
                         }
+                        @if (Record.ExternalSubtitles.Count > 0)
+                        {
+                            <div class="detail-card">
+                                <div class="detail-card-title">@AppText.T("web.detail.externalSubtitles")</div>
+                                @foreach (ExternalSubtitle external in Record.ExternalSubtitles)
+                                {
+                                    @PropertyRow(external.Language, System.IO.Path.GetFileName(external.FilePath) + " · " + AppText.T("web.remux.externalSubtitleTimeBase." + external.TimeBase))
+                                }
+                            </div>
+                        }
                         @if (hasFinalTrackPlan)
                         {
                             @TrackGroup(AppText.T("web.detail.finalResult"), _builder.FormatResultAudioTrackList(Record, Options, filterAudio), Utils.FormatResultTrackList(Record.SourceSubTracks, Record.KeptSourceSubIds, Record.ImportedSubTracks, "", filterSub))

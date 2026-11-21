@@ -68,6 +68,8 @@ namespace RemuxForge.Web.Components.Remux
         };
         private static readonly string[] AudioFormats = { "flac", "lpcm", "aac", "opus", "ac3" };
         private static readonly string[] AudioScopes = { "disabled", "lang", "all" };
+        private static readonly string[] ExternalTimeBases = { Options.EXTERNAL_SUBTITLE_BASE_SOURCE, Options.EXTERNAL_SUBTITLE_BASE_LANG };
+        private bool HasLang => !string.IsNullOrWhiteSpace(this.O.LanguageFolder);
         private static readonly string[] GainModes = { "none", "peak", "fixed" };
         private IEnumerable<string> ProfileNames => AppSettingsService.Instance.Settings.EncodingProfiles.Select(p => p.Name);
         private string GainMode => this.O.AudioPeakNormalize ? "peak" : this.O.AudioFixedGain ? "fixed" : "none";
@@ -288,6 +290,12 @@ namespace RemuxForge.Web.Components.Remux
         private void ChangeInput(int field, string path)
         {
             if (this.CannotEdit) return;
+            if (field == 3)
+            {
+                // La cartella dei sottotitoli esterni non cambia la lettura dei video: si riabbina e basta
+                this.Edit(() => { this.O.ExternalSubtitleFolder = path ?? ""; this.Draft.RefreshExternalSubtitles(); });
+                return;
+            }
             if (field == 0) this.O.SourceFolder = path;
             else if (field == 1) this.O.LanguageFolder = path;
             else this.O.DestinationFolder = path;
@@ -308,8 +316,8 @@ namespace RemuxForge.Web.Components.Remux
         private async Task Browse(int field)
         {
             if (this.CannotEdit) return;
-            string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, field == 0 ? this.O.SourceFolder : field == 1 ? this.O.LanguageFolder : this.O.DestinationFolder,
-                field != 2, true, new List<string>(MediaContainerFormats.Extensions));
+            string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, field == 0 ? this.O.SourceFolder : field == 1 ? this.O.LanguageFolder : field == 3 ? this.O.ExternalSubtitleFolder : this.O.DestinationFolder,
+                field < 2, true, new List<string>(MediaContainerFormats.Extensions));
             if (path != null && !this._disposed) this.ChangeInput(field, path);
         }
 
@@ -671,13 +679,15 @@ namespace RemuxForge.Web.Components.Remux
         {
             yield return (0, AppText.T("web.remux.muxKind"), MuxLabel(this.Draft.MuxKind));
             string files = AppText.Count("web.remux.summary.pairs", this.Draft.HasCurrentSnapshot ? this.Draft.Snapshot.MatchedPairs : 0) + Environment.NewLine +
-                "Source: " + this.O.SourceFolder + Environment.NewLine + "Lang: " + this.Draft.PreviewRequest().LangPath;
+                "Source: " + this.O.SourceFolder + Environment.NewLine + "Lang: " + this.Draft.PreviewRequest().LangPath +
+                (string.IsNullOrWhiteSpace(this.O.ExternalSubtitleFolder) ? "" : Environment.NewLine + AppText.T("web.remux.label.externalSubtitles") + ": " + this.O.ExternalSubtitleFolder);
             yield return (1, AppText.T("web.remux.summary.files"), files);
             string tracks = this.Draft.Advanced
                 ? AppText.T("web.remux.advanced") + (this.InventoryReady ? Environment.NewLine + this.ProcessCountsText : "")
                 : Join(new[]
                 {
-                    AppText.T("web.remux.summary.import") + " " + ListOrAll(this.O.TargetLanguage),
+                    // Il remux del solo Source con i sottotitoli esterni non importa nulla dal Lang
+                    this.O.TargetLanguage.Count == 0 && !string.IsNullOrWhiteSpace(this.O.ExternalSubtitleFolder) ? "" : AppText.T("web.remux.summary.import") + " " + ListOrAll(this.O.TargetLanguage),
                     this.O.AudioCodec.Count > 0 ? AppText.T("web.remux.label.audioCodec") + " " + string.Join(", ", this.O.AudioCodec) : "",
                     this.O.SubOnly ? AppText.T("web.config.toggle.subOnly") : "", this.O.AudioOnly ? AppText.T("web.config.toggle.audioOnly") : ""
                 }) + Environment.NewLine + Join(new[]

@@ -249,8 +249,9 @@ namespace RemuxForge.Core.Pipeline
 
             if (!this._needsMerge)
             {
-                // Senza merge non servono confronti tra file e il record può essere completato subito
-                return this.MarkAnalyzedAndFinalize(record, 0, false, AppText.T("remux.pipeline.analysisCompletedNoMerge"));
+                // Senza merge non servono confronti tra file e il record può essere completato subito; il comando serve
+                // comunque al remux del solo Source, per esempio con i sottotitoli esterni
+                return this.MarkAnalyzedAndFinalize(record, 0, true, AppText.T("remux.pipeline.analysisCompletedNoMerge"));
             }
 
             // Nel merge serve anche il contesto temporale e delle tracce del file lingua

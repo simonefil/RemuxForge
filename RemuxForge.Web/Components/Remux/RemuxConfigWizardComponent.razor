@@ -1,6 +1,7 @@
 @using System.Linq
 @using System.IO
 @using System.Threading.Tasks
+@using RemuxForge.Web.Components.Toolbox
 @implements IDisposable
 @implements IAsyncDisposable
 
@@ -85,7 +86,7 @@
                             <RadzenTextBox Name="SourceFolder" Value="@O.SourceFolder" Change="@(v => ChangeInput(0, v))" Disabled="@EditingLocked" Style="width:100%" />
                             <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@EditingLocked" Click="@(() => Browse(0))" />
                         </RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.lang")" Required="@_sourceIsFile" Field="LanguageFolder" HelpKey="language">
+                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.lang")" Required="@(_sourceIsFile && string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder))" Field="LanguageFolder" HelpKey="language">
                             <RadzenTextBox Name="LanguageFolder" Value="@O.LanguageFolder" Change="@(v => ChangeInput(1, v))" Disabled="@EditingLocked" Style="width:100%" />
                             <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@EditingLocked" Click="@(() => Browse(1))" />
                         </RemuxFieldComponent>
@@ -95,6 +96,24 @@
                         <RemuxFieldComponent Label="@AppText.T("web.remux.label.matchPattern")" Field="MatchPattern" HelpKey="match" Note="@(_sourceIsFile ? AppText.T("web.remux.matchPatternFile") : "")">
                             <RadzenTextBox Name="MatchPattern" Value="@O.MatchPattern" Change="@(v => Edit(() => { O.MatchPattern = v; InvalidatePreview(); }))" Disabled="@(EditingLocked || _sourceIsFile)" Style="width:100%" />
                         </RemuxFieldComponent>
+                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitles")" Field="ExternalSubtitleFolder" HelpKey="externalSubtitles">
+                            <RadzenTextBox Name="ExternalSubtitleFolder" Value="@O.ExternalSubtitleFolder" Change="@(v => ChangeInput(3, v))" Disabled="@EditingLocked" Style="width:100%" />
+                            <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@EditingLocked" Click="@(() => Browse(3))" />
+                        </RemuxFieldComponent>
+                        @if (!string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder))
+                        {
+                            <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitleTimeBase")" Component="ExternalSubtitleTimeBase" HelpKey="externalSubtitleTimeBase">
+                                <RadzenDropDown TValue="string" Name="ExternalSubtitleTimeBase" Data="@ExternalTimeBases" Value="@(HasLang ? O.ExternalSubtitleTimeBase : Options.EXTERNAL_SUBTITLE_BASE_SOURCE)" Disabled="@(EditingLocked || !HasLang)"
+                                                Change="@(v => Edit(() => { O.ExternalSubtitleTimeBase = (string)v; Draft.RefreshExternalSubtitles(); }))" Style="width:100%">
+                                    <Template Context="timeBase">@AppText.T("web.remux.externalSubtitleTimeBase." + timeBase)</Template>
+                                    <ValueTemplate Context="timeBase">@AppText.T("web.remux.externalSubtitleTimeBase." + timeBase)</ValueTemplate>
+                                </RadzenDropDown>
+                            </RemuxFieldComponent>
+                            <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitleCharset")" Component="ExternalSubtitleCharset" HelpKey="externalSubtitleCharset">
+                                <RadzenDropDown TValue="string" Name="ExternalSubtitleCharset" Data="@SubtitleCharsets.Choices" TextProperty="Value" ValueProperty="Key" Value="@O.ExternalSubtitleCharset"
+                                                Disabled="@EditingLocked" Change="@(v => Edit(() => O.ExternalSubtitleCharset = (string)v))" Style="width:100%" />
+                            </RemuxFieldComponent>
+                        }
                         <RadzenButton Text="@AppText.T(Draft.HasCurrentSnapshot ? "web.remux.refresh" : "web.remux.read")" Icon="refresh" Variant="Variant.Outlined" Click="RefreshAsync" Disabled="@(EditingLocked || _reading)" />
                         @if (_reading)
                         {
@@ -104,6 +123,14 @@
                         @if (Draft.HasCurrentSnapshot)
                         {
                             <RadzenText>@AppText.Count("web.remux.matchCounts", Draft.Snapshot.Pairs.Count, AppText.Count("web.remux.summary.pairs", Draft.Snapshot.MatchedPairs), Draft.Snapshot.Pairs.Count - Draft.Snapshot.MatchedPairs)</RadzenText>
+                            @if (!string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder))
+                            {
+                                <RadzenText>@AppText.F("web.remux.externalSubtitlesCounts", Draft.ExternalMatch.MatchedCount, Draft.ExternalMatch.Unmatched.Count)</RadzenText>
+                                @if (Draft.ExternalMatch.Unmatched.Count > 0)
+                                {
+                                    <RadzenText>@string.Join(", ", Draft.ExternalMatch.Unmatched)</RadzenText>
+                                }
+                            }
                             @foreach (RemuxPreviewError error in Draft.Snapshot.Errors)
                             {
                                 <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false">@error.FilePath — @error.Message</RadzenAlert>
@@ -161,7 +188,7 @@
                         else if (!Draft.Advanced)
                         {
                             <RadzenPanel Text="@AppText.T("web.remux.importLang")" AllowCollapse="false">
-                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.targetLanguage")" Required="true" Field="TargetLanguage" HelpKey="target">
+                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.targetLanguage")" Required="@string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder)" Field="TargetLanguage" HelpKey="target">
                                     <LanguageChipsComponent Label="@AppText.T("web.remux.label.targetLanguage")" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" Values="@O.TargetLanguage" ValuesChanged="@(v => Edit(() => O.TargetLanguage = v))" />
                                 </RemuxFieldComponent>
                                 <RemuxFieldComponent Label="@AppText.T("web.remux.label.audioCodec")" Field="AudioCodec" HelpKey="audioCodec">

@@ -53,7 +53,7 @@ namespace RemuxForge.Core.Pipeline
         public void Build(FileProcessingRecord record, Options options, MkvToolsService mkvService, Func<string, MkvFileInfo> fileInfoProvider, bool needsMerge, bool needsRemux, string[] codecPatterns, string[] sourceAudioCodecPatterns, string ffmpegPath)
         {
             record.MergeCommand = "";
-            if (record.ExplicitTrackSelection != null && !record.ExplicitTrackSelection.HasLangTracks)
+            if (record.ExplicitTrackSelection != null && !record.ExplicitTrackSelection.HasLangTracks && record.ExternalSubtitles.Count == 0)
             {
                 record.ApplyTrackSelection(record.ExplicitTrackSelection);
                 return;
@@ -102,7 +102,7 @@ namespace RemuxForge.Core.Pipeline
                 filterSourceAudio = resolved.FilterSourceAudio;
                 filterSourceSubs = resolved.FilterSourceSubs;
 
-                hasWork = needsMerge ? (audioTracks.Count > 0 || subtitleTracks.Count > 0) : needsRemux;
+                hasWork = needsMerge ? (audioTracks.Count > 0 || subtitleTracks.Count > 0 || record.ExternalSubtitles.Count > 0) : needsRemux;
                 if (needsMerge && langTracks != null && !hasWork && options.SkipPairsWithoutSelectedLangTracks)
                 {
                     record.ApplySelectionSkip(true);
@@ -160,6 +160,15 @@ namespace RemuxForge.Core.Pipeline
                         // In anteprima i capitoli lang non vengono letti: il segnaposto mostra dove entrerà l'XML ricalcolato
                         mergeReq.ReplaceSourceChapters = true;
                         mergeReq.ChaptersFile = "<lang-chapters.xml>";
+                    }
+                    // Gli esterni da riscrivere entrano come segnaposto, come i sottotitoli Lang della EditMap
+                    for (int externalIndex = 0; externalIndex < record.ExternalSubtitles.Count; externalIndex++)
+                    {
+                        ExternalSubtitle external = record.ExternalSubtitles[externalIndex];
+                        TrackInfo externalTrack = external.ToTrack(-(externalIndex + 1));
+                        mergeReq.ExternalSubtitles.Add(external.FollowsLang && ((record.DeepAnalysisApplied && record.DeepAnalysisMap != null && record.DeepAnalysisMap.Operations.Count > 0) || options.SubtitleCanvasRewrite)
+                            ? new MergeExternalSubtitle("<processed-subtitle:external-" + (externalIndex + 1) + ">", externalTrack, true, "")
+                            : new MergeExternalSubtitle(external.FilePath, externalTrack, external.FollowsLang, external.CommandCharset()));
                     }
                     mergeArgs = mkvService.BuildMergeArguments(mergeReq);
 

@@ -1,3 +1,4 @@
+using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media;
@@ -67,7 +68,8 @@ namespace RemuxForge.Core.Pipeline
             bool singleFileMode = File.Exists(options.SourceFolder);
             // Percorso Lang vuoto: la pipeline lo riempie con la cartella Source e ogni file si abbina soltanto a sé stesso
             // Lang e Source si confrontano come cartelle sul disco, non come testo (D22)
-            bool selfPairing = !singleFileMode && (string.IsNullOrEmpty(options.LanguageFolder) || PathIdentity.IsSame(options.SourceFolder, options.LanguageFolder));
+            // Un Source a file singolo senza Lang (remux del solo Source) si abbina anch'esso a sé stesso
+            bool selfPairing = string.IsNullOrEmpty(options.LanguageFolder) || (!singleFileMode && PathIdentity.IsSame(options.SourceFolder, options.LanguageFolder));
 
             this._log(LogSection.General, LogLevel.Success, AppText.Count("remux.pipeline.sourceFilesFound", sourceFiles.Count, extList));
 
@@ -173,6 +175,63 @@ namespace RemuxForge.Core.Pipeline
             }
 
             return records;
+        }
+
+        /// <summary>
+        /// Abbina i sottotitoli esterni della cartella indicata nelle opzioni agli episodi, con il pattern dei video. Con un
+        /// Source a file singolo tutti i sottotitoli vanno a quell'episodio. La lingua viene dal suffisso .lingua.estensione
+        /// </summary>
+        /// <param name="options">Opzioni con cartella, pattern, ricorsione e codifica</param>
+        /// <param name="sourceFilePaths">File Source degli episodi</param>
+        /// <param name="timeBase">Base temporale dei sottotitoli</param>
+        /// <returns>Sottotitoli per episodio e file rimasti senza episodio</returns>
+        public ExternalSubtitleMatch MatchExternalSubtitles(Options options, IEnumerable<string> sourceFilePaths, string timeBase)
+        {
+            ExternalSubtitleMatch result = new ExternalSubtitleMatch();
+            Dictionary<string, string> sourceByEpisode = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            List<string> sources = new List<string>(sourceFilePaths);
+            bool singleFileMode = File.Exists(options.SourceFolder);
+            if (string.IsNullOrEmpty(options.ExternalSubtitleFolder) || !Directory.Exists(options.ExternalSubtitleFolder))
+                return result;
+
+            foreach (string source in sources)
+            {
+                string episodeId = this.GetEpisodeIdentifier(Path.GetFileName(source), options.MatchPattern);
+                if (episodeId.Length > 0 && !sourceByEpisode.ContainsKey(episodeId)) sourceByEpisode[episodeId] = source;
+            }
+
+            List<string> files = new List<string>(Directory.EnumerateFiles(options.ExternalSubtitleFolder, "*",
+                options.Recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly));
+            files.Sort(StringComparer.Ordinal);
+            foreach (string file in files)
+            {
+                string codec = ExternalSubtitle.CodecForExtension(Path.GetExtension(file));
+                if (codec.Length == 0) continue;
+                string name = Path.GetFileName(file);
+                string target = "";
+                if (singleFileMode && sources.Count == 1) target = sources[0];
+                else if (!singleFileMode) sourceByEpisode.TryGetValue(this.GetEpisodeIdentifier(name, options.MatchPattern), out target);
+                if (string.IsNullOrEmpty(target))
+                {
+                    result.Unmatched.Add(name);
+                    continue;
+                }
+
+                // Il suffisso di lingua è come lo scrivono estrazione ed export della traduzione: nome.ita.srt
+                string stem = Path.GetFileNameWithoutExtension(name);
+                int dot = stem.LastIndexOf('.');
+                string language = dot >= 0 && LanguageValidator.TryNormalizeToIso6392(stem.Substring(dot + 1), out string normalized) ? normalized : "und";
+                result.Add(target, new ExternalSubtitle
+                {
+                    FilePath = file,
+                    Language = language,
+                    TimeBase = timeBase,
+                    Codec = codec,
+                    Charset = options.ExternalSubtitleCharset
+                });
+            }
+
+            return result;
         }
 
         #endregion

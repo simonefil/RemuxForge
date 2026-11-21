@@ -355,7 +355,7 @@ namespace RemuxForge.Core.Pipeline
             result.CurrentSection = "Configuration";
             this._needsMerge = this._opts.ExplicitTrackSelection != null || (this._opts.TargetLanguage?.Count > 0);
             this._needsFilter = (this._opts.KeepSourceAudioLangs?.Count > 0 || this._opts.KeepSourceAudioCodec?.Count > 0 || this._opts.KeepSourceSubtitleLangs?.Count > 0);
-            this._needsRemux = (this._needsMerge || this._needsFilter || !string.IsNullOrEmpty(this._opts.AudioFormat));
+            this._needsRemux = (this._needsMerge || this._needsFilter || !string.IsNullOrEmpty(this._opts.AudioFormat) || !string.IsNullOrEmpty(this._opts.ExternalSubtitleFolder));
             this._needsEncode = !string.IsNullOrEmpty(this._opts.EncodingProfileName);
 
             // Modalità singola sorgente per merge
@@ -607,12 +607,14 @@ namespace RemuxForge.Core.Pipeline
         /// <summary>
         /// Scansiona le cartelle e crea la lista di record
         /// </summary>
+        /// <param name="pairWithLang">True per abbinare ogni Source al suo Lang anche senza merge, come la configurazione
+        /// applicata dalla UI: il remux del solo Source si abbina a sé stesso</param>
         /// <returns>Lista di record per i file trovati</returns>
-        public List<FileProcessingRecord> ScanFiles()
+        public List<FileProcessingRecord> ScanFiles(bool pairWithLang)
         {
             this.ResetScanArtifactsAfterCommit();
             PipelineFileScanner scanner = new PipelineFileScanner(this.Log);
-            List<FileProcessingRecord> records = scanner.Scan(this._opts, this._needsMerge);
+            List<FileProcessingRecord> records = scanner.Scan(this._opts, this._needsMerge || pairWithLang);
             this.ApplyTrackSelections(records);
             return records;
         }
@@ -621,6 +623,12 @@ namespace RemuxForge.Core.Pipeline
         public void ApplyTrackSelections(IEnumerable<FileProcessingRecord> records)
         {
             Dictionary<string, RemuxPairTrackSelection> selections = new Dictionary<string, RemuxPairTrackSelection>(StringComparer.Ordinal);
+            // I sottotitoli esterni sono un ingresso della coppia: si riabbinano a ogni applicazione, prima dell'idoneità.
+            // Senza merge non c'è Lang e la base temporale è quella del Source
+            ExternalSubtitleMatch externals = new PipelineFileScanner(this.Log).MatchExternalSubtitles(this._opts, records.Select(record => record.SourceFilePath),
+                this._needsMerge ? this._opts.ExternalSubtitleTimeBase : Options.EXTERNAL_SUBTITLE_BASE_SOURCE);
+            foreach (FileProcessingRecord record in records)
+                record.ExternalSubtitles = externals.For(record.SourceFilePath);
             if (this._opts.ExplicitTrackSelection != null)
                 foreach (RemuxPairTrackSelection selection in this._opts.ExplicitTrackSelection.Pairs) selections.Add(selection.PairKey, selection);
             foreach (FileProcessingRecord record in records)
@@ -969,6 +977,8 @@ namespace RemuxForge.Core.Pipeline
             Dictionary<int, string> convertedSourceTracks = new Dictionary<int, string>();
             Dictionary<int, string> convertedLangTracks = new Dictionary<int, string>();
             Dictionary<int, string> processedLangSubTracks = new Dictionary<int, string>();
+            Dictionary<int, string> processedExternalSubs = new Dictionary<int, string>();
+            List<MergeExternalSubtitle> externalSubtitles = new List<MergeExternalSubtitle>();
             HashSet<int> audioDelayBypassedLangIds = new HashSet<int>();
             Dictionary<int, TrackInfo> processedSourceAudioInfo = new Dictionary<int, TrackInfo>();
             Dictionary<int, TrackInfo> processedLangAudioInfo = new Dictionary<int, TrackInfo>();
@@ -996,7 +1006,7 @@ namespace RemuxForge.Core.Pipeline
                     record.Fail(LogSection.Merge, AppText.T("remux.pipeline.langTracksReadFailed"));
                     done = true;
                 }
-                else if (audioTracks.Count == 0 && subtitleTracks.Count == 0)
+                else if (audioTracks.Count == 0 && subtitleTracks.Count == 0 && record.ExternalSubtitles.Count == 0)
                 {
                     // Nessuna traccia corrispondente
                     ConsoleHelper.Write(LogSection.Merge, LogLevel.Info, AppText.T("remux.pipeline.noMatchingTracksFound"));
@@ -1097,6 +1107,12 @@ namespace RemuxForge.Core.Pipeline
                     done = !new PipelineLangChaptersBuilder().Build(record, media, sourceDurationNs, effectiveSubDelay, stretchFactor, mkvExtractPath, AppSettingsService.Instance.GetTempFolder(), out langChaptersFile);
                 }
 
+                // Sottotitoli esterni: un file sparito o illeggibile ferma il mux con il motivo
+                if (!done && record.ExternalSubtitles.Count > 0)
+                {
+                    done = !new PipelineExternalSubtitlePreparer(this._toolPathResolver).Prepare(record, media, this._opts, this._ffmpegPath, processedExternalSubs, externalSubtitles);
+                }
+
                 // Costruzione e esecuzione merge
                 if (!done)
                 {
@@ -1134,6 +1150,7 @@ namespace RemuxForge.Core.Pipeline
                     mergeReq.ProcessedLangSubTracks = processedLangSubTracks;
                     mergeReq.ReplaceSourceChapters = this._opts.CopyLangChapters && this._needsMerge;
                     mergeReq.ChaptersFile = langChaptersFile;
+                    mergeReq.ExternalSubtitles = externalSubtitles;
                     mergeArgs = this._mkvService.BuildMergeArguments(mergeReq);
 
                     // Aggiorna comando nel record dai mergeArgs effettivi
@@ -1174,6 +1191,8 @@ namespace RemuxForge.Core.Pipeline
                 foreach (KeyValuePair<int, string> kvp in convertedLangTracks)
                     FileHelper.DeleteTempFile(kvp.Value);
                 foreach (KeyValuePair<int, string> kvp in processedLangSubTracks)
+                    FileHelper.DeleteTempSubtitleFile(kvp.Value);
+                foreach (KeyValuePair<int, string> kvp in processedExternalSubs)
                     FileHelper.DeleteTempSubtitleFile(kvp.Value);
                 if (langChaptersFile.Length > 0)
                     FileHelper.DeleteTempFile(langChaptersFile);

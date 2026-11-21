@@ -594,6 +594,32 @@ namespace RemuxForge.Core.Media.Mkv
                 }
             }
 
+            // Sottotitoli esterni: sulla base del Lang ricevono ritardo e stretch dei sottotitoli Lang, sulla base del Source entrano come sono
+            for (int i = 0; i < req.ExternalSubtitles.Count; i++)
+            {
+                MergeExternalSubtitle external = req.ExternalSubtitles[i];
+                mkvArgs.Add("-D");
+                mkvArgs.Add("-A");
+                if (external.FollowsLang && (req.SubDelayMs != 0 || !string.IsNullOrEmpty(req.SubtitleStretchFactor)))
+                {
+                    syncValue = "0:" + req.SubDelayMs;
+                    if (!string.IsNullOrEmpty(req.SubtitleStretchFactor))
+                    {
+                        syncValue = syncValue + "," + req.SubtitleStretchFactor;
+                    }
+                    mkvArgs.Add("--sync");
+                    mkvArgs.Add(syncValue);
+                }
+
+                AddStandaloneTrackMetadata(mkvArgs, external.Track);
+                if (!string.IsNullOrEmpty(external.Charset))
+                {
+                    mkvArgs.Add("--sub-charset");
+                    mkvArgs.Add("0:" + external.Charset);
+                }
+                mkvArgs.Add(external.FilePath);
+            }
+
             // Capitoli ricalcolati dal file lingua (opzione globale dell'output)
             if (!string.IsNullOrEmpty(req.ChaptersFile))
             {

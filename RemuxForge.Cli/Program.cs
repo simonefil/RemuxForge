@@ -170,7 +170,7 @@ namespace RemuxForge.Cli
                 PrintConfiguration(opts, pipeline.CodecPatterns);
 
                 // Scan file
-                records = pipeline.ScanFiles();
+                records = pipeline.ScanFiles(false);
 
                 // Analizza e processa ogni file, fino all'interruzione
                 for (int i = 0; i < records.Count && !cancellation.IsCancellationRequested; i++)

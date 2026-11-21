@@ -105,6 +105,27 @@ namespace RemuxForge.Core.Subtitles
             return result;
         }
 
+        /// <summary>
+        /// Applica l'EditMap a un sottotitolo esterno, leggendolo dal suo file senza estrazione; il file dell'utente resta com'è
+        /// </summary>
+        /// <param name="subtitle">Sottotitolo esterno</param>
+        /// <param name="editMap">Edit map da applicare</param>
+        /// <param name="label">Etichetta temporanea</param>
+        /// <param name="emptyTrack">True se l'edit map elimina tutti i cue</param>
+        /// <returns>Path del file temporaneo riscritto, vuoto se non applicabile</returns>
+        public string ApplyExternal(ExternalSubtitle subtitle, EditMap editMap, string label, out bool emptyTrack)
+        {
+            string outputBase = Path.Combine(this._tempFolder, label + "_deep_ext_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            emptyTrack = false;
+            if (subtitle.Codec == ExternalSubtitle.CODEC_SRT)
+                return this.RewriteText(subtitle.ReadText(), editMap, outputBase + ".srt", true, out emptyTrack);
+            if (subtitle.Codec == ExternalSubtitle.CODEC_ASS)
+                return this.RewriteText(subtitle.ReadText(), editMap, outputBase + ".ass", false, out emptyTrack);
+            if (subtitle.Codec == ExternalSubtitle.CODEC_PGS)
+                return this.RewritePgs(subtitle.FilePath, outputBase + ".sup", editMap, out emptyTrack);
+            return this.RewriteVobSub(subtitle.FilePath, outputBase + ".idx", editMap, out emptyTrack);
+        }
+
         #endregion
 
         #region Metodi privati - Formati testuali
@@ -127,7 +148,6 @@ namespace RemuxForge.Core.Subtitles
             string outputFile = Path.Combine(this._tempFolder, label + "_deep_t" + trackId + "_" + Guid.NewGuid().ToString("N").Substring(0, 8) + extension);
             string codec = srt ? "srt" : "ass";
             string content;
-            string rewritten;
             ProcessResult processResult;
             emptyTrack = false;
 
@@ -157,6 +177,23 @@ namespace RemuxForge.Core.Subtitles
             }
 
             content = File.ReadAllText(inputFile);
+            FileHelper.DeleteTempFile(inputFile);
+            return this.RewriteText(content, editMap, outputFile, srt, out emptyTrack);
+        }
+
+        /// <summary>
+        /// Riscrive i timestamp di un sottotitolo testuale già letto e produce il file temporaneo muxabile
+        /// </summary>
+        /// <param name="content">Contenuto SRT o ASS/SSA</param>
+        /// <param name="editMap">Edit map da applicare</param>
+        /// <param name="outputFile">File temporaneo da scrivere</param>
+        /// <param name="srt">True per SRT, false per ASS/SSA</param>
+        /// <param name="emptyTrack">True se l'edit map elimina tutti i cue</param>
+        /// <returns>Path del sottotitolo riscritto, oppure stringa vuota</returns>
+        private string RewriteText(string content, EditMap editMap, string outputFile, bool srt, out bool emptyTrack)
+        {
+            string rewritten;
+            emptyTrack = false;
             if (srt)
             {
                 // SRT e ASS hanno parser separati per preservare il formato nativo dei timestamp
@@ -172,23 +209,17 @@ namespace RemuxForge.Core.Subtitles
             if (!this.ContainsTextCue(rewritten, srt))
             {
                 emptyTrack = true;
-                FileHelper.DeleteTempFile(inputFile);
-                return result;
+                return "";
             }
 
             File.WriteAllText(outputFile, rewritten, new UTF8Encoding(false));
-            FileHelper.DeleteTempFile(inputFile);
-
             if (this.ValidateSubtitleFile(outputFile))
             {
-                result = outputFile;
-            }
-            else
-            {
-                FileHelper.DeleteTempFile(outputFile);
+                return outputFile;
             }
 
-            return result;
+            FileHelper.DeleteTempFile(outputFile);
+            return "";
         }
 
         #endregion
@@ -216,19 +247,30 @@ namespace RemuxForge.Core.Subtitles
                 return result;
             }
 
+            result = this.RewritePgs(inputFile, outputFile, editMap, out emptyTrack);
+            FileHelper.DeleteTempFile(inputFile);
+            return result;
+        }
+
+        /// <summary>
+        /// Riscrive un file PGS mantenendo il payload bitmap originale
+        /// </summary>
+        /// <param name="inputFile">SUP da leggere, che resta com'è</param>
+        /// <param name="outputFile">SUP temporaneo da scrivere</param>
+        /// <param name="editMap">Edit map da applicare</param>
+        /// <param name="emptyTrack">True se l'edit map elimina tutti i display-set</param>
+        /// <returns>Path del file SUP riscritto, oppure stringa vuota</returns>
+        private string RewritePgs(string inputFile, string outputFile, EditMap editMap, out bool emptyTrack)
+        {
             // Il rewriter modifica solo timestamp/segmenti PGS; le immagini non vengono ricodificate
             PgsSubtitleTimelineRewriter rewriter = new PgsSubtitleTimelineRewriter();
             if (rewriter.Rewrite(inputFile, outputFile, editMap, out emptyTrack) && !emptyTrack && File.Exists(outputFile) && this.ValidateSubtitleFile(outputFile))
             {
-                result = outputFile;
-            }
-            else
-            {
-                FileHelper.DeleteTempFile(outputFile);
+                return outputFile;
             }
 
-            FileHelper.DeleteTempFile(inputFile);
-            return result;
+            FileHelper.DeleteTempFile(outputFile);
+            return "";
         }
 
         /// <summary>
@@ -246,7 +288,6 @@ namespace RemuxForge.Core.Subtitles
             string inputIdx = Path.Combine(this._tempFolder, label + "_sub_t" + trackId + "_src_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".idx");
             string inputSub = Path.ChangeExtension(inputIdx, ".sub");
             string outputIdx = Path.Combine(this._tempFolder, label + "_deep_t" + trackId + "_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".idx");
-            string outputSub = Path.ChangeExtension(outputIdx, ".sub");
             emptyTrack = false;
 
             if (!this.ExtractWithMkvExtract(langFile, trackId, inputIdx) || !File.Exists(inputSub))
@@ -256,21 +297,32 @@ namespace RemuxForge.Core.Subtitles
                 return result;
             }
 
-            // IDX contiene i timestamp, SUB contiene i pacchetti bitmap: entrambi vanno mantenuti allineati
-            VobSubSubtitleTimelineRewriter rewriter = new VobSubSubtitleTimelineRewriter();
-            if (rewriter.Rewrite(inputIdx, inputSub, outputIdx, outputSub, editMap, out emptyTrack) && !emptyTrack && this.ValidateSubtitleFile(outputIdx))
-            {
-                result = outputIdx;
-            }
-            else
-            {
-                FileHelper.DeleteTempFile(outputIdx);
-                FileHelper.DeleteTempFile(outputSub);
-            }
-
+            result = this.RewriteVobSub(inputIdx, outputIdx, editMap, out emptyTrack);
             FileHelper.DeleteTempFile(inputIdx);
             FileHelper.DeleteTempFile(inputSub);
             return result;
+        }
+
+        /// <summary>
+        /// Riscrive una coppia IDX/SUB mantenendola coerente
+        /// </summary>
+        /// <param name="inputIdx">IDX da leggere, con il SUB accanto; restano come sono</param>
+        /// <param name="outputIdx">IDX temporaneo da scrivere, con il SUB accanto</param>
+        /// <param name="editMap">Edit map da applicare</param>
+        /// <param name="emptyTrack">True se l'edit map elimina tutte le entry</param>
+        /// <returns>Path del file IDX riscritto, oppure stringa vuota</returns>
+        private string RewriteVobSub(string inputIdx, string outputIdx, EditMap editMap, out bool emptyTrack)
+        {
+            // IDX contiene i timestamp, SUB contiene i pacchetti bitmap: entrambi vanno mantenuti allineati
+            VobSubSubtitleTimelineRewriter rewriter = new VobSubSubtitleTimelineRewriter();
+            if (rewriter.Rewrite(inputIdx, Path.ChangeExtension(inputIdx, ".sub"), outputIdx, Path.ChangeExtension(outputIdx, ".sub"), editMap, out emptyTrack) && !emptyTrack && this.ValidateSubtitleFile(outputIdx))
+            {
+                return outputIdx;
+            }
+
+            FileHelper.DeleteTempFile(outputIdx);
+            FileHelper.DeleteTempFile(Path.ChangeExtension(outputIdx, ".sub"));
+            return "";
         }
 
         #endregion

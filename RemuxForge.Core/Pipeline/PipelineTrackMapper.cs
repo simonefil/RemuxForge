@@ -168,6 +168,15 @@ namespace RemuxForge.Core.Pipeline
                 }
             }
 
+            // I sottotitoli esterni entrano dopo quelli del file lingua
+            foreach (ExternalSubtitle external in record.ExternalSubtitles)
+            {
+                if (!resultSubLangs.Contains(external.Language))
+                {
+                    resultSubLangs.Add(external.Language);
+                }
+            }
+
             record.ResultAudioLangs = resultAudioLangs;
             record.ResultSubLangs = resultSubLangs;
         }

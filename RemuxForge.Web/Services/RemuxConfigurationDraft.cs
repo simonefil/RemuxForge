@@ -20,6 +20,8 @@ namespace RemuxForge.Web.Services
         public bool Advanced { get; private set; }
         public RemuxPreviewSnapshot Snapshot { get; private set; }
         public RemuxPreviewRequest SnapshotRequest { get; private set; }
+        /// <summary>Sottotitoli esterni abbinati ai Source letti; si rifà a ogni lettura e a ogni cambio della cartella</summary>
+        public ExternalSubtitleMatch ExternalMatch { get; private set; } = new ExternalSubtitleMatch();
         public long Revision { get; private set; }
         public HashSet<string> ResultGroups { get; } = new HashSet<string>(StringComparer.Ordinal);
         public HashSet<string> ExcludedGroups { get; } = new HashSet<string>(StringComparer.Ordinal);
@@ -86,6 +88,9 @@ namespace RemuxForge.Web.Services
             restored.DeepAnalysisDiagnostics = this.Options.DeepAnalysisDiagnostics;
             restored.DryRun = this.Options.DryRun;
             restored.SkipPairsWithoutSelectedLangTracks = this.Options.SkipPairsWithoutSelectedLangTracks;
+            restored.ExternalSubtitleFolder = this.Options.ExternalSubtitleFolder;
+            restored.ExternalSubtitleTimeBase = this.Options.ExternalSubtitleTimeBase;
+            restored.ExternalSubtitleCharset = this.Options.ExternalSubtitleCharset;
             this.Options = restored;
             this.SetMuxKind(preset.MuxKind); // Azzera i campi incompatibili dopo la conferma del caricamento.
             this.NormalizeLanguages();
@@ -205,6 +210,7 @@ namespace RemuxForge.Web.Services
             if (revision != this.Revision || !SameRequest(request, this.PreviewRequest())) return false;
             this.Snapshot = snapshot;
             this.SnapshotRequest = request;
+            this.RefreshExternalSubtitles();
             if (!snapshot.InventoryComplete) return true; // Gli errori non cancellano le scelte prima di un Riprova.
             HashSet<string> available = new HashSet<string>(snapshot.Groups.Select(group => group.Key), StringComparer.Ordinal);
             if (this.Advanced && this._choicesRequest != null && RemuxTrackUiState.SameInputs(this._choicesRequest, request))
@@ -323,11 +329,24 @@ namespace RemuxForge.Web.Services
             return result;
         }
 
-        /// <summary>Risoluzione legacy delegata al Core, non duplicata nel Web.</summary>
+        /// <summary>Abbina i sottotitoli esterni della cartella ai Source della lettura corrente, con lo scanner del Core.</summary>
+        public void RefreshExternalSubtitles()
+        {
+            this.ExternalMatch = this.HasCurrentSnapshot
+                ? new PipelineFileScanner((section, level, text) => { }).MatchExternalSubtitles(this.Options,
+                    this.Snapshot.Pairs.Where(pair => pair.IsMatched).Select(pair => pair.SourceFilePath), this.Options.ExternalSubtitleTimeBase)
+                : new ExternalSubtitleMatch();
+        }
+
+        /// <summary>Risoluzione legacy delegata al Core, non duplicata nel Web. Un sottotitolo esterno basta a elaborare la coppia.</summary>
         public int ProcessablePairs()
         {
             if (!this.HasCurrentSnapshot || !this.Snapshot.InventoryComplete) return 0;
-            if (this.Advanced) return this.BuildSelection().Pairs.Count(p => p.HasLangTracks);
+            if (this.Advanced)
+            {
+                HashSet<string> withTracks = new HashSet<string>(this.BuildSelection().Pairs.Where(p => p.HasLangTracks).Select(p => p.PairKey), StringComparer.Ordinal);
+                return this.Snapshot.Pairs.Count(p => p.IsMatched && (withTracks.Contains(p.PairKey) || this.ExternalMatch.BySource.ContainsKey(p.SourceFilePath)));
+            }
             MkvToolsService tools = new MkvToolsService(this.Options.MkvMergePath);
             string[] codecs = this.Options.AudioCodec.SelectMany(c => CodecMapping.GetCodecPatterns(c) ?? Array.Empty<string>()).ToArray();
             int count = 0;
@@ -337,7 +356,7 @@ namespace RemuxForge.Web.Services
                     .Where(m => m.PairKey == pair.PairKey).Select(m => m.Track).ToList();
                 PipelineTrackSelectionResolver.ResolveLanguage(new FileProcessingRecord(), this.Options, tracks, tools,
                     codecs.Length == 0 ? null : codecs, out List<TrackInfo> audio, out List<TrackInfo> subs);
-                if (audio.Count + subs.Count > 0) count++;
+                if (audio.Count + subs.Count > 0 || this.ExternalMatch.BySource.ContainsKey(pair.SourceFilePath)) count++;
             }
             return count;
         }

@@ -395,7 +395,7 @@ namespace RemuxForge.Web.Services
                         this.UpdateProgress("", 0, 0, 30, AppText.T("web.progress.scanFiles"), true, true);
 
                         // Scan
-                        List<FileProcessingRecord> scanned = this._pipeline.ScanFiles();
+                        List<FileProcessingRecord> scanned = this._pipeline.ScanFiles(true);
 
                         // Ordina per EpisodeId (come flusso CLI)
                         scanned.Sort((a, b) => string.Compare(a.EpisodeId, b.EpisodeId, StringComparison.OrdinalIgnoreCase));
@@ -1291,6 +1291,9 @@ namespace RemuxForge.Web.Services
                 !this.StringListsEqual(previousOptions.KeepSourceSubtitleLangs, newOptions.KeepSourceSubtitleLangs) ||
                 previousOptions.SubtitleCanvasRewrite != newOptions.SubtitleCanvasRewrite ||
                 previousOptions.CopyLangChapters != newOptions.CopyLangChapters ||
+                !string.Equals(previousOptions.ExternalSubtitleFolder, newOptions.ExternalSubtitleFolder, StringComparison.Ordinal) ||
+                !string.Equals(previousOptions.ExternalSubtitleTimeBase, newOptions.ExternalSubtitleTimeBase, StringComparison.Ordinal) ||
+                !string.Equals(previousOptions.ExternalSubtitleCharset, newOptions.ExternalSubtitleCharset, StringComparison.Ordinal) ||
                 previousOptions.AudioDelay != newOptions.AudioDelay ||
                 previousOptions.SubtitleDelay != newOptions.SubtitleDelay ||
                 previousOptions.AudioSourceFillThresholdMs != newOptions.AudioSourceFillThresholdMs ||
@@ -1432,6 +1435,7 @@ namespace RemuxForge.Web.Services
             result.Status = record.Status;
             result.ManualAudioDelayMs = record.ManualAudioDelayMs;
             result.ManualSubDelayMs = record.ManualSubDelayMs;
+            result.ExternalSubtitles = record.ExternalSubtitles.Select(external => external.Clone()).ToList();
             result.AnalysisLog = new List<string>(record.AnalysisLog);
             result.ErrorMessage = record.ErrorMessage;
             result.ErrorFromPreview = record.ErrorFromPreview;

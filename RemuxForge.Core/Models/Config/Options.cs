@@ -67,6 +67,9 @@ namespace RemuxForge.Core.Models
             this.AudioFixedGainDb = 0.0;
             this.ErrorMessage = "";
             this.EncodingProfileName = "";
+            this.ExternalSubtitleFolder = "";
+            this.ExternalSubtitleTimeBase = EXTERNAL_SUBTITLE_BASE_SOURCE;
+            this.ExternalSubtitleCharset = ExternalSubtitle.DEFAULT_CHARSET;
             this.Split = new MkvSplitOptions();
             this.Metadata = new MkvMetadataOptions();
         }
@@ -114,6 +117,16 @@ namespace RemuxForge.Core.Models
         /// Modalità audio source fill: operazioni INSERT_SILENCE
         /// </summary>
         public const string AUDIO_SOURCE_FILL_INSERT_SILENCE = "insert-silence";
+
+        /// <summary>
+        /// Sottotitoli esterni sulla base temporale del Source: entrano invariati
+        /// </summary>
+        public const string EXTERNAL_SUBTITLE_BASE_SOURCE = "source";
+
+        /// <summary>
+        /// Sottotitoli esterni sulla base temporale del Lang: seguono ritardo, stretch, EditMap e canvas delle tracce Lang
+        /// </summary>
+        public const string EXTERNAL_SUBTITLE_BASE_LANG = "lang";
 
         #endregion
 
@@ -1209,6 +1222,21 @@ namespace RemuxForge.Core.Models
         /// Nome del profilo di encoding video post-merge, vuoto = disabilitato
         /// </summary>
         public string EncodingProfileName { get; set; }
+
+        /// <summary>
+        /// Cartella dei sottotitoli esterni abbinati per episodio, vuota se non ce ne sono
+        /// </summary>
+        public string ExternalSubtitleFolder { get; set; }
+
+        /// <summary>
+        /// Base temporale dei sottotitoli esterni: EXTERNAL_SUBTITLE_BASE_SOURCE o EXTERNAL_SUBTITLE_BASE_LANG
+        /// </summary>
+        public string ExternalSubtitleTimeBase { get; set; }
+
+        /// <summary>
+        /// Codifica dei sottotitoli esterni di testo senza BOM che non sono UTF-8, nel nome che mkvmerge accetta per --sub-charset
+        /// </summary>
+        public string ExternalSubtitleCharset { get; set; }
 
         /// <summary>
         /// Opzioni specifiche della modalità split

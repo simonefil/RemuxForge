@@ -63,6 +63,9 @@ namespace RemuxForge.Web.Services
             copy.DryRun = options.DryRun;
             copy.ExplicitTrackSelection = options.ExplicitTrackSelection?.Clone();
             copy.SkipPairsWithoutSelectedLangTracks = options.SkipPairsWithoutSelectedLangTracks;
+            copy.ExternalSubtitleFolder = options.ExternalSubtitleFolder;
+            copy.ExternalSubtitleTimeBase = options.ExternalSubtitleTimeBase;
+            copy.ExternalSubtitleCharset = options.ExternalSubtitleCharset;
             return copy;
         }
     }
