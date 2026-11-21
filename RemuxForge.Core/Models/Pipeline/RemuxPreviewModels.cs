@@ -6,8 +6,16 @@ namespace RemuxForge.Core.Models
 {
     public enum RemuxTrackSide { Source, Lang }
 
-    /// <summary>Richiesta detached: non richiede output, target o impostazioni audio.</summary>
-    public sealed record RemuxPreviewRequest(string SourcePath, string LangPath, string MatchPattern, bool Recursive);
+    /// <summary>Richiesta detached: non richiede output, target o impostazioni audio. Con le coppie esplicite lo scanner non
+    /// abbina per pattern.</summary>
+    public sealed record RemuxPreviewRequest(string SourcePath, string LangPath, string MatchPattern, bool Recursive,
+        IReadOnlyList<RemuxExplicitPair> Pairs = null)
+    {
+        /// <summary>Richiesta d'anteprima degli ingressi delle opzioni: senza Lang ogni Source si abbina a sé stesso</summary>
+        public static RemuxPreviewRequest FromOptions(Options options) => new RemuxPreviewRequest(options.SourceFolder,
+            string.IsNullOrWhiteSpace(options.LanguageFolder) ? options.SourceFolder : options.LanguageFolder,
+            options.MatchPattern, options.Recursive, options.ExplicitPairs);
+    }
 
     public sealed record RemuxPreviewPair(string PairKey, string SourceFilePath, string LangFilePath,
         string EpisodeId, string SkipReason)

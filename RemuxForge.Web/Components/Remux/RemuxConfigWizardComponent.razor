@@ -83,22 +83,22 @@
                     else if (_section == 1)
                     {
                         <RemuxFieldComponent Label="@AppText.T("web.remux.label.source")" Required="true" Field="SourceFolder" HelpKey="source">
-                            <RadzenTextBox Name="SourceFolder" Value="@O.SourceFolder" Change="@(v => ChangeInput(0, v))" Disabled="@EditingLocked" Style="width:100%" />
-                            <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@EditingLocked" Click="@(() => Browse(0))" />
+                            <RadzenTextBox Name="SourceFolder" Value="@O.SourceFolder" Change="@(v => ChangeInput(0, v))" Disabled="@FilesLocked" Style="width:100%" />
+                            <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@FilesLocked" Click="@(() => Browse(0))" />
                         </RemuxFieldComponent>
                         <RemuxFieldComponent Label="@AppText.T("web.remux.label.lang")" Required="@(_sourceIsFile && string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder))" Field="LanguageFolder" HelpKey="language">
-                            <RadzenTextBox Name="LanguageFolder" Value="@O.LanguageFolder" Change="@(v => ChangeInput(1, v))" Disabled="@EditingLocked" Style="width:100%" />
-                            <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@EditingLocked" Click="@(() => Browse(1))" />
+                            <RadzenTextBox Name="LanguageFolder" Value="@O.LanguageFolder" Change="@(v => ChangeInput(1, v))" Disabled="@FilesLocked" Style="width:100%" />
+                            <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@FilesLocked" Click="@(() => Browse(1))" />
                         </RemuxFieldComponent>
                         <RemuxFieldComponent Label="@AppText.T("web.remux.label.recursive")" Component="Recursive" HelpKey="recursive">
-                            <RadzenSwitch TValue="bool" Name="Recursive" Value="@O.Recursive" Disabled="@EditingLocked" Change="@(v => Edit(() => { O.Recursive = v; InvalidatePreview(); }))" />
+                            <RadzenSwitch TValue="bool" Name="Recursive" Value="@O.Recursive" Disabled="@FilesLocked" Change="@(v => Edit(() => { O.Recursive = v; InvalidatePreview(); }))" />
                         </RemuxFieldComponent>
                         <RemuxFieldComponent Label="@AppText.T("web.remux.label.matchPattern")" Field="MatchPattern" HelpKey="match" Note="@(_sourceIsFile ? AppText.T("web.remux.matchPatternFile") : "")">
-                            <RadzenTextBox Name="MatchPattern" Value="@O.MatchPattern" Change="@(v => Edit(() => { O.MatchPattern = v; InvalidatePreview(); }))" Disabled="@(EditingLocked || _sourceIsFile)" Style="width:100%" />
+                            <RadzenTextBox Name="MatchPattern" Value="@O.MatchPattern" Change="@(v => Edit(() => { O.MatchPattern = v; InvalidatePreview(); }))" Disabled="@(FilesLocked || _sourceIsFile)" Style="width:100%" />
                         </RemuxFieldComponent>
                         <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitles")" Field="ExternalSubtitleFolder" HelpKey="externalSubtitles">
-                            <RadzenTextBox Name="ExternalSubtitleFolder" Value="@O.ExternalSubtitleFolder" Change="@(v => ChangeInput(3, v))" Disabled="@EditingLocked" Style="width:100%" />
-                            <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@EditingLocked" Click="@(() => Browse(3))" />
+                            <RadzenTextBox Name="ExternalSubtitleFolder" Value="@O.ExternalSubtitleFolder" Change="@(v => ChangeInput(3, v))" Disabled="@FilesLocked" Style="width:100%" />
+                            <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@FilesLocked" Click="@(() => Browse(3))" />
                         </RemuxFieldComponent>
                         @if (!string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder))
                         {
@@ -114,7 +114,7 @@
                                                 Disabled="@EditingLocked" Change="@(v => Edit(() => O.ExternalSubtitleCharset = (string)v))" Style="width:100%" />
                             </RemuxFieldComponent>
                         }
-                        <RadzenButton Text="@AppText.T(Draft.HasCurrentSnapshot ? "web.remux.refresh" : "web.remux.read")" Icon="refresh" Variant="Variant.Outlined" Click="RefreshAsync" Disabled="@(EditingLocked || _reading)" />
+                        <RadzenButton Text="@AppText.T(Draft.HasCurrentSnapshot ? "web.remux.refresh" : "web.remux.read")" Icon="refresh" Variant="Variant.Outlined" Click="RefreshAsync" Disabled="@(FilesLocked || _reading)" />
                         @if (_reading)
                         {
                             <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
@@ -205,7 +205,7 @@
                         }
                         @if (InventoryReady)
                         {
-                            <RadzenText>@ProcessCountsText</RadzenText>
+                            <RadzenText>@ProcessCountsText(Draft)</RadzenText>
                         }
                     }
                     else if (_section == 3)
@@ -299,18 +299,18 @@
                     }
                     else
                     {
-                        <RemuxFieldComponent Label="@AppText.T("web.config.toggle.overwrite")" Field="Overwrite" HelpKey="overwrite"><RadzenSwitch TValue="bool" Name="Overwrite" Disabled="@EditingLocked" Value="@O.Overwrite" Change="ChangeOverwrite" /></RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.destination")" Required="@(!O.Overwrite)" Field="DestinationFolder" HelpKey="destination" Note="@(O.Overwrite ? AppText.T("web.remux.destinationOverwrite") : "")"><RadzenTextBox Name="DestinationFolder" Disabled="@(EditingLocked || O.Overwrite)" Value="@O.DestinationFolder" Change="@(v => Edit(() => O.DestinationFolder = v))" Style="width:100%" /><RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@(EditingLocked || O.Overwrite)" Click="@(() => Browse(2))" /></RemuxFieldComponent>
+                        <RemuxFieldComponent Label="@AppText.T("web.config.toggle.overwrite")" Field="Overwrite" HelpKey="overwrite"><RadzenSwitch TValue="bool" Name="Overwrite" Disabled="@(EditingLocked || ProjectMode)" Value="@O.Overwrite" Change="ChangeOverwrite" /></RemuxFieldComponent>
+                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.destination")" Required="@(!O.Overwrite)" Field="DestinationFolder" HelpKey="destination" Note="@(O.Overwrite ? AppText.T("web.remux.destinationOverwrite") : "")"><RadzenTextBox Name="DestinationFolder" Disabled="@(EditingLocked || O.Overwrite || ProjectMode)" Value="@O.DestinationFolder" Change="@(v => Edit(() => O.DestinationFolder = v))" Style="width:100%" /><RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@(EditingLocked || O.Overwrite || ProjectMode)" Click="@(() => Browse(2))" /></RemuxFieldComponent>
                         <RadzenPanel Text="@AppText.T("web.remux.summary")" AllowCollapse="false">
                             <dl class="rf-remux-summary">
-                                @foreach ((int Section, string Label, string Value) row in SummaryRows())
+                                @foreach ((int Section, string Label, string Value) row in SummaryRows(Draft, _sourceFill))
                                 {
                                     <div class="rf-remux-summary-row">
                                         <dt>@row.Label</dt>
                                         <dd>@row.Value</dd>
                                         @if (row.Section != _section)
                                         {
-                                            <RadzenButton Text="@AppText.T("web.remux.edit")" Variant="Variant.Text" Size="ButtonSize.Small" aria-label="@(AppText.T("web.remux.edit") + ": " + row.Label)" Disabled="@(EditingLocked || !CanNavigate(row.Section))" Click="@(() => Navigate(row.Section))" />
+                                            <RadzenButton Text="@AppText.T("web.remux.edit")" Variant="Variant.Text" Size="ButtonSize.Small" aria-label="@(AppText.T("web.remux.edit") + ": " + row.Label)" Disabled="@(EditingLocked || !CanNavigate(row.Section) || (ProjectMode && row.Section == 1))" Click="@(() => Navigate(row.Section))" />
                                         }
                                     </div>
                                 }
@@ -342,7 +342,7 @@
             {
                 <div class="rf-remux-nav">
                     <RadzenButton Text="@AppText.T("web.remux.back")" Icon="arrow_back" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@(_section == 0 || EditingLocked)" Click="@(() => Navigate(_section - 1))" />
-                    <RadzenButton ButtonType="ButtonType.Button" Text="@AppText.T(_section == 5 ? "web.remux.confirm" : "web.remux.next")" Icon="@(_section == 5 ? "check" : "arrow_forward")" ButtonStyle="ButtonStyle.Primary"
+                    <RadzenButton ButtonType="ButtonType.Button" Text="@AppText.T(_section != 5 ? "web.remux.next" : ProjectMode ? "web.toolbox.project.saveToProject" : "web.remux.confirm")" Icon="@(_section != 5 ? "arrow_forward" : ProjectMode ? "save" : "check")" ButtonStyle="ButtonStyle.Primary"
                                   Disabled="@(EditingLocked || _reading || (_section >= 2 && _section < 5 && !CanNavigate(_section + 1)))" Click="NextAsync" IsBusy="@(_applying || _reading)" />
                 </div>
             }

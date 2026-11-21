@@ -91,6 +91,7 @@ namespace RemuxForge.Web.Services
             restored.ExternalSubtitleFolder = this.Options.ExternalSubtitleFolder;
             restored.ExternalSubtitleTimeBase = this.Options.ExternalSubtitleTimeBase;
             restored.ExternalSubtitleCharset = this.Options.ExternalSubtitleCharset;
+            restored.ExplicitPairs = this.Options.ExplicitPairs;
             this.Options = restored;
             this.SetMuxKind(preset.MuxKind); // Azzera i campi incompatibili dopo la conferma del caricamento.
             this.NormalizeLanguages();
@@ -169,17 +170,17 @@ namespace RemuxForge.Web.Services
             this._knownGroups = this.HasCurrentSnapshot ? new HashSet<string>(this.Snapshot.Groups.Select(g => g.Key), StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
         }
 
-        public RemuxPreviewRequest PreviewRequest() => new RemuxPreviewRequest(this.Options.SourceFolder,
-            string.IsNullOrWhiteSpace(this.Options.LanguageFolder) ? this.Options.SourceFolder : this.Options.LanguageFolder,
-            this.Options.MatchPattern, this.Options.Recursive);
+        public RemuxPreviewRequest PreviewRequest() => RemuxPreviewRequest.FromOptions(this.Options);
 
         public bool HasCurrentSnapshot => this.Snapshot != null && this.SnapshotRequest != null &&
             SameRequest(this.SnapshotRequest, this.PreviewRequest());
         public bool HasMatching => this.HasCurrentSnapshot && this.Snapshot.MatchedPairs > 0;
+        /// <summary>Tracce lette da tutti i file degli ingressi correnti, senza errori</summary>
+        public bool InventoryReady => this.HasCurrentSnapshot && this.Snapshot?.InventoryComplete == true;
 
         public static bool SameRequest(RemuxPreviewRequest left, RemuxPreviewRequest right) =>
             left.SourcePath == right.SourcePath && left.LangPath == right.LangPath && left.MatchPattern == right.MatchPattern &&
-            left.Recursive == right.Recursive;
+            left.Recursive == right.Recursive && RemuxExplicitPair.SameLists(left.Pairs, right.Pairs);
 
         public void InvalidatePreview()
         {

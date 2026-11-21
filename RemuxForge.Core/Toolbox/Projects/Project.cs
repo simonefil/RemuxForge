@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+
+namespace RemuxForge.Core.Toolbox.Projects
+{
+    /// <summary>
+    /// Step di un Project: quelli di una corsia e quelli in fondo, eseguiti una volta sul risultato
+    /// </summary>
+    public enum ProjectStepKind
+    {
+        /// <summary>Estrazione dei sottotitoli</summary>
+        Extraction,
+
+        /// <summary>Traduzione AI</summary>
+        Translation,
+
+        /// <summary>Remux della corsia</summary>
+        Remux,
+
+        /// <summary>Metadati da TVDB/TMDB</summary>
+        Catalog,
+
+        /// <summary>Metadati da preset</summary>
+        Preset,
+
+        /// <summary>Rinomina</summary>
+        Rename
+    }
+
+    /// <summary>
+    /// Project: file di partenza caricati una volta, corsie di step in catena e step in fondo fino al file finale
+    /// </summary>
+    public class Project
+    {
+        #region Costanti
+
+        /// <summary>
+        /// Versione del formato di project.json
+        /// </summary>
+        public const int SCHEMA_VERSION = 1;
+
+        #endregion
+
+        #region Costruttore
+
+        /// <summary>
+        /// Costruttore
+        /// </summary>
+        public Project()
+        {
+            this.SchemaVersion = SCHEMA_VERSION;
+            this.Id = "";
+            this.Name = "";
+            this.CreatedAt = DateTimeOffset.Now;
+            this.UpdatedAt = this.CreatedAt;
+            this.SourcePath = "";
+            this.Recursive = true;
+            this.MatchPattern = @"S(\d+)E(\d+)";
+            this.DestinationFolder = "";
+            this.Lanes = new List<ProjectLane>();
+            this.Elements = new List<ProjectElement>();
+            this.FinalSteps = new List<ProjectFinalStep>();
+            this.AutoRemux = false;
+            this.AutoTranslation = false;
+        }
+
+        #endregion
+
+        #region Proprietà
+
+        /// <summary>
+        /// Versione del formato
+        /// </summary>
+        public int SchemaVersion { get; set; }
+
+        /// <summary>
+        /// Identificativo, uguale al nome della cartella
+        /// </summary>
+        public string Id { get; set; }
+
+        /// <summary>
+        /// Nome mostrato nell'elenco e nelle briciole
+        /// </summary>
+        public string Name { get; set; }
+
+        /// <summary>
+        /// Creazione
+        /// </summary>
+        public DateTimeOffset CreatedAt { get; set; }
+
+        /// <summary>
+        /// Ultima modifica
+        /// </summary>
+        public DateTimeOffset UpdatedAt { get; set; }
+
+        /// <summary>
+        /// Cartella o file Source
+        /// </summary>
+        public string SourcePath { get; set; }
+
+        /// <summary>
+        /// Cerca i file anche nelle sottocartelle
+        /// </summary>
+        public bool Recursive { get; set; }
+
+        /// <summary>
+        /// Espressione che ricava l'episodio dal nome dei file
+        /// </summary>
+        public string MatchPattern { get; set; }
+
+        /// <summary>
+        /// Cartella dove nascono i file finali
+        /// </summary>
+        public string DestinationFolder { get; set; }
+
+        /// <summary>
+        /// Corsie Lang nell'ordine della catena
+        /// </summary>
+        public List<ProjectLane> Lanes { get; set; }
+
+        /// <summary>
+        /// Episodi letti dalla cartella Source, nell'ordine dell'elenco
+        /// </summary>
+        public List<ProjectElement> Elements { get; set; }
+
+        /// <summary>
+        /// Step in fondo nell'ordine di esecuzione, ciascuno con il suo interruttore
+        /// </summary>
+        public List<ProjectFinalStep> FinalSteps { get; set; }
+
+        /// <summary>
+        /// Dopo l'analisi del remux prosegue al mux senza fermarsi, se nessuna analisi è in errore
+        /// </summary>
+        public bool AutoRemux { get; set; }
+
+        /// <summary>
+        /// Approva glossario e revisione della traduzione senza fermarsi, se non restano battute non tradotte
+        /// </summary>
+        public bool AutoTranslation { get; set; }
+
+        #endregion
+    }
+
+    /// <summary>
+    /// Corsia Lang: la cartella dei file da unire al Source e gli step che lavorano su quei file
+    /// </summary>
+    public class ProjectLane
+    {
+        #region Proprietà
+
+        /// <summary>
+        /// Identificativo della corsia, stabile anche se la corsia cambia posto
+        /// </summary>
+        public string Id { get; set; } = "";
+
+        /// <summary>
+        /// Cartella o file Lang
+        /// </summary>
+        public string LangPath { get; set; } = "";
+
+        /// <summary>
+        /// Lingua dell'audio letta dai file della corsia, vuota prima della lettura delle tracce
+        /// </summary>
+        public string Language { get; set; } = "";
+
+        /// <summary>
+        /// Configurazione del remux salvata dalla card, null finché non è configurato
+        /// </summary>
+        public ProjectRemuxConfiguration Remux { get; set; }
+
+        #endregion
+    }
+
+    /// <summary>
+    /// Step in fondo con il suo interruttore
+    /// </summary>
+    public class ProjectFinalStep
+    {
+        #region Proprietà
+
+        /// <summary>
+        /// Step
+        /// </summary>
+        public ProjectStepKind Kind { get; set; }
+
+        /// <summary>
+        /// Step acceso
+        /// </summary>
+        public bool Enabled { get; set; }
+
+        #endregion
+    }
+}

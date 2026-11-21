@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
+using Radzen;
 using RemuxForge.Web.Services;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -12,6 +13,30 @@ namespace RemuxForge.Web.Components.Toolbox
     /// </summary>
     public abstract class ToolboxPageBase : ComponentBase
     {
+        #region Costanti
+
+        /// <summary>
+        /// Posizione dei toast delle pagine: in basso a destra, sopra il log, per non coprire uscita e risultati. Le parole lunghe
+        /// come i percorsi vanno a capo per restare nel toast
+        /// </summary>
+        private const string TOAST_STYLE = "position: fixed; inset-block-start: auto; inset-block-end: 9rem; inset-inline-end: 1rem; margin: 0; overflow-wrap: anywhere";
+
+        #endregion
+
+        #region Servizi iniettati
+
+        /// <summary>
+        /// Servizio dei dialog, per il browser dei file
+        /// </summary>
+        [Inject] protected DialogService DialogService { get; set; }
+
+        /// <summary>
+        /// Servizio dei toast
+        /// </summary>
+        [Inject] protected NotificationService NotificationService { get; set; }
+
+        #endregion
+
         #region Parametri
 
         /// <summary>
@@ -35,6 +60,13 @@ namespace RemuxForge.Web.Components.Toolbox
         /// <returns>Comandi del tool, senza quelli comuni della dashboard</returns>
         public abstract IReadOnlyList<UiCommandDefinition> BuildUiCommands(bool busy);
 
+        /// <summary>
+        /// Chiude l'elemento aperto nella pagina e torna al suo elenco
+        /// </summary>
+        public virtual void CloseDetail()
+        {
+        }
+
         #endregion
 
         #region Metodi protected
@@ -47,6 +79,36 @@ namespace RemuxForge.Web.Components.Toolbox
         {
             if (firstRender)
                 await this.OnStateChanged.InvokeAsync();
+        }
+
+        /// <summary>
+        /// Toast in basso a destra, sopra il log: un esito riuscito resta meno degli altri
+        /// </summary>
+        /// <param name="severity">Gravità</param>
+        /// <param name="summary">Titolo</param>
+        /// <param name="detail">Testo</param>
+        protected void Notify(NotificationSeverity severity, string summary, string detail)
+        {
+            this.NotificationService.Notify(new NotificationMessage
+            {
+                Severity = severity,
+                Summary = summary,
+                Detail = detail,
+                Duration = severity == NotificationSeverity.Success ? 6000 : 8000,
+                Style = TOAST_STYLE
+            });
+        }
+
+        #endregion
+
+        #region Proprietà
+
+        /// <summary>
+        /// Nome dell'elemento aperto nella pagina, mostrato nelle briciole dopo la card; vuoto con l'elenco
+        /// </summary>
+        public virtual string DetailTitle
+        {
+            get { return ""; }
         }
 
         #endregion

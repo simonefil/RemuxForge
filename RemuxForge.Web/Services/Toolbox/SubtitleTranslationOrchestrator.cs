@@ -1,5 +1,6 @@
 using RemuxForge.Core.Ai;
 using RemuxForge.Core.Configuration;
+using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Toolbox.Common;
@@ -680,7 +681,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     if (this._job != null)
                     {
                         reopened = TranslationRunner.Reopen(this._job, this._jobFiles.Values, glossary);
-                        this._job.Glossary = TranslationJsonFile.Clone(glossary);
+                        this._job.Glossary = ConfigJsonFile.Clone(glossary);
                         foreach (string fileId in this._job.FileIds)
                             this._jobStore.SaveFile(this._job.Id, this._jobFiles[fileId]);
                         this._jobStore.Save(this._job);
@@ -716,7 +717,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (this._task == null || this._task.Glossary == null)
                     return "";
 
-                glossary = TranslationJsonFile.Clone(this._task.Glossary);
+                glossary = ConfigJsonFile.Clone(this._task.Glossary);
                 name = DisplayName(this._task);
             }
 
@@ -807,7 +808,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (job != null)
                 {
                     foreach (string fileId in job.FileIds)
-                        copies[fileId] = TranslationJsonFile.Clone(this._task.Files.Find(f => f.Id == fileId));
+                        copies[fileId] = ConfigJsonFile.Clone(this._task.Files.Find(f => f.Id == fileId));
                 }
             }
 
@@ -1728,7 +1729,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 Translation = this._task.ReasoningEfforts.Translation,
                 Review = this._task.ReasoningEfforts.Review
             };
-            job.Glossary = TranslationJsonFile.Clone(this._task.Glossary);
+            job.Glossary = ConfigJsonFile.Clone(this._task.Glossary);
             job.GlossaryRevisionAtStart = this._task.Glossary.Revision;
             job.ReviewMode = this._task.Options.ReviewMode;
             job.Status = TranslationJobStatus.Idle;

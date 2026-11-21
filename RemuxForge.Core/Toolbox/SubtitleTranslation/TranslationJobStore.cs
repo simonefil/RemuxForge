@@ -1,3 +1,4 @@
+using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using System;
 using System.IO;
@@ -82,7 +83,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
 
             lock (this._lock)
             {
-                job = TranslationJsonFile.ReadVersioned<TranslationJob>(path, TranslationJob.SCHEMA_VERSION, AppText.F("toolbox.subtitleTranslation.jobTooNew", path),
+                job = ConfigJsonFile.ReadVersioned<TranslationJob>(path, TranslationJob.SCHEMA_VERSION, AppText.F("toolbox.subtitleTranslation.jobTooNew", path),
                     AppText.F("toolbox.subtitleTranslation.jobOutdated", path), AppText.F("toolbox.subtitleTranslation.jobUnreadable", path));
             }
 
@@ -101,7 +102,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             lock (this._lock)
             {
                 job.UpdatedAt = DateTimeOffset.Now;
-                TranslationJsonFile.Write(Path.Combine(this.GetFolder(job.Id), JOB_FILE), job);
+                ConfigJsonFile.Write(Path.Combine(this.GetFolder(job.Id), JOB_FILE), job);
             }
         }
 
@@ -115,7 +116,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public TranslationJobFileState LoadFile(string jobId, string fileId)
         {
             string path = Path.Combine(this.GetFolder(jobId), FILES_FOLDER, fileId + ".json");
-            return TranslationJsonFile.ReadVersioned<TranslationJobFileState>(path, TranslationJobFileState.SCHEMA_VERSION, AppText.F("toolbox.subtitleTranslation.jobTooNew", path),
+            return ConfigJsonFile.ReadVersioned<TranslationJobFileState>(path, TranslationJobFileState.SCHEMA_VERSION, AppText.F("toolbox.subtitleTranslation.jobTooNew", path),
                 AppText.F("toolbox.subtitleTranslation.jobOutdated", path), AppText.F("toolbox.subtitleTranslation.jobUnreadable", path));
         }
 
@@ -129,7 +130,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             if (file == null)
                 throw new ArgumentNullException(nameof(file));
 
-            TranslationJsonFile.Write(Path.Combine(this.GetFolder(jobId), FILES_FOLDER, file.FileId + ".json"), file);
+            ConfigJsonFile.Write(Path.Combine(this.GetFolder(jobId), FILES_FOLDER, file.FileId + ".json"), file);
         }
 
         /// <summary>

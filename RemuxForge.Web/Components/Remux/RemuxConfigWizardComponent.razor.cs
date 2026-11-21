@@ -31,15 +31,20 @@ namespace RemuxForge.Web.Components.Remux
         [Parameter] public RemuxPreviewRequest PreviewRequest { get; set; }
         [Parameter] public RemuxPreviewSnapshot PreviewSnapshot { get; set; }
         [Parameter] public DialogOptions HostOptions { get; set; }
+        /// <summary>Configurazione per un Project: file, coppie e uscita sono quelli del Project e l'ultimo passo salva nel Project</summary>
+        [Parameter] public bool ProjectMode { get; set; }
+        /// <summary>File Source che il Project ha abbinato a mano</summary>
+        [Parameter] public IReadOnlySet<string> ManualSources { get; set; }
         [Inject] private DialogService DialogService { get; set; }
         [Inject] private NotificationService NotificationService { get; set; }
 
         public RemuxConfigurationDraft Draft { get; private set; }
         private Options O => this.Draft.Options;
         private bool VisualAnalysis => this.O.FrameSync || this.O.DeepAnalysis;
-        private bool InventoryReady => this.Draft.HasCurrentSnapshot && this.Draft.Snapshot?.InventoryComplete == true;
+        private bool InventoryReady => this.Draft.InventoryReady;
         private bool _confirmingPreset;
         public bool EditingLocked => this._applying || this._applied || this._confirmingPreset;
+        private bool FilesLocked => this.EditingLocked || this.ProjectMode;
         private bool CannotEdit => this.EditingLocked || this._disposed;
         private bool AsyncResponseBlocked => this._applying || this._applied || this._disposed;
         private void Edit(Action change)
@@ -140,9 +145,10 @@ namespace RemuxForge.Web.Components.Remux
             }
         }
 
-        private void SyncSourceFill() => this._sourceFill = this.O.AudioSourceFillThresholdMs > 0 ||
-            !string.IsNullOrEmpty(this.O.AudioSourceFillLanguage) || this.O.AudioSourceFillStart || this.O.AudioSourceFillEnd ||
-            this.O.AudioSourceFillInsertSilence || this.O.AudioSourceFillGainDb != 0;
+        private void SyncSourceFill() => this._sourceFill = HasSourceFill(this.O);
+        /// <summary>Riempimento dal Source acceso: un suo campo è impostato</summary>
+        public static bool HasSourceFill(Options o) => o.AudioSourceFillThresholdMs > 0 || !string.IsNullOrEmpty(o.AudioSourceFillLanguage) ||
+            o.AudioSourceFillStart || o.AudioSourceFillEnd || o.AudioSourceFillInsertSilence || o.AudioSourceFillGainDb != 0;
 
         // Gli errori di inventario hanno già un riquadro per file nella sezione File
         public IEnumerable<PipelineInitializationIssue> FieldErrors(string field) => this._errors.Where(e => e.Field == field && !string.IsNullOrEmpty(field) &&
@@ -289,7 +295,7 @@ namespace RemuxForge.Web.Components.Remux
 
         private void ChangeInput(int field, string path)
         {
-            if (this.CannotEdit) return;
+            if (this.FilesLocked || this._disposed) return;
             if (field == 3)
             {
                 // La cartella dei sottotitoli esterni non cambia la lettura dei video: si riabbina e basta
@@ -315,10 +321,10 @@ namespace RemuxForge.Web.Components.Remux
 
         private async Task Browse(int field)
         {
-            if (this.CannotEdit) return;
+            if (this.FilesLocked || this._disposed) return;
             string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, field == 0 ? this.O.SourceFolder : field == 1 ? this.O.LanguageFolder : field == 3 ? this.O.ExternalSubtitleFolder : this.O.DestinationFolder,
                 field < 2, true, new List<string>(MediaContainerFormats.Extensions));
-            if (path != null && !this._disposed) this.ChangeInput(field, path);
+            if (path != null) this.ChangeInput(field, path);
         }
 
         private async Task OpenProfilesAsync()
@@ -574,7 +580,8 @@ namespace RemuxForge.Web.Components.Remux
             if (value) this.O.DestinationFolder = "";
         });
 
-        private static string PairStatus(RemuxPreviewPair pair) => pair.IsMatched ? AppText.T("web.remux.matched") : pair.SkipReason;
+        private string PairStatus(RemuxPreviewPair pair) => !pair.IsMatched ? pair.SkipReason :
+            AppText.T(this.ManualSources != null && this.ManualSources.Contains(pair.SourceFilePath) ? "web.toolbox.project.matchedManual" : "web.remux.matched");
         private void ChangeGainMode(object value)
         {
             if (this.CannotEdit) return;
@@ -660,72 +667,71 @@ namespace RemuxForge.Web.Components.Remux
             .OrderBy(p => p.IsMatched ? 0 : 1).ThenBy(p => p.EpisodeId ?? "", StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => Path.GetFileName(p.SourceFilePath), StringComparer.OrdinalIgnoreCase);
 
-        private string ProcessCountsText
+        private static string ProcessCountsText(RemuxConfigurationDraft draft)
         {
-            get
-            {
-                int matched = this.Draft.Snapshot.MatchedPairs, processable = this.Draft.ProcessablePairs();
-                string text = AppText.F("web.remux.processCounts", AppText.Count("web.remux.summary.pairs", matched), processable);
-                return matched > processable ? text + " · " + AppText.F("web.remux.processSkipped", matched - processable) : text;
-            }
+            int matched = draft.Snapshot.MatchedPairs, processable = draft.ProcessablePairs();
+            string text = AppText.F("web.remux.processCounts", AppText.Count("web.remux.summary.pairs", matched), processable);
+            return matched > processable ? text + " · " + AppText.F("web.remux.processSkipped", matched - processable) : text;
         }
 
         private static string YesNo(bool value) => AppText.T(value ? "web.common.yes" : "web.common.no");
         private static string Join(IEnumerable<string> parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrEmpty(p)));
         private static string ListOrAll(List<string> values) => values.Count == 0 ? AppText.T("web.remux.summary.any") : string.Join(", ", values);
 
-        /// <summary>Riepilogo per sezione: etichetta e valore leggibile, con i dettagli solo quando sono impostati</summary>
-        private IEnumerable<(int Section, string Label, string Value)> SummaryRows()
+        /// <summary>Riepilogo per sezione: etichetta e valore leggibile, con i dettagli solo quando sono impostati. Lo usa anche il
+        /// Project per la riga dello step</summary>
+        public static IEnumerable<(int Section, string Label, string Value)> SummaryRows(RemuxConfigurationDraft draft, bool sourceFill)
         {
-            yield return (0, AppText.T("web.remux.muxKind"), MuxLabel(this.Draft.MuxKind));
-            string files = AppText.Count("web.remux.summary.pairs", this.Draft.HasCurrentSnapshot ? this.Draft.Snapshot.MatchedPairs : 0) + Environment.NewLine +
-                "Source: " + this.O.SourceFolder + Environment.NewLine + "Lang: " + this.Draft.PreviewRequest().LangPath +
-                (string.IsNullOrWhiteSpace(this.O.ExternalSubtitleFolder) ? "" : Environment.NewLine + AppText.T("web.remux.label.externalSubtitles") + ": " + this.O.ExternalSubtitleFolder);
+            Options o = draft.Options;
+            yield return (0, AppText.T("web.remux.muxKind"), MuxLabel(draft.MuxKind));
+            string files = AppText.Count("web.remux.summary.pairs", draft.HasCurrentSnapshot ? draft.Snapshot.MatchedPairs : 0) + Environment.NewLine +
+                "Source: " + o.SourceFolder + Environment.NewLine + "Lang: " + draft.PreviewRequest().LangPath +
+                (string.IsNullOrWhiteSpace(o.ExternalSubtitleFolder) ? "" : Environment.NewLine + AppText.T("web.remux.label.externalSubtitles") + ": " + o.ExternalSubtitleFolder);
             yield return (1, AppText.T("web.remux.summary.files"), files);
-            string tracks = this.Draft.Advanced
-                ? AppText.T("web.remux.advanced") + (this.InventoryReady ? Environment.NewLine + this.ProcessCountsText : "")
+            string tracks = draft.Advanced
+                ? AppText.T("web.remux.advanced") + (draft.InventoryReady ? Environment.NewLine + ProcessCountsText(draft) : "")
                 : Join(new[]
                 {
                     // Il remux del solo Source con i sottotitoli esterni non importa nulla dal Lang
-                    this.O.TargetLanguage.Count == 0 && !string.IsNullOrWhiteSpace(this.O.ExternalSubtitleFolder) ? "" : AppText.T("web.remux.summary.import") + " " + ListOrAll(this.O.TargetLanguage),
-                    this.O.AudioCodec.Count > 0 ? AppText.T("web.remux.label.audioCodec") + " " + string.Join(", ", this.O.AudioCodec) : "",
-                    this.O.SubOnly ? AppText.T("web.config.toggle.subOnly") : "", this.O.AudioOnly ? AppText.T("web.config.toggle.audioOnly") : ""
+                    o.TargetLanguage.Count == 0 && !string.IsNullOrWhiteSpace(o.ExternalSubtitleFolder) ? "" : AppText.T("web.remux.summary.import") + " " + ListOrAll(o.TargetLanguage),
+                    o.AudioCodec.Count > 0 ? AppText.T("web.remux.label.audioCodec") + " " + string.Join(", ", o.AudioCodec) : "",
+                    o.SubOnly ? AppText.T("web.config.toggle.subOnly") : "", o.AudioOnly ? AppText.T("web.config.toggle.audioOnly") : ""
                 }) + Environment.NewLine + Join(new[]
                 {
-                    AppText.T("web.remux.summary.keepAudio") + " " + ListOrAll(this.O.KeepSourceAudioLangs),
-                    AppText.T("web.remux.summary.keepSub") + " " + ListOrAll(this.O.KeepSourceSubtitleLangs)
+                    AppText.T("web.remux.summary.keepAudio") + " " + ListOrAll(o.KeepSourceAudioLangs),
+                    AppText.T("web.remux.summary.keepSub") + " " + ListOrAll(o.KeepSourceSubtitleLangs)
                 });
             yield return (2, AppText.T("web.remux.section.tracks"), tracks);
-            string sync = this.VisualAnalysis
+            string sync = (o.FrameSync || o.DeepAnalysis)
                 ? Join(new[]
                 {
-                    this.O.DeepAnalysis ? "Deep Analysis" : "FrameSync",
-                    this.O.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? AppText.T("web.remux.label.speed") + " " + SpeedFactorLabel(this.O.ManualStretchFactor) : "",
-                    string.IsNullOrEmpty(this.O.AnalysisCropSourcePx) ? "" : AppText.T("web.remux.label.cropSource") + " " + this.O.AnalysisCropSourcePx,
-                    string.IsNullOrEmpty(this.O.AnalysisCropLanguagePx) ? "" : AppText.T("web.remux.label.cropLang") + " " + this.O.AnalysisCropLanguagePx
+                    o.DeepAnalysis ? "Deep Analysis" : "FrameSync",
+                    o.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? AppText.T("web.remux.label.speed") + " " + SpeedFactorLabel(o.ManualStretchFactor) : "",
+                    string.IsNullOrEmpty(o.AnalysisCropSourcePx) ? "" : AppText.T("web.remux.label.cropSource") + " " + o.AnalysisCropSourcePx,
+                    string.IsNullOrEmpty(o.AnalysisCropLanguagePx) ? "" : AppText.T("web.remux.label.cropLang") + " " + o.AnalysisCropLanguagePx
                 })
-                : AppText.F("web.remux.summary.delays", this.O.AudioDelay, this.O.SubtitleDelay);
+                : AppText.F("web.remux.summary.delays", o.AudioDelay, o.SubtitleDelay);
             yield return (3, AppText.T("web.config.section.sync"), sync);
-            string audio = this.O.AudioProcessingScope == "disabled" ? AppText.T("web.remux.copyAudio") : Join(new[]
+            string audio = o.AudioProcessingScope == "disabled" ? AppText.T("web.remux.copyAudio") : Join(new[]
             {
-                AudioScopeLabel(this.O.AudioProcessingScope) + " · " + (string.IsNullOrEmpty(this.O.AudioFormat) ? "—" : this.O.AudioFormat.ToUpperInvariant()),
-                this.O.AudioDownsample24To16 ? AppText.T("web.config.toggle.audio24") : "",
-                this.O.AudioPeakNormalize ? AppText.T("web.config.option.peakNormalization") + " " + this.O.AudioPeakTargetDb + " dB" : "",
-                this.O.AudioFixedGain ? AppText.T("web.config.option.fixedGain") + " " + this.O.AudioFixedGainDb + " dB" : ""
+                AudioScopeLabel(o.AudioProcessingScope) + " · " + (string.IsNullOrEmpty(o.AudioFormat) ? "—" : o.AudioFormat.ToUpperInvariant()),
+                o.AudioDownsample24To16 ? AppText.T("web.config.toggle.audio24") : "",
+                o.AudioPeakNormalize ? AppText.T("web.config.option.peakNormalization") + " " + o.AudioPeakTargetDb + " dB" : "",
+                o.AudioFixedGain ? AppText.T("web.config.option.fixedGain") + " " + o.AudioFixedGainDb + " dB" : ""
             });
-            if (this._sourceFill)
+            if (sourceFill)
                 audio += Environment.NewLine + AppText.T("web.config.toggle.audioSourceFill") + ": " + Join(new[]
                 {
-                    this.O.AudioSourceFillLanguage, this.O.AudioSourceFillThresholdMs + " ms", this.O.AudioSourceFillGainDb + " dB",
-                    this.O.AudioSourceFillStart ? AppText.T("web.config.toggle.start") : "", this.O.AudioSourceFillEnd ? AppText.T("web.config.toggle.end") : "",
-                    this.O.AudioSourceFillInsertSilence ? AppText.T("web.config.toggle.insertSilence") : ""
+                    o.AudioSourceFillLanguage, o.AudioSourceFillThresholdMs + " ms", o.AudioSourceFillGainDb + " dB",
+                    o.AudioSourceFillStart ? AppText.T("web.config.toggle.start") : "", o.AudioSourceFillEnd ? AppText.T("web.config.toggle.end") : "",
+                    o.AudioSourceFillInsertSilence ? AppText.T("web.config.toggle.insertSilence") : ""
                 });
             yield return (4, "Audio", audio);
-            yield return (4, "Video", string.IsNullOrEmpty(this.O.EncodingProfileName) ? AppText.T("web.remux.originalVideo") : this.O.EncodingProfileName);
-            yield return (4, AppText.T("web.detail.subtitlesLabel"), AppText.T("web.config.toggle.subtitleCanvasRewrite") + ": " + YesNo(this.O.SubtitleCanvasRewrite) +
-                " · " + AppText.T("web.config.toggle.copyLangChapters") + ": " + YesNo(this.O.CopyLangChapters));
-            yield return (5, AppText.T("web.remux.summary.output"), this.O.Overwrite ? AppText.T("web.config.toggle.overwrite") :
-                string.IsNullOrEmpty(this.O.DestinationFolder) ? "—" : this.O.DestinationFolder);
+            yield return (4, "Video", string.IsNullOrEmpty(o.EncodingProfileName) ? AppText.T("web.remux.originalVideo") : o.EncodingProfileName);
+            yield return (4, AppText.T("web.detail.subtitlesLabel"), AppText.T("web.config.toggle.subtitleCanvasRewrite") + ": " + YesNo(o.SubtitleCanvasRewrite) +
+                " · " + AppText.T("web.config.toggle.copyLangChapters") + ": " + YesNo(o.CopyLangChapters));
+            yield return (5, AppText.T("web.remux.summary.output"), o.Overwrite ? AppText.T("web.config.toggle.overwrite") :
+                string.IsNullOrEmpty(o.DestinationFolder) ? "—" : o.DestinationFolder);
         }
 
         private async Task CancelAsync()

@@ -5,6 +5,7 @@ using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.MediaCatalog;
 using RemuxForge.Core.Media;
+using RemuxForge.Core.Toolbox.Projects;
 using RemuxForge.Core.Toolbox.SubtitleTranslation;
 using RemuxForge.Core.Tools;
 using Microsoft.AspNetCore.Builder;
@@ -186,6 +187,9 @@ namespace RemuxForge.Web
             builder.Services.AddSingleton(new TranslationTaskStore(AppSettingsService.Instance.ConfigFolder));
             builder.Services.AddSingleton(new TranslationJobStore(AppSettingsService.Instance.ConfigFolder));
             builder.Services.AddSingleton<SubtitleTranslationOrchestrator>();
+            builder.Services.AddSingleton(new ProjectStore(AppSettingsService.Instance.ConfigFolder));
+            builder.Services.AddSingleton<ProjectOrchestrator>();
+            builder.Services.AddScoped<ProjectCardContext>();
             builder.Services.AddHostedService(provider => provider.GetRequiredService<UpdateCheckService>());
             builder.Services.AddRadzenComponents();
             builder.Services.AddRazorComponents().AddInteractiveServerComponents();

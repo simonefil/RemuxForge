@@ -1,0 +1,54 @@
+/* Project: elenco dei Project salvati, passo File con corsie e coppie, passo Step con le corsie e il riepilogo di ogni step */
+
+.rf-project .rf-project-section {
+    display: flex;
+    align-items: center;
+    gap: var(--rz-gap);
+    padding: calc(var(--rz-gap) * 0.5) var(--rz-gap);
+    font-weight: 600;
+}
+
+.rf-project .rf-project-grid {
+    flex: none;
+}
+
+.rf-project .rf-project-grid .rz-grid-table td .rz-cell-data {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.rf-project .rf-project-muted {
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-path {
+    font-weight: 400;
+}
+
+.rf-project tr.rf-project-excluded > td {
+    opacity: 0.7;
+}
+
+.rf-project .rf-project-inline {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--rz-gap) * 0.5);
+}
+
+.rf-project .rf-project-inline .rz-textbox {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.rf-project .rf-project-pattern {
+    width: 14rem;
+}
+
+/* Riepilogo della configurazione di uno step: due righe */
+.rf-project .rf-project-summary {
+    white-space: pre-line;
+}
+
+.rf-project tr.rz-state-highlight .rf-project-muted {
+    color: inherit;
+}

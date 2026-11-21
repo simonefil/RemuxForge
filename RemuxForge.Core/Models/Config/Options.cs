@@ -1024,6 +1024,10 @@ namespace RemuxForge.Core.Models
         /// <summary>Input avanzato per coppia. Null conserva il contratto CLI legacy.</summary>
         public RemuxTrackSelection ExplicitTrackSelection { get; set; }
 
+        /// <summary>Coppie Source/Lang scelte da chi pilota il remux: con l'elenco lo scanner non abbina per pattern e i file fuori
+        /// elenco non entrano. Null conserva l'abbinamento per pattern.</summary>
+        public List<RemuxExplicitPair> ExplicitPairs { get; set; }
+
         /// <summary>Opt-in del nuovo workflow anche per regole: zero import Lang significa skip derivato.
         /// Default false; nessun parametro CLI lo abilita. Non attiva il merge e non cambia i filtri.</summary>
         public bool SkipPairsWithoutSelectedLangTracks { get; set; }

@@ -328,8 +328,7 @@ namespace RemuxForge.Web.Components.Pages
 
             // Carica stato corrente dall'orchestratore
             this._records = this.Orchestrator.GetRecords();
-            this._remuxMuxKind = this.Orchestrator.CurrentOptions.DeepAnalysis ? RemuxMuxKind.DeepAnalysis :
-                this.Orchestrator.CurrentOptions.FrameSync ? RemuxMuxKind.DelayCorrection : RemuxMuxKind.Simple;
+            this._remuxMuxKind = RemuxPresetUiHelper.MuxKindOf(this.Orchestrator.CurrentOptions);
             this._splitRecords = this.SplitOrchestrator.GetRecords();
             this._metadataRecords = this.MetadataOrchestrator.GetRecords();
             this._metadataPresetFiles = this.MetadataOrchestrator.GetPresetFiles();
@@ -1763,6 +1762,23 @@ namespace RemuxForge.Web.Components.Pages
         }
 
         /// <summary>
+        /// Dalle briciole di una card aperta da un Project torna al Project, senza salvare nulla della card
+        /// </summary>
+        private void ReturnToProject()
+        {
+            this.ProjectCardContext.Close();
+            this.OpenCard(ToolboxCatalog.PROJECT_CARD_ID);
+        }
+
+        /// <summary>
+        /// Dalle briciole di una pagina aperta su un suo elemento torna all'elenco della card
+        /// </summary>
+        private void CloseToolPageDetail()
+        {
+            (this._toolPageHost?.Instance as ToolboxPageBase)?.CloseDetail();
+        }
+
+        /// <summary>
         /// Torna alla home e ridà il fuoco alla card appena chiusa
         /// </summary>
         private void GoHome()
@@ -2540,10 +2556,7 @@ namespace RemuxForge.Web.Components.Pages
         {
             if (this._remuxTrackUiState == null) return;
             Options options = this.Orchestrator.CurrentOptions;
-            RemuxPreviewRequest request = new RemuxPreviewRequest(options.SourceFolder,
-                string.IsNullOrWhiteSpace(options.LanguageFolder) ? options.SourceFolder : options.LanguageFolder,
-                options.MatchPattern, options.Recursive);
-            if (options.ExplicitTrackSelection == null || !this._remuxTrackUiState.Matches(request)) this._remuxTrackUiState = null;
+            if (options.ExplicitTrackSelection == null || !this._remuxTrackUiState.Matches(RemuxPreviewRequest.FromOptions(options))) this._remuxTrackUiState = null;
         }
 
         /// <summary>

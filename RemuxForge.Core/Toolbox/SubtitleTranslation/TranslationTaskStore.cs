@@ -1,3 +1,4 @@
+using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using System;
 using System.Collections.Generic;
@@ -81,7 +82,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
 
             lock (this._lock)
             {
-                task = TranslationJsonFile.ReadVersioned<TranslationTask>(path, TranslationTask.SCHEMA_VERSION, AppText.F("toolbox.subtitleTranslation.taskTooNew", path),
+                task = ConfigJsonFile.ReadVersioned<TranslationTask>(path, TranslationTask.SCHEMA_VERSION, AppText.F("toolbox.subtitleTranslation.taskTooNew", path),
                     AppText.F("toolbox.subtitleTranslation.taskOutdated", path), AppText.F("toolbox.subtitleTranslation.taskUnreadable", path));
             }
 
@@ -111,7 +112,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             lock (this._lock)
             {
                 task.UpdatedAt = DateTimeOffset.Now;
-                TranslationJsonFile.Write(Path.Combine(this.GetFolder(task.Id), TASK_FILE), task);
+                ConfigJsonFile.Write(Path.Combine(this.GetFolder(task.Id), TASK_FILE), task);
             }
         }
 

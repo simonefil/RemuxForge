@@ -47,7 +47,8 @@ namespace RemuxForge.Core.Pipeline
                 Options scanOptions = new Options(false)
                 {
                     SourceFolder = Path.GetFullPath(request.SourcePath), LanguageFolder = Path.GetFullPath(request.LangPath),
-                    MatchPattern = request.MatchPattern, Recursive = request.Recursive
+                    MatchPattern = request.MatchPattern, Recursive = request.Recursive,
+                    ExplicitPairs = request.Pairs?.Select(pair => pair.Clone()).ToList()
                 };
                 PipelineFileScanner scanner = new PipelineFileScanner((section, level, text) => { });
                 foreach (FileProcessingRecord record in scanner.Scan(scanOptions, true, cancellation))

@@ -6,6 +6,7 @@
 @inject AiAuthService AiAuthService
 @inject ThemeService ThemeService
 @inject ToolboxCatalog ToolboxCatalog
+@inject ProjectCardContext ProjectCardContext
 @implements IAsyncDisposable
 
 @if (_showSplitEditor && _splitEditorRecord != null)
@@ -37,6 +38,8 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
         }
         else
         {
+            ProjectCardSession projectSession = ProjectCardContext.For(currentCard.Id);
+            string pageDetail = (_toolPageHost?.Instance as ToolboxPageBase)?.DetailTitle ?? "";
             <div class="rf-app-title">
                 <RadzenBreadCrumb class="rf-app-breadcrumb" AriaLabel="@AppText.T("web.toolbox.home.breadcrumb")">
                     <RadzenBreadCrumbItem>
@@ -45,9 +48,27 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
                             <span class="rf-brand-name">RemuxForge</span>
                         </a>
                     </RadzenBreadCrumbItem>
-                    <RadzenBreadCrumbItem>
-                        <span class="rf-app-title-mode" aria-current="page">@AppText.T(currentCard.TitleKey)</span>
-                    </RadzenBreadCrumbItem>
+                    @if (projectSession != null)
+                    {
+                        <RadzenBreadCrumbItem>
+                            <a href="" class="rz-link" @onclick="ReturnToProject" @onclick:preventDefault>@projectSession.ProjectName</a>
+                        </RadzenBreadCrumbItem>
+                    }
+                    @if (pageDetail.Length > 0)
+                    {
+                        <RadzenBreadCrumbItem>
+                            <a href="" class="rz-link" @onclick="CloseToolPageDetail" @onclick:preventDefault>@AppText.T(currentCard.TitleKey)</a>
+                        </RadzenBreadCrumbItem>
+                        <RadzenBreadCrumbItem>
+                            <span class="rf-app-title-mode" aria-current="page">@pageDetail</span>
+                        </RadzenBreadCrumbItem>
+                    }
+                    else
+                    {
+                        <RadzenBreadCrumbItem>
+                            <span class="rf-app-title-mode" aria-current="page">@AppText.T(currentCard.TitleKey)</span>
+                        </RadzenBreadCrumbItem>
+                    }
                 </RadzenBreadCrumb>
                 <span class="rf-app-title-description" title="@AppText.T(currentCard.DescriptionKey)">@AppText.T(currentCard.DescriptionKey)</span>
             </div>
