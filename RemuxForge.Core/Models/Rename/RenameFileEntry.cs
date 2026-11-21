@@ -17,6 +17,8 @@ namespace RemuxForge.Core.Models
             this.Name = "";
             this.FullPath = "";
             this.LastModified = DateTime.MinValue;
+            this.MediaInfo = null;
+            this.MediaInfoError = "";
         }
 
         #endregion
@@ -37,6 +39,16 @@ namespace RemuxForge.Core.Models
         /// Data ultima modifica
         /// </summary>
         public DateTime LastModified { get; set; }
+
+        /// <summary>
+        /// Dati tecnici letti con MediaInfo per i segnaposto tecnici, null finché non sono stati letti
+        /// </summary>
+        public MkvMetadataFileInfo MediaInfo { get; set; }
+
+        /// <summary>
+        /// Motivo per cui MediaInfo non ha letto il file, vuoto se non c'è stato errore
+        /// </summary>
+        public string MediaInfoError { get; set; }
 
         #endregion
     }

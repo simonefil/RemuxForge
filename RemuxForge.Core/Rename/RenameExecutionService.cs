@@ -14,8 +14,9 @@ namespace RemuxForge.Core.Rename
         #region Metodi pubblici
 
         /// <summary>
-        /// Esegue rename dei file modificati. Un file che non si sposta sul nome temporaneo resta com'è e gli altri proseguono;
-        /// un errore nella seconda passata riporta indietro solo quel file
+        /// Esegue rename dei file modificati, creando le cartelle che il nome chiede. Un file che non si sposta sul nome temporaneo resta
+        /// com'è e gli altri proseguono; un errore nella seconda passata riporta indietro solo quel file. Le cartelle d'origine rimaste
+        /// vuote restano
         /// </summary>
         /// <param name="previewItems">Preview validata</param>
         /// <returns>Risultato esecuzione, con l'esito di ogni file da rinominare</returns>
@@ -56,6 +57,7 @@ namespace RemuxForge.Core.Rename
                 RenameTempEntry tempEntry = tempEntries[i];
                 try
                 {
+                    Directory.CreateDirectory(Path.GetDirectoryName(tempEntry.Item.TargetFullPath));
                     File.Move(tempEntry.TempPath, tempEntry.Item.TargetFullPath);
                 }
                 catch (Exception ex)

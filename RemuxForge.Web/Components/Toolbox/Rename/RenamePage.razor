@@ -46,7 +46,7 @@
                                 <Template Context="row">
                                     @if (IsFailed(row))
                                     {
-                                        <span title="@row.Record.Result.Message">@row.Record.Result.Message</span>
+                                        <span title="@GetFailure(row)">@GetFailure(row)</span>
                                     }
                                     else
                                     {
@@ -160,7 +160,7 @@
                         {
                             <div class="form-row">
                                 <RadzenLabel class="form-label" Text="@AppText.T("web.rename.patternLabel")" Component="RenamerNamePattern" />
-                                <RadzenTextBox Name="RenamerNamePattern" @bind-Value="this._editingMethod.NamePattern" Immediate="true" />
+                                <RadzenTextBox Name="RenamerNamePattern" @bind-Value="this._editingMethod.NamePattern" @bind-Value:after="this.ReadMediaInfo" Immediate="true" />
                             </div>
                             <div class="form-row form-row-offset form-note">
                                 <span class="renamer-tag-help">
@@ -168,6 +168,7 @@
                                     &lt;Inc:start:step:pad&gt;
                                     &lt;Date:format&gt;
                                     &lt;Rand:min:max&gt;
+                                    @TechnicalTags · @AppText.T("web.rename.folderHint")
                                 </span>
                             </div>
                         }
@@ -175,7 +176,7 @@
                         {
                             <div class="form-row">
                                 <RadzenLabel class="form-label" Text="@AppText.T("web.rename.patternLabel")" Component="RenamerCatalogPattern" />
-                                <RadzenTextBox Name="RenamerCatalogPattern" @bind-Value="this._editingMethod.CatalogPattern" Immediate="true" />
+                                <RadzenTextBox Name="RenamerCatalogPattern" @bind-Value="this._editingMethod.CatalogPattern" @bind-Value:after="this.ReadMediaInfo" Immediate="true" />
                             </div>
                             <div class="form-row">
                                 <span class="form-label">@AppText.T("web.rename.catalogMatchLabel")</span>
@@ -186,6 +187,7 @@
                                 <span class="renamer-tag-help">
                                     @AppText.T("web.rename.tagsLabel") &lt;Series&gt; &lt;Season:2&gt; &lt;Episode:2&gt; &lt;Absolute:3&gt; &lt;Title&gt; &lt;Year&gt;
                                     &lt;Name&gt; &lt;Ext&gt; &lt;Folder&gt;
+                                    @TechnicalTags · @AppText.T("web.rename.folderHint")
                                 </span>
                             </div>
                         }
@@ -258,6 +260,11 @@
     /// Valori delle tendine a tre opzioni di maiuscole, ambito e posizione
     /// </summary>
     private static readonly List<int> ThreeOptions = new List<int> { 0, 1, 2 };
+
+    /// <summary>
+    /// Segnaposto dei dati tecnici nella legenda dei tag
+    /// </summary>
+    private const string TechnicalTags = "<Resolution> <VideoCodec> <HDR> <AudioCodec> <AudioChannels> <AudioLangs> <SubLangs>";
 
     /// <summary>
     /// Estensioni proposte dal browser: i contenitori video dell'app
@@ -348,13 +355,32 @@
     }
 
     /// <summary>
-    /// True se la riga mostra il motivo per cui l'ultima rinomina non ha toccato il file: finché la pila non gli dà un nome nuovo
+    /// True se la riga mostra perché il file resta com'è: i dati tecnici che la pila chiede non si leggono, oppure l'ultima rinomina
+    /// non lo ha toccato e la pila non gli dà un nome nuovo
     /// </summary>
     /// <param name="row">Riga dell'anteprima</param>
-    /// <returns>True se la riga mostra l'errore della rinomina</returns>
+    /// <returns>True se la riga mostra un errore al posto del nome nuovo</returns>
     private static bool IsFailed(RenameRow row)
     {
-        return row.Record.Result.Status == ToolboxItemStatus.Failed && !row.IsChanged;
+        return row.Preview.Skipped || (row.Record.Result.Status == ToolboxItemStatus.Failed && !row.IsChanged);
+    }
+
+    /// <summary>
+    /// Motivo per cui il file resta com'è
+    /// </summary>
+    /// <param name="row">Riga dell'anteprima</param>
+    /// <returns>Errore della lettura dei dati tecnici o della rinomina</returns>
+    private static string GetFailure(RenameRow row)
+    {
+        return row.Preview.Skipped ? row.Preview.ErrorMessage : row.Record.Result.Message;
+    }
+
+    /// <summary>
+    /// Fa leggere i dati tecnici dei file quando il modello che si sta scrivendo li chiede
+    /// </summary>
+    private void ReadMediaInfo()
+    {
+        Orchestrator.ReadMediaInfo(this.BuildEditingMethod());
     }
 
     /// <summary>
@@ -437,7 +463,7 @@
     private string BuildStatusText(List<RenameRow> rows)
     {
         int conflictCount = rows.FindAll(r => r.Preview.HasConflict).Count;
-        int errorCount = rows.FindAll(r => r.Preview.HasError).Count;
+        int errorCount = rows.FindAll(r => r.Preview.HasError || r.Preview.Skipped).Count;
         string text = AppText.Count("web.rename.statusBase", rows.Count, rows.FindAll(r => r.IsChanged).Count);
 
         if (conflictCount > 0)

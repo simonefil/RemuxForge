@@ -29,6 +29,21 @@ namespace RemuxForge.Core.Rename
         private static readonly char[] s_invalidChars = Path.GetInvalidFileNameChars();
 
         /// <summary>
+        /// Caratteri non validi in una cartella o nel nome del file: quelli del sistema tranne il separatore delle cartelle
+        /// </summary>
+        private static readonly char[] s_invalidSegmentChars = Array.FindAll(s_invalidChars, c => c != FOLDER_SEPARATOR);
+
+        /// <summary>
+        /// Separatore delle cartelle nei modelli del nome
+        /// </summary>
+        private const char FOLDER_SEPARATOR = '/';
+
+        /// <summary>
+        /// Segnaposto tecnico vuoto, tolto a fine composizione con uno degli spazi che lo circondano
+        /// </summary>
+        private const char EMPTY_TAG = '\u0001';
+
+        /// <summary>
         /// Caratteri tolti dai valori del catalogo oltre a quelli non validi del sistema, perché non validi su Windows
         /// </summary>
         private const string CATALOG_REMOVED_CHARS = "?*\"<>|";
@@ -38,7 +53,8 @@ namespace RemuxForge.Core.Rename
         #region Metodi pubblici
 
         /// <summary>
-        /// Genera preview applicando tutti i metodi in sequenza
+        /// Genera preview applicando tutti i metodi in sequenza. Il separatore / nel nome sposta il file in sottocartelle della sua
+        /// cartella; un file di cui MediaInfo non ha letto i dati tecnici chiesti dalla pila resta com'è
         /// </summary>
         /// <param name="entries">File da rinominare</param>
         /// <param name="methodStack">Stack ordinato metodi</param>
@@ -50,27 +66,34 @@ namespace RemuxForge.Core.Rename
             if (entries == null)
                 return items;
 
+            bool technical = methodStack != null && RenameMediaPlaceholders.UsesAny(methodStack);
             for (int i = 0; i < entries.Count; i++)
             {
                 RenameFileEntry entry = entries[i];
                 string currentName = entry.Name;
                 string directory = Path.GetDirectoryName(entry.FullPath);
-                string parentFolder = Path.GetFileName(directory) ?? "";
+                RenamePreviewItem item = new RenamePreviewItem();
 
-                if (methodStack != null)
+                item.OriginalName = entry.Name;
+                item.OriginalFullPath = entry.FullPath;
+                if (technical && entry.MediaInfoError.Length > 0)
+                {
+                    item.Skipped = true;
+                    item.ErrorMessage = entry.MediaInfoError;
+                }
+                else if (methodStack != null)
                 {
                     for (int m = 0; m < methodStack.Count; m++)
                     {
-                        currentName = ApplyMethod(currentName, methodStack[m], i, entry.LastModified, parentFolder, entry.FullPath);
+                        currentName = ApplyMethod(currentName, methodStack[m], i, entry);
                     }
                 }
 
-                RenamePreviewItem item = new RenamePreviewItem();
-                item.OriginalName = entry.Name;
-                item.OriginalFullPath = entry.FullPath;
                 item.NewName = currentName;
-                item.TargetFullPath = Path.Combine(directory, currentName);
                 ValidateItem(item);
+                item.TargetFullPath = Path.Combine(directory, currentName);
+                if (!item.HasError)
+                    item.TargetFullPath = Path.GetFullPath(Path.Combine(directory, currentName.Replace(FOLDER_SEPARATOR, Path.DirectorySeparatorChar)));
                 items.Add(item);
             }
 
@@ -86,11 +109,9 @@ namespace RemuxForge.Core.Rename
         /// <param name="fileName">Nome file corrente</param>
         /// <param name="method">Metodo rename</param>
         /// <param name="fileIndex">Indice file</param>
-        /// <param name="lastModified">Data modifica</param>
-        /// <param name="parentFolder">Cartella padre</param>
-        /// <param name="fullPath">Percorso completo del file</param>
+        /// <param name="entry">File da rinominare, con data, percorso e dati tecnici</param>
         /// <returns>Nome file modificato</returns>
-        public static string ApplyMethod(string fileName, RenameMethod method, int fileIndex, DateTime lastModified, string parentFolder, string fullPath)
+        public static string ApplyMethod(string fileName, RenameMethod method, int fileIndex, RenameFileEntry entry)
         {
             string result = fileName;
 
@@ -115,7 +136,7 @@ namespace RemuxForge.Core.Rename
             }
             else if (method.MethodType == RenameMethodType.NewName)
             {
-                result = ApplyNewName(fileName, method, fileIndex, lastModified, parentFolder);
+                result = ApplyNewName(fileName, method, fileIndex, entry);
             }
             else if (method.MethodType == RenameMethodType.Trim)
             {
@@ -123,7 +144,7 @@ namespace RemuxForge.Core.Rename
             }
             else if (method.MethodType == RenameMethodType.Catalog)
             {
-                result = ApplyCatalog(fileName, method, fileIndex, lastModified, parentFolder, fullPath);
+                result = ApplyCatalog(fileName, method, fileIndex, entry);
             }
 
             return result;
@@ -390,10 +411,9 @@ namespace RemuxForge.Core.Rename
         /// <param name="fileName">Nome file corrente</param>
         /// <param name="method">Metodo rename</param>
         /// <param name="fileIndex">Indice file</param>
-        /// <param name="lastModified">Data ultima modifica</param>
-        /// <param name="parentFolder">Cartella padre</param>
+        /// <param name="entry">File da rinominare</param>
         /// <returns>Nome file modificato</returns>
-        private static string ApplyNewName(string fileName, RenameMethod method, int fileIndex, DateTime lastModified, string parentFolder)
+        private static string ApplyNewName(string fileName, RenameMethod method, int fileIndex, RenameFileEntry entry)
         {
             SplitFileName(fileName, out string originalName, out string originalExt);
 
@@ -401,7 +421,7 @@ namespace RemuxForge.Core.Rename
             if (string.IsNullOrEmpty(pattern))
                 return fileName;
 
-            return TagTemplate.Expand(pattern, tagContent => ResolveTag(tagContent, originalName, originalExt, fileIndex, lastModified, parentFolder));
+            return RemoveEmptyTags(TagTemplate.Expand(pattern, tagContent => ResolveTag(tagContent, originalName, originalExt, fileIndex, entry)));
         }
 
         /// <summary>
@@ -410,39 +430,59 @@ namespace RemuxForge.Core.Rename
         /// <param name="fileName">Nome file corrente</param>
         /// <param name="method">Metodo rename</param>
         /// <param name="fileIndex">Indice file</param>
-        /// <param name="lastModified">Data ultima modifica</param>
-        /// <param name="parentFolder">Cartella padre</param>
-        /// <param name="fullPath">Percorso completo del file</param>
+        /// <param name="entry">File da rinominare</param>
         /// <returns>Nome file modificato</returns>
-        private static string ApplyCatalog(string fileName, RenameMethod method, int fileIndex, DateTime lastModified, string parentFolder, string fullPath)
+        private static string ApplyCatalog(string fileName, RenameMethod method, int fileIndex, RenameFileEntry entry)
         {
             Dictionary<string, string> values;
 
-            if (string.IsNullOrEmpty(method.CatalogPattern) || fullPath == null || !method.CatalogValues.TryGetValue(fullPath, out values))
+            if (string.IsNullOrEmpty(method.CatalogPattern) || entry.FullPath == null || !method.CatalogValues.TryGetValue(entry.FullPath, out values))
                 return fileName;
 
             SplitFileName(fileName, out string originalName, out string originalExt);
-            return TagTemplate.Expand(method.CatalogPattern, tagContent =>
+            return RemoveEmptyTags(TagTemplate.Expand(method.CatalogPattern, tagContent =>
             {
                 string value;
-                StringBuilder clean = new StringBuilder();
 
                 if (!MediaCatalogPlaceholders.TryResolve(tagContent, values, out value))
-                    return ResolveTag(tagContent, originalName, originalExt, fileIndex, lastModified, parentFolder);
+                    return ResolveTag(tagContent, originalName, originalExt, fileIndex, entry);
 
-                // I valori del catalogo entrano nel nome file: i separatori diventano trattini e gli altri caratteri non validi si tolgono
-                foreach (char c in value)
-                {
-                    if (c == '/' || c == '\\')
-                        clean.Append('-');
-                    else if (c == ':')
-                        clean.Append(" -");
-                    else if (!char.IsControl(c) && Array.IndexOf(s_invalidChars, c) < 0 && CATALOG_REMOVED_CHARS.IndexOf(c) < 0)
-                        clean.Append(c);
-                }
+                return CleanValue(value);
+            }));
+        }
 
-                return Regex.Replace(clean.ToString(), @"\s+", " ").Trim();
-            });
+        /// <summary>
+        /// Prepara un valore letto dal catalogo o dal file per entrare nel nome: i separatori diventano trattini e gli altri caratteri
+        /// non validi si tolgono, così un valore non crea mai una cartella
+        /// </summary>
+        /// <param name="value">Valore del segnaposto</param>
+        /// <returns>Valore pulito</returns>
+        private static string CleanValue(string value)
+        {
+            StringBuilder clean = new StringBuilder();
+
+            foreach (char c in value)
+            {
+                if (c == '/' || c == '\\')
+                    clean.Append('-');
+                else if (c == ':')
+                    clean.Append(" -");
+                else if (!char.IsControl(c) && Array.IndexOf(s_invalidChars, c) < 0 && CATALOG_REMOVED_CHARS.IndexOf(c) < 0)
+                    clean.Append(c);
+            }
+
+            return Regex.Replace(clean.ToString(), @"\s+", " ").Trim();
+        }
+
+        /// <summary>
+        /// Toglie i segnaposto tecnici rimasti vuoti: fra due spazi ne resta uno, accanto a un solo spazio o a una parentesi non resta
+        /// nulla, così «[1080p &lt;HDR&gt;]» diventa «[1080p]»
+        /// </summary>
+        /// <param name="name">Nome composto</param>
+        /// <returns>Nome senza segnaposto vuoti</returns>
+        private static string RemoveEmptyTags(string name)
+        {
+            return Regex.Replace(name, @"(\s*)" + EMPTY_TAG + @"(\s*)", match => match.Groups[1].Length > 0 && match.Groups[2].Length > 0 ? " " : "");
         }
 
         /// <summary>
@@ -452,12 +492,12 @@ namespace RemuxForge.Core.Rename
         /// <param name="originalName">Nome originale senza estensione</param>
         /// <param name="originalExt">Estensione originale senza punto</param>
         /// <param name="fileIndex">Indice file</param>
-        /// <param name="lastModified">Data ultima modifica</param>
-        /// <param name="parentFolder">Cartella padre</param>
-        /// <returns>Valore tag</returns>
-        private static string ResolveTag(string tagContent, string originalName, string originalExt, int fileIndex, DateTime lastModified, string parentFolder)
+        /// <param name="entry">File da rinominare: data, cartella e dati tecnici</param>
+        /// <returns>Valore tag; un segnaposto tecnico resta scritto finché i dati del file non sono letti</returns>
+        private static string ResolveTag(string tagContent, string originalName, string originalExt, int fileIndex, RenameFileEntry entry)
         {
             string result = "<" + tagContent + ">";
+            string technical;
 
             if (tagContent == "Name")
             {
@@ -469,7 +509,7 @@ namespace RemuxForge.Core.Rename
             }
             else if (tagContent == "Folder")
             {
-                result = parentFolder;
+                result = Path.GetFileName(Path.GetDirectoryName(entry.FullPath)) ?? "";
             }
             else if (tagContent.StartsWith("Inc:", StringComparison.Ordinal))
             {
@@ -477,11 +517,16 @@ namespace RemuxForge.Core.Rename
             }
             else if (tagContent.StartsWith("Date:", StringComparison.Ordinal))
             {
-                result = ResolveDateTag(tagContent, lastModified);
+                result = ResolveDateTag(tagContent, entry.LastModified);
             }
             else if (tagContent.StartsWith("Rand:", StringComparison.Ordinal))
             {
                 result = ResolveRandTag(tagContent);
+            }
+            else if (entry.MediaInfo != null && RenameMediaPlaceholders.TryResolve(tagContent, entry.MediaInfo, out technical))
+            {
+                technical = CleanValue(technical);
+                result = technical.Length > 0 ? technical : EMPTY_TAG.ToString();
             }
 
             return result;
@@ -620,7 +665,9 @@ namespace RemuxForge.Core.Rename
         /// <param name="item">Elemento preview</param>
         private static void ValidateItem(RenamePreviewItem item)
         {
-            if (item.NewName.IndexOfAny(s_invalidChars) >= 0)
+            string[] segments = item.NewName.Split(FOLDER_SEPARATOR);
+
+            if (item.NewName.IndexOfAny(s_invalidSegmentChars) >= 0)
             {
                 item.HasError = true;
                 item.ErrorMessage = AppText.T("rename.error.invalidFileNameChars");
@@ -630,10 +677,15 @@ namespace RemuxForge.Core.Rename
                 item.HasError = true;
                 item.ErrorMessage = AppText.T("rename.error.emptyFileName");
             }
+            else if (Array.Exists(segments, segment => string.IsNullOrWhiteSpace(segment) || segment == "." || segment == ".."))
+            {
+                item.HasError = true;
+                item.ErrorMessage = AppText.T("rename.error.invalidFolder");
+            }
         }
 
         /// <summary>
-        /// Rileva conflitti tra destinazioni generate nello stesso batch
+        /// Rileva conflitti tra destinazioni generate nello stesso batch, sul percorso completo con le cartelle
         /// </summary>
         /// <param name="items">Elementi preview</param>
         private static void DetectConflicts(List<RenamePreviewItem> items)
@@ -649,10 +701,7 @@ namespace RemuxForge.Core.Rename
             {
                 for (int j = i + 1; j < items.Count; j++)
                 {
-                    string dirI = Path.GetDirectoryName(items[i].OriginalFullPath);
-                    string dirJ = Path.GetDirectoryName(items[j].OriginalFullPath);
-
-                    if (string.Equals(dirI, dirJ, comparison) && string.Equals(items[i].NewName, items[j].NewName, comparison))
+                    if (string.Equals(items[i].TargetFullPath, items[j].TargetFullPath, comparison))
                     {
                         items[i].HasConflict = true;
                         items[j].HasConflict = true;
@@ -672,13 +721,13 @@ namespace RemuxForge.Core.Rename
             for (int i = 0; i < items.Count; i++)
             {
                 RenamePreviewItem item = items[i];
-                if (item.HasError)
+                if (item.HasError || item.Skipped)
                     continue;
 
                 if (string.Equals(item.OriginalFullPath, item.TargetFullPath, comparison))
                     continue;
 
-                if (!File.Exists(item.TargetFullPath))
+                if (!File.Exists(item.TargetFullPath) && !Directory.Exists(item.TargetFullPath))
                     continue;
 
                 if (IsTargetMovedInsideBatch(items, item.TargetFullPath, comparison))
@@ -701,7 +750,7 @@ namespace RemuxForge.Core.Rename
             for (int i = 0; i < items.Count; i++)
             {
                 if (string.Equals(items[i].OriginalFullPath, targetPath, comparison) &&
-                    !string.Equals(items[i].OriginalName, items[i].NewName, comparison))
+                    !string.Equals(items[i].OriginalFullPath, items[i].TargetFullPath, comparison))
                 {
                     return true;
                 }

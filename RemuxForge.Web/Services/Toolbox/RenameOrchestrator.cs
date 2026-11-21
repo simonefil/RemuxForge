@@ -1,4 +1,6 @@
+using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Localization;
+using RemuxForge.Core.Metadata;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Rename;
 using RemuxForge.Core.Toolbox.Common;
@@ -9,7 +11,8 @@ using System.IO;
 namespace RemuxForge.Web.Services.Toolbox
 {
     /// <summary>
-    /// Orchestratore WebUI della rinomina: elenco dei video, pila dei metodi con la sua anteprima e rinomina del lotto in background
+    /// Orchestratore WebUI della rinomina: elenco dei video, pila dei metodi con la sua anteprima, lettura dei dati tecnici quando la
+    /// pila li chiede e rinomina del lotto in background
     /// </summary>
     public sealed class RenameOrchestrator : ToolboxBatchOrchestratorBase<RenameRecord>
     {
@@ -55,6 +58,25 @@ namespace RemuxForge.Web.Services.Toolbox
         public void AddMethod(RenameMethod method)
         {
             this.ChangeMethods(() => this._methods.Add(method));
+            this.ReadMediaInfo(null);
+        }
+
+        /// <summary>
+        /// Legge in background i dati tecnici dei file non ancora letti, se la pila o il metodo che si sta impostando usano un
+        /// segnaposto tecnico; ogni file si legge una volta sola
+        /// </summary>
+        /// <param name="pending">Metodo non ancora accodato, null per la sola pila</param>
+        public void ReadMediaInfo(RenameMethod pending)
+        {
+            lock (this.StateLock)
+            {
+                List<RenameMethod> methods = new List<RenameMethod>(this._methods);
+
+                if (pending != null)
+                    methods.Add(pending);
+                if (!this.IsBusy && RenameMediaPlaceholders.UsesAny(methods) && this.Records.Exists(r => r.IsMediaInfoPending))
+                    this.TryRunExclusive(this.ReadWorker);
+            }
         }
 
         /// <summary>
@@ -152,6 +174,30 @@ namespace RemuxForge.Web.Services.Toolbox
             return new RenameRecord(inputPath, size);
         }
 
+        /// <summary>
+        /// Rimette in lettura un file illeggibile o non letto che si aggiunge di nuovo
+        /// </summary>
+        /// <param name="record">File già in elenco</param>
+        /// <returns>True se il file torna da leggere</returns>
+        protected override bool Requeue(RenameRecord record)
+        {
+            if (record.MediaInfo != null)
+                return false;
+
+            record.MediaInfoError = "";
+            return true;
+        }
+
+        /// <summary>
+        /// Legge in background i dati tecnici dei file accodati quando la pila li chiede; la riserva avviene sotto il lock
+        /// dell'accodamento e fuori dalla rinomina
+        /// </summary>
+        protected override void OnFilesAdded()
+        {
+            if (RenameMediaPlaceholders.UsesAny(this._methods))
+                this.TryRunExclusive(this.ReadWorker);
+        }
+
         #endregion
 
         #region Metodi privati
@@ -186,10 +232,86 @@ namespace RemuxForge.Web.Services.Toolbox
                 entry.FullPath = record.InputPath;
                 entry.Name = Path.GetFileName(record.InputPath);
                 entry.LastModified = File.Exists(record.InputPath) ? File.GetLastWriteTime(record.InputPath) : DateTime.MinValue;
+                entry.MediaInfo = record.MediaInfo;
+                entry.MediaInfoError = record.MediaInfoError;
                 entries.Add(entry);
             }
 
             return entries;
+        }
+
+        /// <summary>
+        /// Worker della lettura dei dati tecnici: un file alla volta; un file che MediaInfo non legge resta in elenco con il motivo e la
+        /// rinomina lo lascia com'è. Lo stop lascia da leggere i file non raggiunti
+        /// </summary>
+        private void ReadWorker()
+        {
+            List<RenameRecord> targets;
+            MetadataMediaInfoReader reader;
+            string mediaInfoPath = AppSettingsService.Instance.Settings.Tools.MediaInfoPath;
+            int read = 0;
+            int unreadable = 0;
+
+            this.SetBusy(true, AppText.T(this.TextPrefix + ".reading"));
+            try
+            {
+                lock (this.StateLock)
+                {
+                    targets = this.Records.FindAll(r => r.IsMediaInfoPending);
+                }
+
+                reader = new MetadataMediaInfoReader(mediaInfoPath);
+                for (int i = 0; i < targets.Count && !this.StopRequested; i++)
+                {
+                    RenameRecord record = targets[i];
+                    MkvMetadataFileInfo info = null;
+                    string error = "";
+
+                    this.ReportProgress(i, targets.Count, Path.GetFileName(record.InputPath));
+                    try
+                    {
+                        info = reader.ReadFile(record.InputPath);
+                    }
+                    catch (Exception ex) when (this.IsOperationStopped(ex))
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        error = ex.Message;
+                    }
+
+                    lock (this.StateLock)
+                    {
+                        record.MediaInfo = info;
+                        record.MediaInfoError = error;
+                    }
+                    if (info != null)
+                        read++;
+                    else
+                    {
+                        unreadable++;
+                        this.AppendLog(AppText.F(this.TextPrefix + ".fileUnreadable", Path.GetFileName(record.InputPath), error));
+                    }
+                    this.NotifyRecordsChanged();
+                }
+
+                if (read + unreadable < targets.Count)
+                    this.AppendLog(AppText.T(this.TextPrefix + ".readStopped"));
+                else if (unreadable > 0)
+                    this.AppendLog(AppText.F(this.TextPrefix + ".readCompletedWithErrors", read, unreadable));
+                else
+                    this.AppendLog(AppText.Count(this.TextPrefix + ".readCompleted", read));
+            }
+            catch (Exception ex)
+            {
+                this.AppendLog(AppText.F(this.TextPrefix + ".readError", ex.Message));
+            }
+            finally
+            {
+                this.SetBusy(false, "");
+                this.NotifyRecordsChanged();
+            }
         }
 
         /// <summary>
@@ -241,6 +363,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         {
                             FileInfo info = new FileInfo(outcome.TargetFullPath);
                             record = new RenameRecord(info.FullName, info.Exists ? info.Length : 0);
+                            record.MediaInfo = batch[i].MediaInfo;
                             this.Records[this.Records.IndexOf(batch[i])] = record;
                         }
                         record.Result = itemResult;
@@ -271,7 +394,7 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Proprietà
 
         /// <summary>
-        /// True se la pila cambia almeno un nome e l'anteprima non ha conflitti né errori
+        /// True se la pila cambia almeno un nome, l'anteprima non ha conflitti né errori e i dati tecnici che la pila chiede sono letti
         /// </summary>
         public override bool CanStart
         {
@@ -280,6 +403,8 @@ namespace RemuxForge.Web.Services.Toolbox
                 lock (this.StateLock)
                 {
                     if (this.IsBusy || this._methods.Count == 0)
+                        return false;
+                    if (RenameMediaPlaceholders.UsesAny(this._methods) && this.Records.Exists(r => r.IsMediaInfoPending))
                         return false;
 
                     List<RenamePreviewItem> preview = RenameEngine.GeneratePreview(this.BuildEntries(), this._methods);
@@ -306,6 +431,8 @@ namespace RemuxForge.Web.Services.Toolbox
         public RenameRecord(string inputPath, long size) : base(inputPath, size)
         {
             this.Result = new ToolboxItemResult();
+            this.MediaInfo = null;
+            this.MediaInfoError = "";
         }
 
         #endregion
@@ -316,6 +443,24 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Esito dell'ultima rinomina: il percorso nuovo, oppure il motivo per cui il file è rimasto com'era
         /// </summary>
         public ToolboxItemResult Result { get; set; }
+
+        /// <summary>
+        /// Dati tecnici letti con MediaInfo, null finché non sono letti
+        /// </summary>
+        public MkvMetadataFileInfo MediaInfo { get; set; }
+
+        /// <summary>
+        /// Motivo per cui MediaInfo non ha letto il file, vuoto se non c'è stato errore
+        /// </summary>
+        public string MediaInfoError { get; set; }
+
+        /// <summary>
+        /// True se i dati tecnici non sono ancora stati letti né rifiutati
+        /// </summary>
+        public bool IsMediaInfoPending
+        {
+            get { return this.MediaInfo == null && this.MediaInfoError.Length == 0; }
+        }
 
         #endregion
     }
