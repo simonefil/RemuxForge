@@ -331,10 +331,11 @@ namespace RemuxForge.Web.Components.Pages
             this._selection = new RowSelectionState();
             this._splitSelection = new RowSelectionState();
 
-            // Il contesto del Project vive col circuito: una card Metadata o Rinomina rimasta sui file di un Project di un circuito chiuso
-            // torna com'era
+            // Il contesto del Project vive col circuito: una card Metadata, Rinomina o Estrazione rimasta sui file di un Project di un
+            // circuito chiuso torna com'era
             this.MetadataOrchestrator.LeavePlannedFiles();
             this.RenameOrchestrator.LeaveProjectFiles();
+            this.TrackExtractionOrchestrator.LeaveProjectFiles();
 
             // Carica stato corrente dall'orchestratore
             this._records = this.Orchestrator.GetRecords();
@@ -637,6 +638,11 @@ namespace RemuxForge.Web.Components.Pages
                 {
                     // La card mostra i nomi che il remux dà ai file del Project, con la pila salvata
                     this.ProjectOrchestrator.LoadRenameCard(session.Mode == ProjectCardMode.Episode ? session.ElementId : "");
+                }
+                else if (session.CardId == ToolboxCatalog.TRACK_EXTRACTION_CARD_ID)
+                {
+                    // La card mostra i video della corsia, con la scelta salvata
+                    this.ProjectOrchestrator.LoadExtractionCard(session.LaneId);
                 }
                 this.StateHasChanged();
             });
@@ -1831,7 +1837,7 @@ namespace RemuxForge.Web.Components.Pages
         }
 
         /// <summary>
-        /// Chiude il contesto del Project; la card Metadata o Rinomina che mostrava i file del Project torna com'era
+        /// Chiude il contesto del Project; la card Metadata, Rinomina o Estrazione che mostrava i file del Project torna com'era
         /// </summary>
         private void LeaveProjectCard()
         {
@@ -1839,6 +1845,8 @@ namespace RemuxForge.Web.Components.Pages
                 this.MetadataOrchestrator.LeavePlannedFiles();
             if (this.ProjectCardContext.For(ToolboxCatalog.RENAME_CARD_ID) != null)
                 this.RenameOrchestrator.LeaveProjectFiles();
+            if (this.ProjectCardContext.For(ToolboxCatalog.TRACK_EXTRACTION_CARD_ID) != null)
+                this.TrackExtractionOrchestrator.LeaveProjectFiles();
             this.ProjectCardContext.Close();
         }
 

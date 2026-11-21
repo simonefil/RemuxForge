@@ -231,6 +231,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         public ProjectRemuxConfiguration Remux { get; set; }
 
+        /// <summary>
+        /// Estrazione salvata dalla card, null se la corsia non ha l'estrazione
+        /// </summary>
+        public ProjectExtractionConfiguration Extraction { get; set; }
+
         #endregion
     }
 

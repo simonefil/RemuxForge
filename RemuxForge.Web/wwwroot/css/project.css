@@ -45,6 +45,19 @@
     width: 14rem;
 }
 
+/* Pulsanti per aggiungere uno step sotto la corsia */
+.rf-project .rf-project-add {
+    display: flex;
+    gap: calc(var(--rz-gap) * 0.5);
+    padding: calc(var(--rz-gap) * 0.25) 0 calc(var(--rz-gap) * 0.5);
+}
+
+.rf-project .rf-project-steps .rf-translation-actions {
+    gap: calc(var(--rz-gap) * 0.25);
+    justify-content: flex-end;
+    align-items: center;
+}
+
 /* Riepilogo della configurazione di uno step: due righe */
 .rf-project .rf-project-summary {
     white-space: pre-line;

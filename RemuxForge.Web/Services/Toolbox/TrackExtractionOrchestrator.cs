@@ -5,22 +5,11 @@ using RemuxForge.Core.Toolbox.TrackExtraction;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 
 namespace RemuxForge.Web.Services.Toolbox
 {
-    /// <summary>
-    /// Vista con cui si scelgono le tracce da estrarre
-    /// </summary>
-    public enum TrackExtractionView
-    {
-        /// <summary>Tracce spuntate una per una, file per file</summary>
-        ByFile,
-
-        /// <summary>Tracce scelte per tipo, lingua e formato su tutti i file</summary>
-        ByType
-    }
-
     /// <summary>
     /// Orchestratore WebUI dell'estrazione di tracce: elenco dei video con le loro tracce, scelta per file o per tipo, uscita e
     /// lotto in background. Le due viste conservano ciascuna la sua scelta; si estrae quella della vista aperta
@@ -30,24 +19,19 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Variabili di classe
 
         /// <summary>
-        /// Tipi scelti nella vista per tipo; vuoto = tutti
+        /// Scelta delle tracce: vista aperta, spunte e filtri
         /// </summary>
-        private readonly List<TrackExtractionKind> _kinds;
+        private TrackExtractionSettings _settings;
 
         /// <summary>
-        /// Lingue scelte nella vista per tipo; vuoto = tutte
+        /// Scelta della card prima che un Project ci caricasse i suoi video, null fuori dal Project: si rimette all'uscita
         /// </summary>
-        private readonly List<string> _languages;
+        private TrackExtractionSettings _settingsBeforeProject;
 
         /// <summary>
-        /// Formati scelti nella vista per tipo; vuoto = tutti
+        /// Cartella di lavoro del Project per ogni video della corsia, vuoto fuori dal Project
         /// </summary>
-        private readonly List<string> _formats;
-
-        /// <summary>
-        /// Vista aperta, la cui scelta si estrae
-        /// </summary>
-        private TrackExtractionView _view;
+        private Dictionary<string, string> _projectFolders;
 
         #endregion
 
@@ -58,10 +42,9 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         public TrackExtractionOrchestrator() : base("web.toolbox.trackExtraction")
         {
-            this._kinds = new List<TrackExtractionKind>();
-            this._languages = new List<string>();
-            this._formats = new List<string>();
-            this._view = TrackExtractionView.ByFile;
+            this._settings = new TrackExtractionSettings();
+            this._settingsBeforeProject = null;
+            this._projectFolders = new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
         #endregion
@@ -79,7 +62,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 if (this.IsBusy)
                     return false;
-                this._view = view;
+                this._settings.View = view;
             }
 
             this.NotifyRecordsChanged();
@@ -97,7 +80,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 if (this.IsBusy || !track.Track.IsExtractable)
                     return;
-                track.IsChecked = isChecked;
+                this._settings.SetChecked(track.File.InputPath, track.Track.Number, isChecked);
             }
 
             this.NotifyRecordsChanged();
@@ -115,7 +98,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (this.IsBusy)
                     return;
                 foreach (TrackExtractionTrack track in file.Tracks)
-                    track.IsChecked = isChecked && track.Track.IsExtractable;
+                    this._settings.SetChecked(file.InputPath, track.Track.Number, isChecked && track.Track.IsExtractable);
             }
 
             this.NotifyRecordsChanged();
@@ -134,16 +117,89 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 if (this.IsBusy)
                     return;
-                this._kinds.Clear();
-                this._kinds.AddRange(kinds);
-                this._languages.Clear();
-                this._languages.AddRange(languages);
-                this._formats.Clear();
-                this._formats.AddRange(formats);
+                this._settings.Kinds = new List<TrackExtractionKind>(kinds);
+                this._settings.Languages = new List<string>(languages);
+                this._settings.Formats = new List<string>(formats);
                 this.PruneFilters();
             }
 
             this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// True se la traccia è spuntata nella vista per file
+        /// </summary>
+        /// <param name="track">Traccia</param>
+        /// <returns>True se spuntata</returns>
+        public bool IsChecked(TrackExtractionTrack track)
+        {
+            lock (this.StateLock)
+            {
+                return this._settings.IsChecked(track.File.InputPath, track.Track.Number);
+            }
+        }
+
+        /// <summary>
+        /// Carica i video di una corsia del Project con la sua scelta, che sostituiscono elenco e scelta della card; le tracce si
+        /// leggono subito. La scelta della card si rimette all'uscita dal Project
+        /// </summary>
+        /// <param name="videos">Video della corsia con la cartella di lavoro del Project in cui si estrae</param>
+        /// <param name="settings">Scelta salvata nel Project, null se l'estrazione non è ancora configurata</param>
+        /// <param name="logLine">Riga di log</param>
+        public void LoadProjectFiles(List<(string Video, string Folder)> videos, TrackExtractionSettings settings, string logLine)
+        {
+            lock (this.StateLock)
+            {
+                if (this.IsBusy)
+                    return;
+                if (this._settingsBeforeProject == null)
+                    this._settingsBeforeProject = this._settings;
+                this.Records.Clear();
+                this._projectFolders.Clear();
+                foreach ((string video, string folder) in videos)
+                {
+                    FileInfo info = new FileInfo(video);
+                    this.Records.Add(this.CreateRecord(info.FullName, info.Exists ? info.Length : 0));
+                    this._projectFolders[info.FullName] = folder;
+                }
+                // La scelta salvata entra così com'è: i filtri si potano solo dopo la lettura delle tracce
+                this._settings = settings?.Clone() ?? new TrackExtractionSettings();
+                if (this.Records.Count > 0)
+                    this.TryRunExclusive(this.ReadWorker);
+            }
+
+            this.AppendLog(logLine);
+            this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// Esce dal Project: la card torna vuota con la sua scelta di prima
+        /// </summary>
+        public void LeaveProjectFiles()
+        {
+            lock (this.StateLock)
+            {
+                if (this._settingsBeforeProject == null)
+                    return;
+                this.Records.Clear();
+                this._projectFolders.Clear();
+                this._settings = this._settingsBeforeProject;
+                this._settingsBeforeProject = null;
+            }
+
+            this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// Copia della scelta delle tracce
+        /// </summary>
+        /// <returns>Scelta</returns>
+        public TrackExtractionSettings GetSettings()
+        {
+            lock (this.StateLock)
+            {
+                return this._settings.Clone();
+            }
         }
 
         /// <summary>
@@ -186,7 +242,13 @@ namespace RemuxForge.Web.Services.Toolbox
         public Dictionary<TrackExtractionTrack, string> PlanOutputs()
         {
             return this.GetPlan(this.SelectTracks, t => t.Result,
-                (track, outputFolder, allocator) => allocator.Reserve(TrackExtractionService.GetDesiredPath(track.File.InputPath, outputFolder, track.Track), true));
+                (track, outputFolder, allocator) =>
+                {
+                    // Nel Project la cartella è quella di lavoro dell'episodio, dove il giro toglie i file della volta prima
+                    bool project = this._projectFolders.TryGetValue(track.File.InputPath, out string folder);
+                    string desired = TrackExtractionService.GetDesiredPath(track.File.InputPath, project ? folder : outputFolder, track.Track);
+                    return allocator.Reserve(desired, true, project ? desired : null);
+                });
         }
 
         #endregion
@@ -209,6 +271,8 @@ namespace RemuxForge.Web.Services.Toolbox
             if (record.State != TrackExtractionFileState.Unreadable && record.State != TrackExtractionFileState.NotRead)
                 return false;
 
+            // Il video riletto può avere altre tracce: le sue spunte non valgono più
+            this._settings.Checked.RemoveAll(item => item.VideoPath == record.InputPath);
             record.SetReading();
             return true;
         }
@@ -223,11 +287,21 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Toglie dai filtri lingue e formati rimasti senza tracce
+        /// Toglie le spunte dei video usciti dall'elenco e dai filtri lingue e formati rimasti senza tracce
         /// </summary>
         protected override void OnRecordsRemoved()
         {
+            this._settings.Checked.RemoveAll(item => !this.Records.Exists(record => record.InputPath == item.VideoPath));
             this.PruneFilters();
+        }
+
+        /// <summary>
+        /// Nel Project l'uscita è la cartella di lavoro del Project, sempre valida; fuori vale quella scelta
+        /// </summary>
+        /// <returns>Motivo, vuoto se l'uscita va bene</returns>
+        protected override string GetOutputFolderError()
+        {
+            return this._settingsBeforeProject != null ? "" : base.GetOutputFolderError();
         }
 
         #endregion
@@ -417,16 +491,7 @@ namespace RemuxForge.Web.Services.Toolbox
             List<TrackExtractionTrack> selection = new List<TrackExtractionTrack>();
 
             foreach (TrackExtractionFile file in this.Records)
-            {
-                foreach (TrackExtractionTrack track in file.Tracks)
-                {
-                    if (track.Track.IsExtractable && (this._view == TrackExtractionView.ByFile ? track.IsChecked :
-                        (this._kinds.Count == 0 || this._kinds.Contains(track.Track.Kind)) &&
-                        (this._languages.Count == 0 || this._languages.Contains(track.Track.Language)) &&
-                        (this._formats.Count == 0 || this._formats.Contains(track.Track.Format.Name))))
-                        selection.Add(track);
-                }
-            }
+                selection.AddRange(file.Tracks.Where(track => this._settings.Selects(file.InputPath, track.Track)));
 
             return selection;
         }
@@ -445,7 +510,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 foreach (TrackExtractionTrack track in file.Tracks)
                 {
-                    if (track.Track.IsExtractable && (this._kinds.Count == 0 || this._kinds.Contains(track.Track.Kind)))
+                    if (track.Track.IsExtractable && (this._settings.Kinds.Count == 0 || this._settings.Kinds.Contains(track.Track.Kind)))
                     {
                         languageSet.Add(track.Track.Language);
                         formatSet.Add(track.Track.Format.Name);
@@ -466,8 +531,8 @@ namespace RemuxForge.Web.Services.Toolbox
             List<string> formats;
 
             this.CollectFilterValues(out languages, out formats);
-            this._languages.RemoveAll(l => !languages.Contains(l));
-            this._formats.RemoveAll(f => !formats.Contains(f));
+            this._settings.Languages.RemoveAll(l => !languages.Contains(l));
+            this._settings.Formats.RemoveAll(f => !formats.Contains(f));
         }
 
         #endregion
@@ -483,7 +548,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    return this._view;
+                    return this._settings.View;
                 }
             }
         }
@@ -497,7 +562,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    return new List<TrackExtractionKind>(this._kinds);
+                    return new List<TrackExtractionKind>(this._settings.Kinds);
                 }
             }
         }
@@ -511,7 +576,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    return new List<string>(this._languages);
+                    return new List<string>(this._settings.Languages);
                 }
             }
         }
@@ -525,7 +590,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    return new List<string>(this._formats);
+                    return new List<string>(this._settings.Formats);
                 }
             }
         }
@@ -561,7 +626,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// True se nella vista aperta c'è almeno una traccia scelta da estrarre e l'uscita è valida
+        /// True se nella vista aperta c'è almeno una traccia scelta da estrarre e l'uscita è valida; nel Project la card non estrae
         /// </summary>
         public override bool CanStart
         {
@@ -569,9 +634,31 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    return !this.IsBusy && this.GetOutputFolderError().Length == 0 && this.SelectTracks().Exists(t => !t.Result.IsDone);
+                    return !this.IsBusy && this._settingsBeforeProject == null && this.GetOutputFolderError().Length == 0 && this.SelectTracks().Exists(t => !t.Result.IsDone);
                 }
             }
+        }
+
+        /// <summary>
+        /// True se la card mostra i video di un Project
+        /// </summary>
+        public bool InProject
+        {
+            get
+            {
+                lock (this.StateLock)
+                {
+                    return this._settingsBeforeProject != null;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Nel Project l'elenco è quello della corsia e non cambia
+        /// </summary>
+        protected override bool AcceptsListChanges
+        {
+            get { return this._settingsBeforeProject == null; }
         }
 
         #endregion
@@ -769,7 +856,7 @@ namespace RemuxForge.Web.Services.Toolbox
     }
 
     /// <summary>
-    /// Traccia di un video nell'elenco dell'estrazione, con la sua spunta nella vista per file e l'esito
+    /// Traccia di un video nell'elenco dell'estrazione, con l'esito
     /// </summary>
     public sealed class TrackExtractionTrack
     {
@@ -813,11 +900,6 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Traccia letta
         /// </summary>
         public ExtractableTrack Track { get; }
-
-        /// <summary>
-        /// True se spuntata nella vista per file
-        /// </summary>
-        public bool IsChecked { get; set; }
 
         /// <summary>
         /// Esito dell'estrazione: in riga il file scritto o il motivo breve, nel tooltip gli errori dello strumento così come li ha

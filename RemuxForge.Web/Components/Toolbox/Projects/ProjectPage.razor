@@ -1,5 +1,6 @@
 @using RemuxForge.Core.Toolbox.Projects
 @using RemuxForge.Core.MediaCatalog
+@using RemuxForge.Core.Toolbox.TrackExtraction
 @using System.Globalization
 @using System.IO
 @using System.Linq
@@ -10,6 +11,7 @@
 @inject ContextMenuService ContextMenuService
 @inject MetadataOrchestrator MetadataOrchestrator
 @inject RenameOrchestrator RenameOrchestrator
+@inject TrackExtractionOrchestrator TrackExtractionOrchestrator
 
 @{
     Project project = Orchestrator.CurrentProject;
@@ -264,43 +266,61 @@
                         <span>@AppText.F("web.toolbox.project.laneTitle", Orchestrator.LaneLabel(lane))</span>
                         <span class="rf-project-muted rf-project-path">@lane.LangPath</span>
                     </div>
-                    <RadzenDataGrid TItem="ProjectLane"
-                                    Data="@(new List<ProjectLane> { lane })"
-                                    class="rf-data-grid rf-tool-grid rf-project-grid"
+                    @* Gli step della corsia nell'ordine del giro: l'estrazione, se c'è, poi il remux *@
+                    <RadzenDataGrid TItem="ProjectStepKind"
+                                    Data="@(lane.Extraction != null ? new List<ProjectStepKind> { ProjectStepKind.Extraction, ProjectStepKind.Remux } : new List<ProjectStepKind> { ProjectStepKind.Remux })"
+                                    class="rf-data-grid rf-tool-grid rf-project-grid rf-project-steps"
                                     AllowAlternatingRows="false"
                                     AllowPaging="false"
                                     AllowSorting="false"
                                     Density="Density.Compact"
                                     GridLines="DataGridGridLines.Horizontal">
                         <Columns>
-                            <RadzenDataGridColumn TItem="ProjectLane" Title="@AppText.T("web.toolbox.project.columnStep")" Width="16%">
-                                <Template Context="item"><CellText Text="@AppText.T("web.toolbox.cards.remux.title")" /></Template>
+                            <RadzenDataGridColumn TItem="ProjectStepKind" Title="@AppText.T("web.toolbox.project.columnStep")" Width="16%">
+                                <Template Context="kind"><CellText Text="@(kind == ProjectStepKind.Remux ? AppText.T("web.toolbox.cards.remux.title") : AppText.T("web.toolbox.project.stepName." + kind))" /></Template>
                             </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="ProjectLane" Title="@AppText.T("web.toolbox.project.columnConfiguration")" Width="70%">
-                                <Template Context="item">
-                                    @if (item.Remux == null)
+                            <RadzenDataGridColumn TItem="ProjectStepKind" Title="@AppText.T("web.toolbox.project.columnConfiguration")" Width="70%">
+                                <Template Context="kind">
+                                    @if (kind == ProjectStepKind.Extraction)
+                                    {
+                                        <span class="rf-project-summary">@ExtractionSummary(lane.Extraction)</span>
+                                    }
+                                    else if (lane.Remux == null)
                                     {
                                         <span class="rf-project-muted">@AppText.T("web.toolbox.project.notConfigured")</span>
                                     }
                                     else
                                     {
                                         // Le righe del riepilogo del wizard, senza file e uscita che sono quelli del Project, su due righe
-                                        RemuxConfigurationDraft draft = new RemuxConfigurationDraft(item.Remux.Options, item.Remux.MuxKind, item.Remux.PresetName);
-                                        List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(item.Remux.Options))
+                                        RemuxConfigurationDraft draft = new RemuxConfigurationDraft(lane.Remux.Options, lane.Remux.MuxKind, lane.Remux.PresetName);
+                                        List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(lane.Remux.Options))
                                             .Where(row => row.Section != 1 && row.Section != 5)
                                             .Select(row => row.Value.Replace(Environment.NewLine, " · ")).ToList();
                                         <span class="rf-project-summary">@(string.Join(" · ", parts.Take(2)) + Environment.NewLine + string.Join(" · ", parts.Skip(2)))</span>
                                     }
                                 </Template>
                             </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="ProjectLane" Width="14%" TextAlign="TextAlign.Right">
-                                <Template Context="item">
-                                    <RadzenButton Text="@AppText.T("web.toolbox.project.configure")" Icon="settings" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
-                                                  Size="ButtonSize.Small" Disabled="@busy" Click="@(() => ConfigureRemuxAsync(item))" />
+                            <RadzenDataGridColumn TItem="ProjectStepKind" Width="14%" TextAlign="TextAlign.Right">
+                                <Template Context="kind">
+                                    <span class="rf-translation-actions">
+                                        <RadzenButton Text="@AppText.T("web.toolbox.project.configure")" Icon="settings" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
+                                                      Size="ButtonSize.Small" Disabled="@busy" Click="@(() => kind == ProjectStepKind.Extraction ? OpenExtractionAsync(lane) : ConfigureRemuxAsync(lane))" />
+                                        @if (kind == ProjectStepKind.Extraction)
+                                        {
+                                            <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="@filesLocked"
+                                                          title="@AppText.T("web.toolbox.project.removeStep")" aria-label="@AppText.T("web.toolbox.project.removeStep")"
+                                                          Click="@(() => RemoveExtractionAsync(lane))" />
+                                        }
+                                    </span>
                                 </Template>
                             </RadzenDataGridColumn>
                         </Columns>
                     </RadzenDataGrid>
+                    <div class="rf-project-add">
+                        <RadzenButton Text="@AppText.T("web.toolbox.project.addExtraction")" Icon="add" Variant="Variant.Text" Size="ButtonSize.Small"
+                                      Disabled="@(filesLocked || lane.Extraction != null)" Click="@(() => OpenExtractionAsync(lane))" />
+                        <RadzenButton Text="@AppText.T("web.toolbox.project.addTranslation")" Icon="add" Variant="Variant.Text" Size="ButtonSize.Small" Disabled="true" />
+                    </div>
                 }
 
                 ProjectFinalStep catalogStep = project.FinalSteps.Find(step => step.Kind == ProjectStepKind.Catalog);
@@ -388,7 +408,13 @@
                     <Columns>
                         <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="16%">
                             <Template Context="element">
-                                @{ ProjectStepState state = ProjectOrchestrator.StuckState(project, element, lane); }
+                                @{
+                                    // Sotto l'episodio il motivo dello step fermo, o dell'estrazione in errore, che non ferma il remux
+                                    ProjectStepState state = ProjectOrchestrator.StuckState(project, element, lane);
+                                    if (state == null && ProjectOrchestrator.ExtractionState(element, lane) is ProjectStepState extraction &&
+                                        extraction.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
+                                        state = extraction;
+                                }
                                 <span class="rf-project-episode">@Orchestrator.ElementLabel(element)</span>
                                 @if (!plan && state != null && state.Reason.Length > 0)
                                 {
@@ -398,7 +424,43 @@
                         </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ProjectElement" Title="@Orchestrator.LaneLabel(lane)" HeaderCssClass="rf-project-group">
                             <Columns>
-                                <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.cards.remux.title")" Width="16%" CssClass="rf-project-lane-start" HeaderCssClass="rf-project-lane-start">
+                                @if (lane.Extraction != null)
+                                {
+                                    <RadzenDataGridColumn TItem="ProjectElement" Title="@(AppText.T("web.toolbox.project.stepName.Extraction") + (lane.Extraction.Language.Length > 0 ? " " + lane.Extraction.Language : ""))"
+                                                          Width="14%" CssClass="rf-project-lane-start" HeaderCssClass="rf-project-lane-start">
+                                        <Template Context="element">
+                                            @{ ProjectStepState state = ProjectOrchestrator.StateOf(element, lane.Id, ProjectStepKind.Extraction); }
+                                            @if (plan && state.Status != ProjectStepStatus.Excluded)
+                                            {
+                                                // La traccia che uscirà, come la card l'ha vista al salvataggio
+                                                string langPath = ProjectOrchestrator.MatchOf(element, lane.Id).LangPath;
+                                                ProjectExtractionVideo video = langPath.Length > 0 ? lane.Extraction.VideoOf(Path.GetFullPath(langPath)) : null;
+                                                @if (langPath.Length == 0)
+                                                {
+                                                    <span class="rf-project-missing">@AppText.T("web.toolbox.project.missingLangShort")</span>
+                                                }
+                                                else if (video == null)
+                                                {
+                                                    <span class="rf-project-missing">@AppText.T("web.toolbox.project.extractionNotSavedShort")</span>
+                                                }
+                                                else if (video.Tracks.Count == 0)
+                                                {
+                                                    <span class="rf-project-missing">@AppText.T("web.toolbox.project.extractionNoTrackShort")</span>
+                                                }
+                                                else
+                                                {
+                                                    <CellText Text="@string.Join(", ", video.Tracks.Select(track => AppText.F("web.toolbox.project.extractionTrack", track.Number, track.Format)))" />
+                                                }
+                                            }
+                                            else
+                                            {
+                                                @StatusBadge(state.Status)
+                                            }
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                }
+                                <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.cards.remux.title")" Width="16%"
+                                                      CssClass="@(lane.Extraction == null ? "rf-project-lane-start" : "")" HeaderCssClass="@(lane.Extraction == null ? "rf-project-lane-start" : "")">
                                     <Template Context="element">
                                         @{
                                             ProjectLaneMatch match = ProjectOrchestrator.MatchOf(element, lane.Id);
@@ -924,6 +986,64 @@
             ElementId = element?.Id ?? "",
             ElementLabel = element != null ? this.Orchestrator.ElementLabel(element) : ""
         });
+    }
+
+    /// <summary>
+    /// Apre la card Estrazione con i video della corsia, che sostituiscono quelli della card dopo la conferma: «Salva nel Project» crea o
+    /// cambia l'estrazione della corsia
+    /// </summary>
+    /// <param name="lane">Corsia</param>
+    private async Task OpenExtractionAsync(ProjectLane lane)
+    {
+        Project project = this.Orchestrator.CurrentProject;
+        if (this.TrackExtractionOrchestrator.IsBusy)
+        {
+            this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.stepName.Extraction"), AppText.T("web.toolbox.project.busy"));
+            return;
+        }
+        if (this.TrackExtractionOrchestrator.GetRecords().Count > 0 && !this.TrackExtractionOrchestrator.InProject && !await AppDialogs.ConfirmAsync(this.DialogService,
+                AppText.T("web.toolbox.project.extractionInUseTitle"), AppText.T("web.toolbox.project.extractionInUseMessage"), AppText.T("web.toolbox.project.configure"),
+                AppText.T("web.common.cancel")))
+            return;
+
+        this.ProjectCardContext.Open(new ProjectCardSession
+        {
+            ProjectId = project.Id,
+            ProjectName = ProjectOrchestrator.DisplayName(project),
+            CardId = ToolboxCatalog.TRACK_EXTRACTION_CARD_ID,
+            Mode = ProjectCardMode.Configure,
+            LaneId = lane.Id,
+            Step = ProjectStepKind.Extraction
+        });
+    }
+
+    /// <summary>
+    /// Toglie l'estrazione dalla corsia dopo la conferma
+    /// </summary>
+    /// <param name="lane">Corsia</param>
+    private async Task RemoveExtractionAsync(ProjectLane lane)
+    {
+        if (await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.project.removeStep"), AppText.T("web.toolbox.project.removeExtractionMessage"),
+                AppText.T("web.toolbox.project.removeStepConfirm"), AppText.T("web.common.cancel")))
+            this.Orchestrator.RemoveExtraction(lane.Id);
+    }
+
+    /// <summary>
+    /// Riepilogo dell'estrazione salvata: vista, quante tracce da quanti video e le tracce diverse per tipo, lingua, formato e nome
+    /// </summary>
+    /// <param name="configuration">Estrazione salvata</param>
+    /// <returns>Riepilogo</returns>
+    private static string ExtractionSummary(ProjectExtractionConfiguration configuration)
+    {
+        List<ProjectExtractionTrack> tracks = configuration.Videos.SelectMany(video => video.Tracks).ToList();
+        IEnumerable<string> kinds = tracks.Select(track => AppText.T(track.Kind == TrackExtractionKind.Audio ? "web.toolbox.trackExtraction.kindAudio" : "web.toolbox.trackExtraction.kindSubtitles") +
+            " " + track.Language + " " + track.Format + (track.Name.Length > 0 ? " «" + track.Name + "»" : "")).Distinct();
+        return string.Join(" · ", new[]
+        {
+            AppText.T(configuration.Settings.View == TrackExtractionView.ByFile ? "web.toolbox.trackExtraction.viewByFile" : "web.toolbox.trackExtraction.viewByType"),
+            AppText.Count("web.toolbox.project.extractionTracks", tracks.Count, configuration.Videos.Count(video => video.Tracks.Count > 0)),
+            string.Join(", ", kinds)
+        }.Where(part => part.Length > 0));
     }
 
     /// <summary>

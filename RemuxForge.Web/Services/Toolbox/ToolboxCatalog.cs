@@ -28,6 +28,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         public const string RENAME_CARD_ID = "rename";
 
+        /// <summary>
+        /// Identificativo della card Estrazione, che il Project apre per l'estrazione di una corsia
+        /// </summary>
+        public const string TRACK_EXTRACTION_CARD_ID = "track-extraction";
+
         #endregion
 
         #region Variabili di classe
@@ -54,7 +59,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 new ToolboxCard(Options.MODE_SPLIT, "web.toolbox.cards.split.title", "web.toolbox.cards.split.description", "content_cut", typeof(SplitOrchestrator), null, "web.progress.episode"),
                 new ToolboxCard(Options.MODE_METADATA, "web.toolbox.cards.metadata.title", "web.toolbox.cards.metadata.description", "tune", typeof(MetadataOrchestrator), null, "web.progress.episode", "web.toolbox.home.tagAi"),
                 new ToolboxCard("video-to-mkv", "web.toolbox.cards.videoToMkv.title", "web.toolbox.cards.videoToMkv.description", "video_file", typeof(VideoToMkvOrchestrator), typeof(VideoToMkvPage), "web.progress.file"),
-                new ToolboxCard("track-extraction", "web.toolbox.cards.trackExtraction.title", "web.toolbox.cards.trackExtraction.description", "call_split", typeof(TrackExtractionOrchestrator), typeof(TrackExtractionPage), "web.progress.file"),
+                new ToolboxCard(TRACK_EXTRACTION_CARD_ID, "web.toolbox.cards.trackExtraction.title", "web.toolbox.cards.trackExtraction.description", "call_split", typeof(TrackExtractionOrchestrator), typeof(TrackExtractionPage), "web.progress.file"),
                 new ToolboxCard("add-tracks", "web.toolbox.cards.addTracks.title", "web.toolbox.cards.addTracks.description", "playlist_add", typeof(AddTracksOrchestrator), typeof(AddTracksPage), "web.progress.file"),
                 new ToolboxCard(RENAME_CARD_ID, "web.toolbox.cards.rename.title", "web.toolbox.cards.rename.description", "drive_file_rename_outline", typeof(RenameOrchestrator), typeof(RenamePage), "web.progress.file"),
                 new ToolboxCard("subtitle-translation", "web.toolbox.cards.subtitleTranslation.title", "web.toolbox.cards.subtitleTranslation.description", "translate", typeof(SubtitleTranslationOrchestrator), typeof(SubtitleTranslationPage), "web.progress.episode", "web.toolbox.home.tagAi", "web.toolbox.home.tagBeta"),

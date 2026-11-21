@@ -46,7 +46,10 @@ namespace RemuxForge.Core.Toolbox.Projects
         Video,
 
         /// <summary>Sottotitolo</summary>
-        Subtitle
+        Subtitle,
+
+        /// <summary>Audio</summary>
+        Audio
     }
 
     /// <summary>

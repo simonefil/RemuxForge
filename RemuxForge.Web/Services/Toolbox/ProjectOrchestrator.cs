@@ -8,12 +8,15 @@ using RemuxForge.Core.Metadata;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
 using RemuxForge.Core.Rename;
+using RemuxForge.Core.Toolbox.Common;
 using RemuxForge.Core.Toolbox.Projects;
+using RemuxForge.Core.Toolbox.TrackExtraction;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -38,6 +41,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Corsia degli stati degli step in fondo, che lavorano sul risultato e non su una corsia
         /// </summary>
         private const string FINAL_LANE_ID = "";
+
+        /// <summary>
+        /// Cartella di lavoro dentro la cartella del Project, con una sottocartella per episodio per i file intermedi
+        /// </summary>
+        private const string WORK_FOLDER = "work";
 
         #endregion
 
@@ -81,6 +89,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Card Rinomina, che il Project apre sui nomi dei suoi file
         /// </summary>
         private readonly RenameOrchestrator _rename;
+
+        /// <summary>
+        /// Card Estrazione, che il Project apre sui video di una corsia
+        /// </summary>
+        private readonly TrackExtractionOrchestrator _extraction;
 
         /// <summary>
         /// Project aperto, null con l'elenco
@@ -143,12 +156,15 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <param name="merge">Card Remux</param>
         /// <param name="downloader">Scaricatore delle copertine del catalogo</param>
         /// <param name="rename">Card Rinomina</param>
-        public ProjectOrchestrator(ProjectStore store, MergeOrchestrator merge, MediaCatalogImageDownloader downloader, RenameOrchestrator rename) : base(TEXT_PREFIX)
+        /// <param name="extraction">Card Estrazione</param>
+        public ProjectOrchestrator(ProjectStore store, MergeOrchestrator merge, MediaCatalogImageDownloader downloader, RenameOrchestrator rename,
+            TrackExtractionOrchestrator extraction) : base(TEXT_PREFIX)
         {
             this._store = store;
             this._merge = merge;
             this._downloader = downloader;
             this._rename = rename;
+            this._extraction = extraction;
             this._project = null;
             this._langFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             this._previews = new Dictionary<string, (RemuxPreviewRequest Request, RemuxPreviewSnapshot Snapshot)>(StringComparer.Ordinal);
@@ -633,7 +649,11 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (element == null || this.BusyState)
                     return;
                 foreach (ProjectLane lane in this._project.Lanes)
+                {
                     SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Excluded, "");
+                    if (lane.Extraction != null)
+                        SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Excluded, "");
+                }
                 foreach (ProjectFinalStep step in this._project.FinalSteps)
                     SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Excluded, "");
                 label = this.ElementLabel(element);
@@ -842,6 +862,99 @@ namespace RemuxForge.Web.Services.Toolbox
             }
 
             this._rename.LoadProjectFiles(files, methods, title, values, focus, log);
+        }
+
+        /// <summary>
+        /// Salva l'estrazione di una corsia dalla card Estrazione: la scelta e le tracce che prende nei video letti. Gli episodi fermi
+        /// nell'estrazione tornano in attesa
+        /// </summary>
+        /// <param name="laneId">Corsia</param>
+        /// <param name="settings">Scelta della card</param>
+        /// <param name="videos">Video letti dalla card con le loro tracce</param>
+        public void SaveExtraction(string laneId, TrackExtractionSettings settings, List<(string Path, List<ExtractableTrack> Tracks)> videos)
+        {
+            string label = "";
+            this.Change(project =>
+            {
+                ProjectLane lane = project.Lanes.Find(item => item.Id == laneId);
+                if (lane == null)
+                    return;
+                lane.Extraction = ProjectExtractionConfiguration.Create(settings, videos);
+                label = this.LaneLabel(lane);
+                foreach (ProjectElement element in project.Elements.Where(item => item.Included && MatchOf(item, lane.Id).LangPath.Length > 0))
+                {
+                    if (StateOf(element, lane.Id, ProjectStepKind.Extraction).Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)
+                        SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Pending, "");
+                }
+                if (project.RunState != ProjectRunState.NotStarted)
+                    project.RunState = this.IdleRunState(project);
+                this.ProgressState.IdleStatus = RunStateLabel(project.RunState);
+            });
+
+            if (label.Length > 0)
+                this.AppendLog(AppText.F(TEXT_PREFIX + ".extractionSaved", label));
+        }
+
+        /// <summary>
+        /// Toglie l'estrazione da una corsia, solo prima dell'avvio del giro
+        /// </summary>
+        /// <param name="laneId">Corsia</param>
+        public void RemoveExtraction(string laneId)
+        {
+            string label = "";
+            this.Change(project =>
+            {
+                ProjectLane lane = project.Lanes.Find(item => item.Id == laneId);
+                if (lane == null || lane.Extraction == null || project.RunState != ProjectRunState.NotStarted)
+                    return;
+                lane.Extraction = null;
+                foreach (ProjectElement element in project.Elements)
+                    element.States.RemoveAll(state => state.LaneId == lane.Id && state.Step == ProjectStepKind.Extraction);
+                label = this.LaneLabel(lane);
+            });
+
+            if (label.Length > 0)
+                this.AppendLog(AppText.F(TEXT_PREFIX + ".extractionRemoved", label));
+        }
+
+        /// <summary>
+        /// Apre la card Estrazione sui video di una corsia: i file Lang degli episodi spuntati e non esclusi, ciascuno con la sua
+        /// cartella di lavoro, e la scelta salvata
+        /// </summary>
+        /// <param name="laneId">Corsia</param>
+        public void LoadExtractionCard(string laneId)
+        {
+            List<(string Video, string Folder)> videos = new List<(string Video, string Folder)>();
+            TrackExtractionSettings settings;
+            string log;
+            lock (this.StateLock)
+            {
+                Project project = this._project;
+                ProjectLane lane = project?.Lanes.Find(item => item.Id == laneId);
+                if (lane == null)
+                    return;
+                foreach (ProjectElement element in project.Elements.Where(item => item.Included && !IsExcluded(item, lane)))
+                {
+                    string langPath = MatchOf(element, lane.Id).LangPath;
+                    if (langPath.Length > 0)
+                        videos.Add((langPath, this.WorkFolder(project, element)));
+                }
+                settings = lane.Extraction?.Settings;
+                log = AppText.F(TEXT_PREFIX + ".extractionFiles", DisplayName(project), videos.Count);
+            }
+
+            this._extraction.LoadProjectFiles(videos, settings, log);
+        }
+
+        /// <summary>
+        /// Stato dell'estrazione di un episodio in una corsia
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <param name="lane">Corsia</param>
+        /// <returns>Stato, null se la corsia non ha l'estrazione</returns>
+        public static ProjectStepState ExtractionState(ProjectElement element, ProjectLane lane)
+        {
+            return lane.Extraction != null ? StateOf(element, lane.Id, ProjectStepKind.Extraction) : null;
         }
 
         /// <summary>
@@ -1173,8 +1286,11 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null || project.Lanes.Count == 0)
                 return;
+            ProjectLane lane = project.Lanes[0];
             List<ProjectElement> included = project.Elements.FindAll(element => element.Included);
-            int missing = included.Count(element => MatchOf(element, project.Lanes[0].Id).LangPath.Length == 0);
+            // Manca un ingresso anche all'episodio in cui l'estrazione non trova tracce
+            int missing = included.Count(element => MatchOf(element, lane.Id).LangPath is string langPath &&
+                (langPath.Length == 0 || (lane.Extraction != null && !(lane.Extraction.VideoOf(Path.GetFullPath(langPath))?.Tracks.Count > 0))));
             this.AppendLog(AppText.F(TEXT_PREFIX + ".planLog", included.Count, missing));
         }
 
@@ -1471,10 +1587,14 @@ namespace RemuxForge.Web.Services.Toolbox
                         {
                             element.RemuxWork.RemoveAll(work => work.LaneId == lane.Id);
                             element.Artifacts.RemoveAll(artifact => artifact.LaneId == lane.Id && artifact.ProducedBy == ProjectStepKind.Remux);
-                            if (MatchOf(element, lane.Id).LangPath.Length == 0)
+                            bool missingLang = MatchOf(element, lane.Id).LangPath.Length == 0;
+                            if (missingLang)
                                 SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.WaitingForUser, AppText.T(TEXT_PREFIX + ".missingLang"));
                             else
                                 SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Pending, "");
+                            if (lane.Extraction != null)
+                                SetState(element, lane.Id, ProjectStepKind.Extraction, missingLang ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
+                                    missingLang ? AppText.T(TEXT_PREFIX + ".missingLang") : "");
                             foreach (ProjectFinalStep step in project.FinalSteps)
                                 SetState(element, FINAL_LANE_ID, step.Kind, ProjectStepStatus.Pending, "");
                         }
@@ -1485,9 +1605,11 @@ namespace RemuxForge.Web.Services.Toolbox
                     else if (!this._remuxTaken)
                     {
                         // Uno step in fondo interrotto dalla chiusura dell'app riparte da capo; il Risultato che stava scrivendo è cambiato per
-                        // mano sua e riprende dimensione e data, così il remux resta fatto
+                        // mano sua e riprende dimensione e data, così il remux resta fatto. Un'estrazione interrotta si rifà
                         foreach (ProjectElement element in project.Elements)
                         {
+                            foreach (ProjectStepState state in element.States.Where(item => item.Step == ProjectStepKind.Extraction && item.Status == ProjectStepStatus.Running))
+                                state.Status = ProjectStepStatus.Pending;
                             List<ProjectStepState> running = element.States.FindAll(item => item.LaneId == FINAL_LANE_ID && item.Status == ProjectStepStatus.Running);
                             if (running.Count == 0)
                                 continue;
@@ -1538,6 +1660,16 @@ namespace RemuxForge.Web.Services.Toolbox
 
                 // Alla riapertura di un giro fermo si ricalcolano solo le analisi che c'erano: gli altri episodi aspettano «Prosegui»
                 bool resumeIdle = mode == RunMode.Resume && prior != ProjectRunState.Working;
+                if (!resumeIdle)
+                {
+                    this.RunExtraction(project, lane);
+                    if (this.IsStopRequested())
+                    {
+                        this.AppendLog(AppText.T(TEXT_PREFIX + ".runStopped"));
+                        return;
+                    }
+                }
+
                 List<ProjectElement> analyze = new List<ProjectElement>(recompute);
                 if (!resumeIdle)
                     analyze.AddRange(this.ElementsIn(project, lane, ProjectStepStatus.Pending).Where(element => !analyze.Contains(element)));
@@ -1711,6 +1843,137 @@ namespace RemuxForge.Web.Services.Toolbox
                         this.SaveRunState(project, final);
                 }
                 this.SetBusy(false, "");
+                this.NotifyRecordsChanged();
+            }
+        }
+
+        /// <summary>
+        /// Estrae le tracce degli episodi in attesa nell'estrazione della corsia, uno alla volta, nella loro cartella di lavoro: rilegge il
+        /// file Lang, applica la scelta salvata e registra un artefatto per ogni traccia scritta. Un episodio in errore non ferma gli altri
+        /// né il remux; uno interrotto dallo stop torna in attesa
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="lane">Corsia</param>
+        private void RunExtraction(Project project, ProjectLane lane)
+        {
+            ProjectExtractionConfiguration configuration;
+            List<ProjectElement> elements;
+            lock (this.StateLock)
+            {
+                configuration = lane.Extraction;
+                if (configuration == null)
+                    return;
+                elements = project.Elements.Where(element => element.Included && !IsExcluded(element, lane) && MatchOf(element, lane.Id).LangPath.Length > 0 &&
+                    StateOf(element, lane.Id, ProjectStepKind.Extraction).Status is ProjectStepStatus.Pending or ProjectStepStatus.Superseded).ToList();
+            }
+
+            TrackExtractionService service = new TrackExtractionService(AppSettingsService.Instance.Settings.Tools.MkvMergePath, AppSettingsService.Instance.Settings.Tools.MkvExtractPath,
+                AppSettingsService.Instance.Settings.Tools.FfprobePath, AppSettingsService.Instance.Settings.Tools.FfmpegPath);
+            string stepName = AppText.T(TEXT_PREFIX + ".stepName.Extraction") + (configuration.Language.Length > 0 ? " " + configuration.Language : "");
+            for (int i = 0; i < elements.Count && !this.IsStopRequested(); i++)
+            {
+                ProjectElement element = elements[i];
+                string label = this.ElementLabel(element);
+                string folder;
+                string langPath;
+                List<ProjectArtifact> previous;
+                lock (this.StateLock)
+                {
+                    folder = this.WorkFolder(project, element);
+                    langPath = MatchOf(element, lane.Id).LangPath;
+                    previous = element.Artifacts.FindAll(item => item.LaneId == lane.Id && item.ProducedBy == ProjectStepKind.Extraction);
+                    element.Artifacts.RemoveAll(previous.Contains);
+                    SetState(element, lane.Id, ProjectStepKind.Extraction, ProjectStepStatus.Running, "");
+                    this._store.Save(project);
+                }
+                this.ReportProgress(i, elements.Count, stepName + " · " + label);
+                this.NotifyRecordsChanged();
+
+                string reason = "";
+                string failure = "";
+                bool warnings = false;
+                bool stopped = false;
+                List<ProjectArtifact> artifacts = new List<ProjectArtifact>();
+                try
+                {
+                    // I file dell'estrazione precedente si tolgono, così i nomi nuovi non prendono il suffisso
+                    foreach (string path in previous.SelectMany(artifact => new[] { artifact.Path, FileHelper.GetCompanionPath(artifact.Path) }))
+                    {
+                        if (path.Length > 0 && File.Exists(path))
+                            File.Delete(path);
+                    }
+                    Directory.CreateDirectory(folder);
+
+                    // Il video si rilegge: la scelta vale sulle tracce di adesso, che devono essere quelle viste al salvataggio
+                    TrackExtractionSource source = service.ReadTracks(langPath, this.OperationCancellationToken);
+                    ProjectExtractionVideo saved = configuration.VideoOf(source.Path);
+                    List<ExtractableTrack> tracks = source.Tracks.Where(track => configuration.Settings.Selects(source.Path, track)).ToList();
+                    if (saved == null)
+                        reason = AppText.T(TEXT_PREFIX + ".extractionNotSaved");
+                    else if (tracks.Count == 0)
+                        reason = AppText.T(TEXT_PREFIX + ".extractionNoTrack");
+                    else if (tracks.Count != saved.Tracks.Count || tracks.Where((track, index) => !saved.Tracks[index].Matches(track)).Any())
+                        reason = AppText.T(TEXT_PREFIX + ".extractionChanged");
+
+                    List<TrackExtractionResult> results = reason.Length > 0 ? new List<TrackExtractionResult>()
+                        : service.Extract(source, tracks, folder, new OutputPathAllocator(new[] { source.Path }), null, new List<string>());
+                    foreach (TrackExtractionResult result in results)
+                    {
+                        if (result.IsDone)
+                        {
+                            FileInfo file = new FileInfo(result.OutputPath);
+                            string fingerprint;
+                            using (FileStream stream = file.OpenRead())
+                            {
+                                fingerprint = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+                            }
+                            artifacts.Add(new ProjectArtifact
+                            {
+                                Id = Guid.NewGuid().ToString("N"),
+                                Kind = result.Track.Kind == TrackExtractionKind.Audio ? ProjectArtifactKind.Audio : ProjectArtifactKind.Subtitle,
+                                Role = ProjectArtifactRole.Intermediate,
+                                Language = result.Track.Language,
+                                Format = result.Track.Format.Name,
+                                Class = result.Track.Format.IsImage ? ProjectArtifactClass.Image : ProjectArtifactClass.Text,
+                                TimeBase = ProjectTimeBase.Lang,
+                                TrackName = result.Track.Name,
+                                TrackDefault = result.Track.IsDefault,
+                                TrackForced = result.Track.IsForced,
+                                LaneId = lane.Id,
+                                ProducedBy = ProjectStepKind.Extraction,
+                                Path = result.OutputPath,
+                                Size = file.Length,
+                                ModifiedAt = new DateTimeOffset(file.LastWriteTimeUtc),
+                                Fingerprint = fingerprint,
+                                State = ProjectArtifactState.Valid
+                            });
+                        }
+                        else if (result.Status == ToolboxItemStatus.Stopped)
+                            stopped = true;
+                        else if (failure.Length == 0)
+                            failure = result.Message;
+                        warnings |= result.Status == ToolboxItemStatus.DoneWithWarnings;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    stopped |= this.IsOperationStopped(ex);
+                    reason = ex.Message;
+                }
+
+                // Le tracce scritte si registrano sempre, anche da un episodio in errore o interrotto: la prossima estrazione le toglie
+                if (reason.Length == 0)
+                    reason = failure;
+                ProjectStepStatus status = stopped ? ProjectStepStatus.Pending : reason.Length > 0 ? ProjectStepStatus.Error
+                    : warnings ? ProjectStepStatus.DoneWithWarnings : ProjectStepStatus.Done;
+                lock (this.StateLock)
+                {
+                    element.Artifacts.AddRange(artifacts);
+                    SetState(element, lane.Id, ProjectStepKind.Extraction, status, stopped ? "" : reason);
+                    this._store.Save(project);
+                }
+                if (!stopped)
+                    this.AppendLog(AppText.F(TEXT_PREFIX + ".finalStepLog", stepName, label, AppText.T(TEXT_PREFIX + ".status." + status) + (reason.Length > 0 ? " · " + reason : "")));
                 this.NotifyRecordsChanged();
             }
         }
@@ -2365,8 +2628,10 @@ namespace RemuxForge.Web.Services.Toolbox
             foreach (ProjectElement element in project.Elements.Where(item => item.Included))
             {
                 ProjectStepStatus status = StateOf(element, lane.Id, ProjectStepKind.Remux).Status;
+                ProjectStepStatus? extraction = ExtractionState(element, lane)?.Status;
                 work |= status == ProjectStepStatus.Pending || status == ProjectStepStatus.Running || status == ProjectStepStatus.Analyzed;
-                stuck |= StuckState(project, element, lane) != null;
+                work |= extraction is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded;
+                stuck |= StuckState(project, element, lane) != null || extraction is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser;
                 // A remux fatto resta lavoro il primo step in fondo acceso non ancora fatto
                 if (status == ProjectStepStatus.Done)
                     work |= steps.Select(step => StateOf(element, FINAL_LANE_ID, step.Kind).Status)
@@ -2475,7 +2740,9 @@ namespace RemuxForge.Web.Services.Toolbox
             int excluded;
             lock (this.StateLock)
             {
-                stuck = string.Join(", ", this.StuckElements(project, lane).Select(this.ElementLabel));
+                // Fra gli episodi fermi alla fine c'è anche quello con l'estrazione in errore, che non ha fermato il remux
+                stuck = string.Join(", ", project.Elements.Where(element => element.Included && (StuckState(project, element, lane) != null ||
+                    ExtractionState(element, lane)?.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser)).Select(this.ElementLabel));
                 done = this.ElementsIn(project, lane, ProjectStepStatus.Done).Count;
                 excluded = project.Elements.Count(element => element.Included && IsExcluded(element, lane));
             }
@@ -2533,6 +2800,17 @@ namespace RemuxForge.Web.Services.Toolbox
                 return "";
             string list = names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + AppText.T(TEXT_PREFIX + ".listAnd") + names[names.Count - 1];
             return AppText.Count(TEXT_PREFIX + ".superseded", names.Count, this.ElementLabel(element), list);
+        }
+
+        /// <summary>
+        /// Cartella di lavoro di un episodio, dentro la cartella del Project: sparisce con il Project
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="element">Episodio</param>
+        /// <returns>Percorso completo</returns>
+        private string WorkFolder(Project project, ProjectElement element)
+        {
+            return Path.Combine(this._store.GetFolder(project.Id), WORK_FOLDER, element.Id);
         }
 
         /// <summary>

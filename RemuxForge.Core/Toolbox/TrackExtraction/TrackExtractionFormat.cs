@@ -18,26 +18,26 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
         private static readonly Dictionary<string, TrackExtractionFormat> s_matroska = new Dictionary<string, TrackExtractionFormat>(StringComparer.OrdinalIgnoreCase)
         {
             // mkvextract aggiunge l'intestazione ADTS a ogni pacchetto AAC
-            { "A_AAC", new TrackExtractionFormat("AAC", ".aac", "", null, false) },
-            { "A_AC3", new TrackExtractionFormat("AC-3", ".ac3", "", null, false) },
-            { "A_EAC3", new TrackExtractionFormat("E-AC-3", ".eac3", "", null, false) },
-            { "A_DTS", new TrackExtractionFormat("DTS", ".dts", "", null, false) },
-            { "A_TRUEHD", new TrackExtractionFormat("TrueHD", ".thd", "", null, false) },
-            { "A_FLAC", new TrackExtractionFormat("FLAC", ".flac", "", null, false) },
-            { "A_OPUS", new TrackExtractionFormat("Opus", ".opus", "", null, false) },
-            { "A_VORBIS", new TrackExtractionFormat("Vorbis", ".ogg", "", null, false) },
-            { "A_MPEG/L3", new TrackExtractionFormat("MP3", ".mp3", "", null, false) },
-            { "A_MPEG/L2", new TrackExtractionFormat("MP2", ".mp2", "", null, false) },
-            { "A_PCM/INT/LIT", new TrackExtractionFormat("PCM", ".wav", "", null, false) },
+            { "A_AAC", new TrackExtractionFormat("AAC", ".aac", "", null, false, false) },
+            { "A_AC3", new TrackExtractionFormat("AC-3", ".ac3", "", null, false, false) },
+            { "A_EAC3", new TrackExtractionFormat("E-AC-3", ".eac3", "", null, false, false) },
+            { "A_DTS", new TrackExtractionFormat("DTS", ".dts", "", null, false, false) },
+            { "A_TRUEHD", new TrackExtractionFormat("TrueHD", ".thd", "", null, false, false) },
+            { "A_FLAC", new TrackExtractionFormat("FLAC", ".flac", "", null, false, false) },
+            { "A_OPUS", new TrackExtractionFormat("Opus", ".opus", "", null, false, false) },
+            { "A_VORBIS", new TrackExtractionFormat("Vorbis", ".ogg", "", null, false, false) },
+            { "A_MPEG/L3", new TrackExtractionFormat("MP3", ".mp3", "", null, false, false) },
+            { "A_MPEG/L2", new TrackExtractionFormat("MP2", ".mp2", "", null, false, false) },
+            { "A_PCM/INT/LIT", new TrackExtractionFormat("PCM", ".wav", "", null, false, false) },
             // mkvextract scrive l'ALAC in un Core Audio Format
-            { "A_ALAC", new TrackExtractionFormat("ALAC", ".caf", "", null, false) },
-            { "S_TEXT/UTF8", new TrackExtractionFormat("SRT", ".srt", "", null, false) },
-            { "S_TEXT/ASS", new TrackExtractionFormat("ASS", ".ass", "", null, false) },
-            { "S_TEXT/SSA", new TrackExtractionFormat("SSA", ".ssa", "", null, false) },
-            { "S_TEXT/WEBVTT", new TrackExtractionFormat("WebVTT", ".vtt", "", null, false) },
-            { "S_HDMV/PGS", new TrackExtractionFormat("PGS", ".sup", "", null, false) },
+            { "A_ALAC", new TrackExtractionFormat("ALAC", ".caf", "", null, false, false) },
+            { "S_TEXT/UTF8", new TrackExtractionFormat("SRT", ".srt", "", null, false, false) },
+            { "S_TEXT/ASS", new TrackExtractionFormat("ASS", ".ass", "", null, false, false) },
+            { "S_TEXT/SSA", new TrackExtractionFormat("SSA", ".ssa", "", null, false, false) },
+            { "S_TEXT/WEBVTT", new TrackExtractionFormat("WebVTT", ".vtt", "", null, false, false) },
+            { "S_HDMV/PGS", new TrackExtractionFormat("PGS", ".sup", "", null, false, true) },
             // Il .sub nasce accanto all'.idx con lo stesso nome
-            { "S_VOBSUB", new TrackExtractionFormat("VobSub", ".idx", "", null, false) }
+            { "S_VOBSUB", new TrackExtractionFormat("VobSub", ".idx", "", null, false, true) }
         };
 
         /// <summary>
@@ -45,21 +45,21 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
         /// </summary>
         private static readonly Dictionary<string, TrackExtractionFormat> s_ffmpeg = new Dictionary<string, TrackExtractionFormat>(StringComparer.OrdinalIgnoreCase)
         {
-            { "aac", new TrackExtractionFormat("AAC", ".aac", "adts", null, false) },
-            { "ac3", new TrackExtractionFormat("AC-3", ".ac3", "ac3", null, false) },
-            { "eac3", new TrackExtractionFormat("E-AC-3", ".eac3", "eac3", null, false) },
-            { "dts", new TrackExtractionFormat("DTS", ".dts", "dts", null, false) },
-            { "truehd", new TrackExtractionFormat("TrueHD", ".thd", "truehd", null, false) },
-            { "flac", new TrackExtractionFormat("FLAC", ".flac", "flac", null, false) },
-            { "opus", new TrackExtractionFormat("Opus", ".opus", "opus", null, false) },
+            { "aac", new TrackExtractionFormat("AAC", ".aac", "adts", null, false, false) },
+            { "ac3", new TrackExtractionFormat("AC-3", ".ac3", "ac3", null, false, false) },
+            { "eac3", new TrackExtractionFormat("E-AC-3", ".eac3", "eac3", null, false, false) },
+            { "dts", new TrackExtractionFormat("DTS", ".dts", "dts", null, false, false) },
+            { "truehd", new TrackExtractionFormat("TrueHD", ".thd", "truehd", null, false, false) },
+            { "flac", new TrackExtractionFormat("FLAC", ".flac", "flac", null, false, false) },
+            { "opus", new TrackExtractionFormat("Opus", ".opus", "opus", null, false, false) },
             // Senza ID3v2 e senza l'intestazione Xing il file contiene solo i fotogrammi della traccia, come quello di mkvextract
-            { "mp3", new TrackExtractionFormat("MP3", ".mp3", "mp3", new string[] { "-id3v2_version", "0", "-write_xing", "0" }, false) },
-            { "mp2", new TrackExtractionFormat("MP2", ".mp2", "mp2", null, false) },
-            { "pcm_s16le", new TrackExtractionFormat("PCM", ".wav", "wav", null, false) },
-            { "alac", new TrackExtractionFormat("ALAC", ".m4a", "ipod", null, false) },
-            { "hdmv_pgs_subtitle", new TrackExtractionFormat("PGS", ".sup", "sup", null, false) },
+            { "mp3", new TrackExtractionFormat("MP3", ".mp3", "mp3", new string[] { "-id3v2_version", "0", "-write_xing", "0" }, false, false) },
+            { "mp2", new TrackExtractionFormat("MP2", ".mp2", "mp2", null, false, false) },
+            { "pcm_s16le", new TrackExtractionFormat("PCM", ".wav", "wav", null, false, false) },
+            { "alac", new TrackExtractionFormat("ALAC", ".m4a", "ipod", null, false, false) },
+            { "hdmv_pgs_subtitle", new TrackExtractionFormat("PGS", ".sup", "sup", null, false, true) },
             // Il Timed Text degli MP4 non ha un file a sé: si converte in SRT, con lo stesso testo
-            { "mov_text", new TrackExtractionFormat("Timed Text → SRT", ".srt", "srt", null, true) }
+            { "mov_text", new TrackExtractionFormat("Timed Text → SRT", ".srt", "srt", null, true, false) }
         };
 
         #endregion
@@ -74,13 +74,15 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
         /// <param name="muxer">Muxer di ffmpeg, vuoto per i formati di mkvextract</param>
         /// <param name="muxerOptions">Opzioni del muxer, null se non servono</param>
         /// <param name="convertsToSrt">True se la traccia si converte in SRT invece di copiarla</param>
-        private TrackExtractionFormat(string name, string extension, string muxer, string[] muxerOptions, bool convertsToSrt)
+        /// <param name="isImage">True per un sottotitolo a immagini</param>
+        private TrackExtractionFormat(string name, string extension, string muxer, string[] muxerOptions, bool convertsToSrt, bool isImage)
         {
             this.Name = name;
             this.Extension = extension;
             this.Muxer = muxer;
             this.MuxerOptions = muxerOptions ?? Array.Empty<string>();
             this.ConvertsToSrt = convertsToSrt;
+            this.IsImage = isImage;
         }
 
         #endregion
@@ -143,6 +145,11 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
         /// True se la traccia si converte in SRT: l'unica eccezione all'estrazione tale e quale
         /// </summary>
         public bool ConvertsToSrt { get; }
+
+        /// <summary>
+        /// True per un sottotitolo a immagini, false per un sottotitolo di testo e per l'audio
+        /// </summary>
+        public bool IsImage { get; }
 
         #endregion
     }

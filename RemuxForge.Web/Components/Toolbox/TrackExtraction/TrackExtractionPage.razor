@@ -1,22 +1,28 @@
 @using RemuxForge.Core.Toolbox.Common
 @using RemuxForge.Core.Toolbox.TrackExtraction
 @inherits ToolboxBatchPageBase<TrackExtractionOrchestrator, TrackExtractionFile>
+@inject ProjectOrchestrator ProjectOrchestrator
+@inject ProjectCardContext ProjectCardContext
 
 @{
     List<TrackExtractionFile> files = Orchestrator.GetRecords();
     List<TrackExtractionTrack> selection = Orchestrator.GetSelection();
     bool busy = Orchestrator.IsBusy;
     TrackExtractionView view = Orchestrator.View;
+    bool project = Orchestrator.InProject;
 
     _plan = Orchestrator.PlanOutputs();
 }
 <div class="rf-panel rf-tool-page">
-    <ToolboxOutputOptions Orchestrator="@Orchestrator" JsModule="@JsModule" Id="track-extraction" />
+    @if (!project)
+    {
+        <ToolboxOutputOptions Orchestrator="@Orchestrator" JsModule="@JsModule" Id="track-extraction" />
+    }
 
     @if (files.Count == 0)
     {
         <ToolboxEmptyState Title="@AppText.T("web.toolbox.trackExtraction.emptyTitle")">
-            <RadzenButton Text="@AppText.T("web.toolbox.list.addFiles")" Icon="add" Disabled="@busy" Click="@AddFilesAsync" />
+            <RadzenButton Text="@AppText.T("web.toolbox.list.addFiles")" Icon="add" Disabled="@(busy || project)" Click="@AddFilesAsync" />
         </ToolboxEmptyState>
     }
     else
@@ -54,7 +60,7 @@
                                         <Template Context="track">
                                             @if (track.Track.IsExtractable)
                                             {
-                                                <RadzenCheckBox TValue="bool" Value="@track.IsChecked" Disabled="@busy"
+                                                <RadzenCheckBox TValue="bool" Value="@Orchestrator.IsChecked(track)" Disabled="@busy"
                                                                 AriaLabel="@AppText.F("web.toolbox.trackExtraction.checkTrack", track.Track.Number, System.IO.Path.GetFileName(file.InputPath))"
                                                                 Change="@((bool value) => Orchestrator.SetChecked(track, value))" />
                                             }
@@ -90,7 +96,7 @@
                                     @if (file.Tracks.Exists(t => t.Track.IsExtractable))
                                     {
                                         int extractable = file.Tracks.FindAll(t => t.Track.IsExtractable).Count;
-                                        int chosen = file.Tracks.FindAll(t => t.IsChecked).Count;
+                                        int chosen = file.Tracks.FindAll(Orchestrator.IsChecked).Count;
                                         @* Spunta piena se sono scelte tutte le tracce estraibili, parziale se solo alcune; il clic le sceglie tutte o le toglie tutte *@
                                         <RadzenCheckBox TValue="bool?" Value="@(chosen == 0 ? false : chosen == extractable ? true : null)" Disabled="@busy"
                                                         AriaLabel="@AppText.F("web.toolbox.trackExtraction.checkFile", System.IO.Path.GetFileName(file.InputPath))"
@@ -109,7 +115,7 @@
                             </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="TrackExtractionFile" Title="@AppText.T("web.toolbox.trackExtraction.tracks")" Width="12%" MinWidth="2.5rem">
                                 <Template Context="file">
-                                    <CellText Text="@(file.State == TrackExtractionFileState.Read ? AppText.F("web.toolbox.trackExtraction.tracksChosen", file.Tracks.FindAll(t => t.IsChecked).Count, file.Tracks.FindAll(t => t.Track.IsExtractable).Count) : "")" />
+                                    <CellText Text="@(file.State == TrackExtractionFileState.Read ? AppText.F("web.toolbox.trackExtraction.tracksChosen", file.Tracks.FindAll(Orchestrator.IsChecked).Count, file.Tracks.FindAll(t => t.Track.IsExtractable).Count) : "")" />
                                 </Template>
                             </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="TrackExtractionFile" Title="@AppText.T("web.dashboard.status")" Width="14%" MinWidth="2.5rem">
@@ -159,7 +165,7 @@
                             </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="TrackExtractionFile" Width="5%" MinWidth="3rem" TextAlign="TextAlign.Center">
                                 <Template Context="file">
-                                    <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="@busy"
+                                    <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="@(busy || project)"
                                                   title="@AppText.T("web.toolbox.list.remove")" aria-label="@(AppText.T("web.toolbox.list.remove") + " " + System.IO.Path.GetFileName(file.InputPath))"
                                                   Click="@(() => Orchestrator.Remove(file))" />
                                 </Template>
@@ -315,6 +321,37 @@
                 </ToolboxResultCell>
             }
         </span>;
+
+    /// <summary>
+    /// Aperta da un Project per configurarne l'estrazione, la card salva la sua scelta nel Project
+    /// </summary>
+    /// <param name="busy">True se una card sta eseguendo un'operazione</param>
+    /// <returns>Comando del Project, null fuori dal Project</returns>
+    protected override UiCommandDefinition BuildProjectCommand(bool busy)
+    {
+        ProjectCardSession session = this.ProjectCardContext.For(ToolboxCatalog.TRACK_EXTRACTION_CARD_ID);
+        return session != null ? ProjectCardContext.CreateSaveCommand(busy, () => this.SaveToProjectAsync(session)) : null;
+    }
+
+    /// <summary>
+    /// Salva nel Project la scelta e le tracce che prende nei video letti; senza tracce scelte non salva
+    /// </summary>
+    /// <param name="session">Card aperta dal Project sulla corsia</param>
+    private Task SaveToProjectAsync(ProjectCardSession session)
+    {
+        string title = AppText.T("web.toolbox.project.saveToProject");
+        if (Orchestrator.GetSelection().Count == 0)
+        {
+            this.Notify(NotificationSeverity.Warning, title, AppText.T("web.toolbox.project.extractionRequired"));
+            return Task.CompletedTask;
+        }
+
+        List<(string Path, List<ExtractableTrack> Tracks)> videos = Orchestrator.GetRecords().Where(file => file.State == TrackExtractionFileState.Read)
+            .Select(file => (file.InputPath, file.Tracks.ConvertAll(track => track.Track))).ToList();
+        this.ProjectOrchestrator.SaveExtraction(session.LaneId, Orchestrator.GetSettings(), videos);
+        this.Notify(NotificationSeverity.Success, title, AppText.T("web.toolbox.project.extractionSavedNotify"));
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc />
     protected override List<string> FileExtensions
