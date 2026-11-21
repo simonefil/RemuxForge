@@ -97,6 +97,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             this.Analysis = null;
             this.ReachedStep = TranslationTaskStep.Task;
             this.JobId = null;
+            this.Owner = null;
         }
 
         #endregion
@@ -203,6 +204,44 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// Job dell'unico giro del lavoro, null prima dell'avvio
         /// </summary>
         public string JobId { get; set; }
+
+        /// <summary>
+        /// Project che ha creato il lavoro e lo pilota, null per un lavoro della card
+        /// </summary>
+        public TranslationTaskOwner Owner { get; set; }
+
+        #endregion
+    }
+
+    /// <summary>
+    /// Project proprietario di un lavoro di traduzione
+    /// </summary>
+    public class TranslationTaskOwner
+    {
+        #region Costruttore
+
+        /// <summary>
+        /// Costruttore
+        /// </summary>
+        public TranslationTaskOwner()
+        {
+            this.Id = "";
+            this.Name = "";
+        }
+
+        #endregion
+
+        #region Proprietà
+
+        /// <summary>
+        /// Identificativo del Project
+        /// </summary>
+        public string Id { get; set; }
+
+        /// <summary>
+        /// Nome del Project alla creazione del lavoro
+        /// </summary>
+        public string Name { get; set; }
 
         #endregion
     }

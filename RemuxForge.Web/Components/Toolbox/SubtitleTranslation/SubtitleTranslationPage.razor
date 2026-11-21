@@ -38,7 +38,7 @@
                             RowDoubleClick="@((DataGridRowMouseEventArgs<TranslationTask> args) => OpenTask(args.Data))">
                 <Columns>
                     <RadzenDataGridColumn TItem="TranslationTask" Title="@AppText.T("web.toolbox.subtitleTranslation.task")" Width="30%">
-                        <Template Context="item"><CellText Text="@SubtitleTranslationOrchestrator.DisplayName(item)" /></Template>
+                        <Template Context="item"><CellText Text="@SubtitleTranslationOrchestrator.DisplayLabel(item)" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="TranslationTask" Title="@AppText.T("web.toolbox.subtitleTranslation.languages")" Width="22%">
                         <Template Context="item"><CellText Text="@(LanguageName(item.SourceLanguage) + " → " + LanguageName(item.TargetLanguage))" /></Template>
@@ -464,7 +464,7 @@
                 else
                 {
                     <RadzenDataGrid TItem="TranslationExportRow"
-                                    Data="@Orchestrator.GetExportRows()"
+                                    Data="@Orchestrator.GetExportRows(Orchestrator.UseOutputFolder ? Orchestrator.OutputFolder : "")"
                                     class="rf-data-grid rf-tool-grid rf-translation-job"
                                     AllowAlternatingRows="false"
                                     AllowColumnResize="false"
@@ -908,7 +908,8 @@
                 SecondaryToolbar = true,
                 ToolbarOrder = 14
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.deleteTask"), "", "delete", allSurfaces, UiCommandMenuSection.File, busy || selected == null, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.deleteTask"), "", "delete", allSurfaces, UiCommandMenuSection.File,
+                busy || selected == null || selected.Owner != null, null)
             {
                 AsyncCallback = () => this.DeleteTaskAsync(selected),
                 SecondaryToolbar = true,
@@ -1161,22 +1162,20 @@
     }
 
     /// <summary>
-    /// Approva il glossario e avvia il giro; senza il modello della traduzione, quello della revisione se la modalità lo usa o le
-    /// credenziali dell'accesso il glossario non si approva
+    /// Approva il glossario e, per un lavoro della card, avvia il giro; il lavoro di un Project lo avvia il Project
     /// </summary>
     private void ApproveGlossary()
     {
-        if (!this.CheckModel(TranslationJobPhase.Translation) || !this.CheckModel(TranslationJobPhase.Review))
-            return;
-        if (!this.Orchestrator.IsAccessConfigured)
+        TranslationRefusal refusal = this.Orchestrator.ApproveGlossary();
+        if (refusal != null)
         {
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyTranslationFailed"), AppText.T("ai.error.notConfigured"));
+            this.Notify(NotificationSeverity.Error, refusal.Title, refusal.Message);
             return;
         }
 
         this._pending = null;
-        this._step = STEP_TRANSLATION;
-        this.Orchestrator.ApproveGlossary();
+        if (this.Orchestrator.CurrentTask.Owner == null)
+            this.StartJob();
         this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyApproved"), AppText.F("web.toolbox.subtitleTranslation.revision", this.Orchestrator.CurrentTask.Glossary.Revision));
     }
 
@@ -1315,59 +1314,36 @@
     }
 
     /// <summary>
-    /// Avvia o riprende l'analisi; senza il modello dell'analisi non parte
+    /// Avvia o riprende l'analisi e mostra il passo Glossario; un rifiuto dell'orchestratore arriva col toast
     /// </summary>
     private void Analyze()
     {
-        if (string.IsNullOrEmpty(this.Orchestrator.CurrentTask.Models.Analysis))
+        TranslationRefusal refusal = this.Orchestrator.StartAnalysis();
+        if (refusal != null)
         {
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyModelMissing"),
-                AppText.F("web.toolbox.subtitleTranslation.modelMissing", AppText.T("web.toolbox.subtitleTranslation.models.phase.analysis")));
+            this.Notify(NotificationSeverity.Error, refusal.Title, refusal.Message);
             return;
         }
 
         this._pending = null;
         this._step = STEP_GLOSSARY;
-        this.Orchestrator.StartAnalysis();
     }
 
     /// <summary>
-    /// Avvia o riprende il giro nella fase del job; senza il modello della fase non parte
+    /// Avvia o riprende il giro e mostra il passo della fase del job; un rifiuto dell'orchestratore arriva col toast
     /// </summary>
     private void StartJob()
     {
         TranslationJob job = this.Orchestrator.Job;
         TranslationJobPhase phase = job != null ? job.Phase : TranslationJobPhase.Translation;
-        if (!this.CheckModel(phase))
-            return;
-
-        this._step = phase == TranslationJobPhase.Review ? STEP_REVIEW : STEP_TRANSLATION;
-        this.Orchestrator.StartJob();
-    }
-
-    /// <summary>
-    /// Controlla il modello della fase che parte; la revisione lo chiede solo se la modalità manda i blocchi al modello
-    /// </summary>
-    /// <param name="phase">Fase che parte: traduzione o revisione AI</param>
-    /// <returns>True se la fase può partire</returns>
-    private bool CheckModel(TranslationJobPhase phase)
-    {
-        TranslationJob job = this.Orchestrator.Job;
-        TranslationPhaseModels models = job != null ? job.Models : this.Orchestrator.CurrentTask.Models;
-        TranslationReviewMode reviewMode = job != null ? job.ReviewMode : this.Orchestrator.CurrentTask.Options.ReviewMode;
-        if (phase == TranslationJobPhase.Review && !TranslationReviewer.ReviewsBlocks(reviewMode))
-            return true;
-
-        string model = phase == TranslationJobPhase.Review ? models.Review : models.Translation;
-        if (string.IsNullOrEmpty(model))
+        TranslationRefusal refusal = this.Orchestrator.StartJob();
+        if (refusal != null)
         {
-            string name = phase == TranslationJobPhase.Review ? "review" : "translation";
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyModelMissing"),
-                AppText.F("web.toolbox.subtitleTranslation.modelMissing", AppText.T("web.toolbox.subtitleTranslation.models.phase." + name)));
-            return false;
+            this.Notify(NotificationSeverity.Error, refusal.Title, refusal.Message);
+            return;
         }
 
-        return true;
+        this._step = phase == TranslationJobPhase.Review ? STEP_REVIEW : STEP_TRANSLATION;
     }
 
     /// <summary>
@@ -1459,10 +1435,7 @@
     /// <param name="approve">True per l'approvazione della revisione dell'utente, che dopo la conferma apre il passo Esporta</param>
     private async Task ExportSubtitlesAsync(bool approve)
     {
-        int untranslated = 0;
-        foreach (TranslationExportRow row in this.Orchestrator.GetExportRows())
-            untranslated += row.Untranslated;
-
+        int untranslated = this.Orchestrator.CountUntranslated();
         if (untranslated > 0)
         {
             bool confirmed = await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.subtitleTranslation.exportSubtitles"),
@@ -1471,14 +1444,18 @@
                 return;
         }
 
+        string outputFolder = this.Orchestrator.UseOutputFolder ? this.Orchestrator.OutputFolder : "";
+        List<TranslationExportRow> rows;
         if (approve)
         {
             this.CancelCueEditing();
-            this.Orchestrator.ApproveReview();
             this._step = STEP_EXPORT;
+            rows = await Task.Run(() => this.Orchestrator.ApproveAndExport(outputFolder));
         }
-
-        List<TranslationExportRow> rows = await Task.Run(() => this.Orchestrator.ExportSubtitles());
+        else
+        {
+            rows = await Task.Run(() => this.Orchestrator.ExportSubtitles(outputFolder));
+        }
         if (rows == null)
         {
             string folderError = this.Orchestrator.OutputFolderError;

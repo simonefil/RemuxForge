@@ -2042,6 +2042,8 @@
   "web.toolbox.subtitleTranslation.notifyExported": "Glossario esportato",
   "web.toolbox.subtitleTranslation.notifyExportFailed": "Glossario non esportato",
   "web.toolbox.subtitleTranslation.notifyEditInvalid": "Voce non salvata",
+  "web.toolbox.subtitleTranslation.notifyNotAllowed": "Non disponibile in questo momento",
+  "web.toolbox.subtitleTranslation.ownedBy": "{0} (Project {1})",
   "web.toolbox.subtitleTranslation.notifyModelMissing": "Modello mancante",
   "web.toolbox.subtitleTranslation.modelMissing": "Scegli in Modelli il modello del passo {0}",
   "web.toolbox.subtitleTranslation.calls.title": "Chiamate ({0})",

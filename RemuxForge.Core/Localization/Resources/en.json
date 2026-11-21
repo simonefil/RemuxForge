@@ -2042,6 +2042,8 @@
   "web.toolbox.subtitleTranslation.notifyExported": "Glossary exported",
   "web.toolbox.subtitleTranslation.notifyExportFailed": "Glossary not exported",
   "web.toolbox.subtitleTranslation.notifyEditInvalid": "Entry not saved",
+  "web.toolbox.subtitleTranslation.notifyNotAllowed": "Not available right now",
+  "web.toolbox.subtitleTranslation.ownedBy": "{0} (Project {1})",
   "web.toolbox.subtitleTranslation.notifyModelMissing": "Model missing",
   "web.toolbox.subtitleTranslation.modelMissing": "Choose the {0} step model in Models",
   "web.toolbox.subtitleTranslation.calls.title": "Calls ({0})",

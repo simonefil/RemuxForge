@@ -213,19 +213,10 @@ namespace RemuxForge.Web.Services.Toolbox
                 this._documents.Clear();
                 this._calls.Clear();
                 this.ClearJob();
+                TranslationTaskSettings defaults = new TranslationTaskSettings();
                 this._task = this._store.Create();
-                this._task.Models = new TranslationPhaseModels
-                {
-                    Analysis = TranslationPhaseModels.DEFAULT_MODEL,
-                    Translation = TranslationPhaseModels.DEFAULT_MODEL,
-                    Review = TranslationPhaseModels.DEFAULT_MODEL
-                };
-                this._task.ReasoningEfforts = new TranslationPhaseModels
-                {
-                    Analysis = TranslationPhaseModels.DEFAULT_REASONING_EFFORT,
-                    Translation = TranslationPhaseModels.DEFAULT_REASONING_EFFORT,
-                    Review = TranslationPhaseModels.DEFAULT_REASONING_EFFORT
-                };
+                this._task.Models = defaults.Models;
+                this._task.ReasoningEfforts = defaults.ReasoningEfforts;
             }
 
             this.AppendLog(AppText.T(TEXT_PREFIX + ".taskCreated"));
@@ -297,7 +288,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
             }
 
-            this.AppendLog(AppText.F(TEXT_PREFIX + ".taskOpened", DisplayName(task)));
+            this.AppendLog(AppText.F(TEXT_PREFIX + ".taskOpened", DisplayLabel(task)));
             this.NotifyRecordsChanged();
         }
 
@@ -322,7 +313,56 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Cancella un lavoro con tutto il suo stato su disco; mai con la card occupata né il lavoro aperto
+        /// Crea e apre un lavoro da un'impostazione salvata, coi file e il proprietario, con gli stessi passi della card: lavoro
+        /// nuovo, nome, lingue e contesto, revisione AI, modelli, file con le loro codifiche, glossario caricato. Il proprietario
+        /// arriva per ultimo, a elenco completo: da lì l'elenco dei file non cambia più
+        /// </summary>
+        /// <param name="settings">Impostazione del lavoro</param>
+        /// <param name="files">Sottotitoli sorgente</param>
+        /// <param name="owner">Project che crea il lavoro</param>
+        /// <param name="glossary">Esito del caricamento del glossario dell'impostazione, null senza glossario</param>
+        /// <returns>Lavoro creato e aperto, null con la card occupata</returns>
+        public TranslationTask CreateTask(TranslationTaskSettings settings, IEnumerable<string> files, TranslationTaskOwner owner, out GlossaryImportResult glossary)
+        {
+            glossary = null;
+            this.NewTask();
+
+            TranslationTask task;
+            lock (this.StateLock)
+            {
+                task = this._task;
+                if (this.IsBusy || task == null || task.Files.Count > 0 || task.Owner != null)
+                    return null;
+            }
+
+            this.SetTaskData(settings.Name, settings.SourceLanguage, settings.TargetLanguage, settings.Context);
+            this.SetReviewMode(settings.ReviewMode);
+            this.SetModels(settings.Models, settings.ReasoningEfforts, settings.MaxParallelFiles);
+            this.AddFiles(files);
+            foreach (TranslationFileRecord record in this.GetRecords())
+            {
+                string encoding;
+                if (settings.FileEncodings.TryGetValue(record.InputPath, out encoding))
+                    this.SetEncoding(record, encoding);
+            }
+            if (settings.GlossaryContent != null)
+                glossary = this.ImportGlossary(settings.GlossaryFileName, settings.GlossaryContent);
+
+            lock (this.StateLock)
+            {
+                if (!ReferenceEquals(this._task, task))
+                    return null;
+
+                task.Owner = owner;
+                this._store.Save(task);
+            }
+
+            this.NotifyRecordsChanged();
+            return task;
+        }
+
+        /// <summary>
+        /// Cancella un lavoro con tutto il suo stato su disco; mai con la card occupata, il lavoro aperto o un lavoro di un Project
         /// </summary>
         /// <param name="task">Lavoro dell'elenco</param>
         /// <returns>True se il lavoro è cancellato</returns>
@@ -330,7 +370,7 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             lock (this.StateLock)
             {
-                if (this.IsBusy || (this._task != null && this._task.Id == task.Id))
+                if (this.IsBusy || task.Owner != null || (this._task != null && this._task.Id == task.Id))
                     return false;
 
                 if (!string.IsNullOrEmpty(task.JobId))
@@ -456,17 +496,21 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Avvia l'analisi, o la riprende dalle chiamate mancanti dopo una fermata o un errore
+        /// Avvia l'analisi, o la riprende dalle chiamate mancanti dopo una fermata o un errore; senza il modello dell'analisi non
+        /// parte. L'esito arriva con OnAnalysisFinished
         /// </summary>
-        public void StartAnalysis()
+        /// <returns>Motivo per cui l'analisi non parte, null se è partita</returns>
+        public TranslationRefusal StartAnalysis()
         {
             lock (this.StateLock)
             {
-                if (!this.CanStartAnalysis)
-                    return;
-
-                this.TryRunExclusive(() => this.AnalyzeAsync().GetAwaiter().GetResult());
+                if (this._task != null && string.IsNullOrEmpty(this._task.Models.Analysis))
+                    return ModelMissing("analysis");
+                if (!this.CanStartAnalysis || !this.TryRunExclusive(() => this.AnalyzeAsync().GetAwaiter().GetResult()))
+                    return TranslationRefusal.NotAllowed();
             }
+
+            return null;
         }
 
         /// <summary>
@@ -477,26 +521,36 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Esito della lettura</returns>
         public GlossaryImportResult ImportGlossary(string path)
         {
-            GlossaryImportResult result;
-            string name = Path.GetFileName(path);
             byte[] bytes;
+            try
+            {
+                bytes = File.ReadAllBytes(path);
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException))
+                    throw;
+                return new GlossaryImportResult().Fail(GlossaryFile.FILE_INVALID, "", ex.Message);
+            }
+
+            return this.ImportGlossary(Path.GetFileName(path), bytes);
+        }
+
+        /// <summary>
+        /// Carica un glossario .xlsx dai suoi byte, come Importa glossario
+        /// </summary>
+        /// <param name="name">Nome del file senza percorso</param>
+        /// <param name="bytes">Byte del file</param>
+        /// <returns>Esito della lettura</returns>
+        private GlossaryImportResult ImportGlossary(string name, byte[] bytes)
+        {
+            GlossaryImportResult result;
             int discarded = 0;
 
             lock (this.StateLock)
             {
                 if (this._task == null || this.IsBusy || !this.CanImportGlossary)
                     return new GlossaryImportResult();
-
-                try
-                {
-                    bytes = File.ReadAllBytes(path);
-                }
-                catch (Exception ex)
-                {
-                    if (!(ex is IOException || ex is UnauthorizedAccessException))
-                        throw;
-                    return new GlossaryImportResult().Fail(GlossaryFile.FILE_INVALID, "", ex.Message);
-                }
 
                 result = GlossaryFile.Import(bytes, this._task.SourceLanguage, this._task.TargetLanguage);
                 if (result.Glossary == null)
@@ -593,19 +647,27 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Approva il glossario, abilita il passo Traduzione e avvia il giro. Un glossario già approvato senza job, rimasto da una
-        /// chiusura dell'app o da un avvio non riuscito, avvia solo il giro. Nella pausa della traduzione il glossario cambiato
-        /// passa al job, le battute tradotte coi termini cambiati tornano da fare e il giro riprende. Gli stati dei file si salvano
-        /// prima del job e il lavoro per ultimo: dopo una chiusura brusca il glossario resta da approvare e l'approvazione si rifà
+        /// Approva il glossario e abilita il passo Traduzione, senza avviare il giro: lo avvia StartJob. Un glossario già approvato
+        /// senza job, rimasto da una chiusura dell'app o da un avvio non riuscito, resta com'è. Nella pausa della traduzione il
+        /// glossario cambiato passa al job e le battute tradotte coi termini cambiati tornano da fare. Senza il modello della
+        /// traduzione, quello della revisione se la modalità lo usa o l'accesso configurato il glossario non si approva. Gli stati
+        /// dei file si salvano prima del job e il lavoro per ultimo: dopo una chiusura brusca il glossario resta da approvare e
+        /// l'approvazione si rifà
         /// </summary>
-        public void ApproveGlossary()
+        /// <returns>Motivo per cui il glossario non si approva, null se è approvato</returns>
+        public TranslationRefusal ApproveGlossary()
         {
             bool approved = false;
             int? reopened = null;
             lock (this.StateLock)
             {
                 if (!this.CanApprove)
-                    return;
+                    return TranslationRefusal.NotAllowed();
+                TranslationRefusal refusal = this.CheckModel(TranslationJobPhase.Translation) ?? this.CheckModel(TranslationJobPhase.Review);
+                if (refusal != null)
+                    return refusal;
+                if (!this.IsAccessConfigured)
+                    return new TranslationRefusal(AppText.T(TEXT_PREFIX + ".notifyTranslationFailed"), AppText.T("ai.error.notConfigured"));
 
                 Glossary glossary = this._task.Glossary;
                 if (glossary.Status == GlossaryStatus.Draft)
@@ -635,7 +697,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     this.AppendLog(AppText.Count(TEXT_PREFIX + ".glossaryReopened", reopened.Value));
                 this.NotifyRecordsChanged();
             }
-            this.StartJob();
+            return null;
         }
 
         /// <summary>
@@ -719,8 +781,10 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Avvia il giro col glossario approvato congelato nel job e la modalità della revisione AI, o lo riprende nella fase in
         /// cui si è fermato: traduzione dal primo blocco da fare, revisione dai blocchi da rivedere.
         /// La ripresa ricontrolla i sorgenti, letti fuori dal lock su copie dei file, e una traduzione coi soli file bloccati non parte
+        /// e chiude subito la fase. Senza il modello della fase non parte. L'esito arriva con OnPhaseFinished
         /// </summary>
-        public void StartJob()
+        /// <returns>Motivo per cui il giro non parte, null se è partito o se la fase si è chiusa sui file bloccati</returns>
+        public TranslationRefusal StartJob()
         {
             TranslationJob blocked = null;
             TranslationTask task;
@@ -731,7 +795,10 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 if (!this.CanStartJob)
-                    return;
+                    return TranslationRefusal.NotAllowed();
+                TranslationRefusal refusal = this.CheckModel(this._job != null ? this._job.Phase : TranslationJobPhase.Translation);
+                if (refusal != null)
+                    return refusal;
 
                 task = this._task;
                 job = this._job;
@@ -756,7 +823,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 // Fra le due prese del lock un'altra scheda può aver avviato o cambiato il giro
                 if (!this.CanStartJob || !ReferenceEquals(this._task, task) || !ReferenceEquals(this._job, job))
-                    return;
+                    return TranslationRefusal.NotAllowed();
 
                 if (this._job == null)
                 {
@@ -790,8 +857,8 @@ namespace RemuxForge.Web.Services.Toolbox
                         blocked = this._job;
                 }
 
-                if (blocked == null)
-                    this.TryRunExclusive(() => this.RunJobAsync().GetAwaiter().GetResult());
+                if (blocked == null && !this.TryRunExclusive(() => this.RunJobAsync().GetAwaiter().GetResult()))
+                    return TranslationRefusal.NotAllowed();
             }
 
             if (blocked != null)
@@ -799,6 +866,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 this.NotifyRecordsChanged();
                 this.OnPhaseFinished?.Invoke(new TranslationPhaseResult { Job = blocked, Phase = TranslationJobPhase.Translation });
             }
+            return null;
         }
 
         /// <summary>
@@ -1012,10 +1080,35 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Righe della griglia del passo Esporta: nome d'uscita voluto con la barra Uscita, battute tradotte e senza testo tradotto
+        /// Approva la revisione dell'utente e scrive i sottotitoli tradotti, come ApproveReview e ExportSubtitles di fila; il lavoro
+        /// resta aperto
         /// </summary>
+        /// <param name="outputFolder">Cartella di uscita, vuota per accanto ai sorgenti</param>
+        /// <returns>Righe coi percorsi scritti o il motivo, null se l'export non può partire</returns>
+        public List<TranslationExportRow> ApproveAndExport(string outputFolder)
+        {
+            this.ApproveReview();
+            return this.ExportSubtitles(outputFolder);
+        }
+
+        /// <summary>
+        /// Battute senza testo tradotto nei file del job, che l'export scrive col testo originale
+        /// </summary>
+        /// <returns>Battute non tradotte, zero senza job</returns>
+        public int CountUntranslated()
+        {
+            int untranslated = 0;
+            foreach (TranslationExportRow row in this.GetExportRows(""))
+                untranslated += row.Untranslated;
+            return untranslated;
+        }
+
+        /// <summary>
+        /// Righe della griglia del passo Esporta: nome d'uscita voluto, battute tradotte e senza testo tradotto
+        /// </summary>
+        /// <param name="outputFolder">Cartella di uscita, vuota per accanto ai sorgenti</param>
         /// <returns>Righe nell'ordine del job, vuote senza job</returns>
-        public List<TranslationExportRow> GetExportRows()
+        public List<TranslationExportRow> GetExportRows(string outputFolder)
         {
             List<TranslationExportRow> rows = new List<TranslationExportRow>();
             lock (this.StateLock)
@@ -1023,7 +1116,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (this._task == null || this._job == null)
                     return rows;
 
-                string folder = this.GetBatchOutputFolder();
+                string folder = outputFolder ?? "";
                 foreach (string fileId in this._job.FileIds)
                 {
                     TranslationJobFileState state = this._jobFiles[fileId];
@@ -1043,13 +1136,14 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Scrive i sottotitoli tradotti con la barra Uscita, con la card occupata: il file dell'export precedente, non cambiato, si
+        /// Scrive i sottotitoli tradotti nella cartella data, con la card occupata: il file dell'export precedente, non cambiato, si
         /// sovrascrive, un altro nome occupato prende il suffisso prima della lingua; un file non scritto tiene il motivo nella sua
         /// riga e gli altri proseguono. Con tutti i file scritti il lavoro è esportato. Le battute restano modificabili, e un nuovo
         /// export riscrive i file
         /// </summary>
-        /// <returns>Righe coi percorsi scritti o il motivo, null se l'export non può partire</returns>
-        public List<TranslationExportRow> ExportSubtitles()
+        /// <param name="outputFolder">Cartella di uscita, vuota per accanto ai sorgenti</param>
+        /// <returns>Righe coi percorsi scritti o il motivo, null se l'export non può partire o la cartella non va bene</returns>
+        public List<TranslationExportRow> ExportSubtitles(string outputFolder)
         {
             List<TranslationExportRow> rows;
             List<TranslationRunFile> files = new List<TranslationRunFile>();
@@ -1057,11 +1151,11 @@ namespace RemuxForge.Web.Services.Toolbox
             string jobId;
             lock (this.StateLock)
             {
-                if (!this.CanEditCues || !string.IsNullOrEmpty(this.OutputFolderError))
+                if (!this.CanEditCues || (!string.IsNullOrEmpty(outputFolder) && OutputPathAllocator.ValidateFolder(outputFolder).Length > 0))
                     return null;
 
                 jobId = this._job.Id;
-                rows = this.GetExportRows();
+                rows = this.GetExportRows(outputFolder);
                 foreach (TranslationTaskFile file in this._task.Files)
                     inputs.Add(file.Path);
                 foreach (TranslationExportRow row in rows)
@@ -1347,6 +1441,16 @@ namespace RemuxForge.Web.Services.Toolbox
         public static string DisplayName(TranslationTask task)
         {
             return string.IsNullOrEmpty(task.Name) ? AppText.F(TEXT_PREFIX + ".unnamedTask", task.CreatedAt.ToLocalTime().ToString("g")) : task.Name;
+        }
+
+        /// <summary>
+        /// Nome del lavoro per elenco e log, col Project proprietario se c'è
+        /// </summary>
+        /// <param name="task">Lavoro</param>
+        /// <returns>Nome da mostrare</returns>
+        public static string DisplayLabel(TranslationTask task)
+        {
+            return task.Owner == null ? DisplayName(task) : AppText.F(TEXT_PREFIX + ".ownedBy", DisplayName(task), task.Owner.Name);
         }
 
         #endregion
@@ -1888,6 +1992,33 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
+        /// Controlla il modello della fase che parte, quello del job se c'è; la revisione lo chiede solo se la modalità manda i
+        /// blocchi al modello. Chiamato sotto StateLock
+        /// </summary>
+        /// <param name="phase">Fase che parte: traduzione o revisione AI</param>
+        /// <returns>Motivo per cui la fase non parte, null se il modello c'è</returns>
+        private TranslationRefusal CheckModel(TranslationJobPhase phase)
+        {
+            TranslationPhaseModels models = this._job != null ? this._job.Models : this._task.Models;
+            TranslationReviewMode reviewMode = this._job != null ? this._job.ReviewMode : this._task.Options.ReviewMode;
+            if (phase == TranslationJobPhase.Review && !TranslationReviewer.ReviewsBlocks(reviewMode))
+                return null;
+
+            string model = phase == TranslationJobPhase.Review ? models.Review : models.Translation;
+            return string.IsNullOrEmpty(model) ? ModelMissing(phase == TranslationJobPhase.Review ? "review" : "translation") : null;
+        }
+
+        /// <summary>
+        /// Rifiuto per il modello di una fase non scelto
+        /// </summary>
+        /// <param name="phase">Nome della fase nelle chiavi dei testi: analysis, translation o review</param>
+        /// <returns>Rifiuto col nome della fase</returns>
+        private static TranslationRefusal ModelMissing(string phase)
+        {
+            return new TranslationRefusal(AppText.T(TEXT_PREFIX + ".notifyModelMissing"), AppText.F(TEXT_PREFIX + ".modelMissing", AppText.T(TEXT_PREFIX + ".models.phase." + phase)));
+        }
+
+        /// <summary>
         /// Crea il provider di un'operazione, con le chiamate in corso legate all'attesa
         /// </summary>
         /// <param name="disabledCapabilities">Capacità già spente, null se nessuna</param>
@@ -2334,11 +2465,11 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// L'elenco dei file cambia solo con un lavoro aperto e prima dell'analisi
+        /// L'elenco dei file cambia solo con un lavoro aperto della card e prima dell'analisi: quello di un Project nasce completo
         /// </summary>
         protected override bool AcceptsListChanges
         {
-            get { return this._task != null && this._task.Analysis == null; }
+            get { return this._task != null && this._task.Analysis == null && this._task.Owner == null; }
         }
 
         /// <summary>
@@ -2596,6 +2727,54 @@ namespace RemuxForge.Web.Services.Toolbox
             /// </summary>
             public string Text { get; set; }
         }
+
+        #endregion
+    }
+
+    /// <summary>
+    /// Motivo per cui un comando della traduzione non parte, con titolo e testo del toast
+    /// </summary>
+    public sealed class TranslationRefusal
+    {
+        #region Costruttore
+
+        /// <summary>
+        /// Costruttore
+        /// </summary>
+        /// <param name="title">Titolo</param>
+        /// <param name="message">Motivo</param>
+        public TranslationRefusal(string title, string message)
+        {
+            this.Title = title;
+            this.Message = message;
+        }
+
+        #endregion
+
+        #region Metodi pubblici
+
+        /// <summary>
+        /// Rifiuto di un comando che lo stato del lavoro o la card occupata non permettono
+        /// </summary>
+        /// <returns>Rifiuto</returns>
+        public static TranslationRefusal NotAllowed()
+        {
+            return new TranslationRefusal(AppText.T("web.toolbox.subtitleTranslation.notifyNotAllowed"), "");
+        }
+
+        #endregion
+
+        #region Proprietà
+
+        /// <summary>
+        /// Titolo del toast
+        /// </summary>
+        public string Title { get; }
+
+        /// <summary>
+        /// Motivo, vuoto se il titolo basta
+        /// </summary>
+        public string Message { get; }
 
         #endregion
     }
