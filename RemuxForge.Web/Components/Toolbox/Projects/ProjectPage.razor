@@ -279,7 +279,7 @@
                 {
                     <div class="rf-project-section">
                         <span>@AppText.F("web.toolbox.project.laneTitle", Orchestrator.LaneLabel(lane))</span>
-                        <span class="rf-project-muted rf-project-path">@lane.LangPath</span>
+                        <span class="rf-project-muted rf-project-path">@(lane == project.SourceLane ? project.SourcePath : lane.LangPath)</span>
                     </div>
                     @* Gli step della corsia nell'ordine del giro: le estrazioni, le traduzioni, poi il remux della corsia; la corsia Source senza step
                        mostra solo i pulsanti per aggiungerli *@
