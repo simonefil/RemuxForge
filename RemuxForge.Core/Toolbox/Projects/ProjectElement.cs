@@ -149,6 +149,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         public List<ProjectStepState> States { get; set; } = new List<ProjectStepState>();
 
         /// <summary>
+        /// Stato degli step al momento dell'esclusione, rimesso quando l'episodio torna nel giro
+        /// </summary>
+        public List<ProjectStepState> StatesBeforeExclusion { get; set; } = new List<ProjectStepState>();
+
+        /// <summary>
         /// Lavoro fatto a mano sul remux di ogni corsia, rimesso alla riapertura del Project
         /// </summary>
         public List<ProjectRemuxWork> RemuxWork { get; set; } = new List<ProjectRemuxWork>();

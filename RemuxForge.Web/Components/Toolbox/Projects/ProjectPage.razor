@@ -461,7 +461,7 @@
                                 AllowSorting="false"
                                 Density="Density.Compact"
                                 GridLines="DataGridGridLines.Horizontal"
-                                RowRender="@((RowRenderEventArgs<ProjectElement> args) => { if (StatusOf(args.Data, resultLane) == ProjectStepStatus.Excluded) args.Attributes["class"] = "rz-data-row rf-project-excluded"; })">
+                                RowRender="@((RowRenderEventArgs<ProjectElement> args) => args.Attributes["class"] = StatusOf(args.Data, resultLane) == ProjectStepStatus.Excluded ? "rz-data-row rf-project-excluded" : "rz-data-row")">
                     <Columns>
                         <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="13%">
                             <Template Context="element">
@@ -1017,7 +1017,7 @@
 
     /// <summary>
     /// Menu della riga: per ogni corsia apre il Remux o la Traduzione sull'episodio e ripete il suo remux; ripete il catalogo o la
-    /// rinomina dell'episodio, lo esclude
+    /// rinomina dell'episodio, lo riporta nel giro se è escluso, lo esclude
     /// </summary>
     /// <param name="args">Clic sul pulsante</param>
     /// <param name="element">Episodio</param>
@@ -1071,6 +1071,8 @@
             () => this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Catalog)));
         Add(AppText.T("web.toolbox.project.retryRename"), "replay", busy || !Repeatable(ProjectStepKind.Rename),
             () => this.NotifyRefusal(this.Orchestrator.RetryFinalStep(element.Id, ProjectStepKind.Rename)));
+        if (result == ProjectStepStatus.Excluded)
+            Add(AppText.T("web.toolbox.project.include"), "add_circle_outline", busy, () => this.Orchestrator.IncludeElement(element.Id));
         Add(AppText.T("web.toolbox.project.exclude"), "remove_circle_outline", busy || result == ProjectStepStatus.Excluded, () => this.Orchestrator.ExcludeElement(element.Id));
         this.ContextMenuService.Open(args, items, choice =>
         {

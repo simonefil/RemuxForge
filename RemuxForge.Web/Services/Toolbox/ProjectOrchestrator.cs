@@ -774,7 +774,8 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Esclude un episodio dal giro: i suoi step restano fermi e non contano più per la fine del Project
+        /// Esclude un episodio dal giro: i suoi step restano fermi e non contano più per la fine del Project; il loro stato si conserva
+        /// per quando l'episodio torna nel giro
         /// </summary>
         /// <param name="elementId">Episodio</param>
         public void ExcludeElement(string elementId)
@@ -785,6 +786,16 @@ namespace RemuxForge.Web.Services.Toolbox
                 ProjectElement element = this._project?.Elements.Find(item => item.Id == elementId);
                 if (element == null || this.BusyState)
                     return;
+                if (!IsExcluded(element, ResultLane(this._project)))
+                    element.StatesBeforeExclusion = element.States.ConvertAll(state => new ProjectStepState
+                    {
+                        LaneId = state.LaneId,
+                        Step = state.Step,
+                        StepId = state.StepId,
+                        Status = state.Status,
+                        Reason = state.Reason,
+                        UpdatedAt = state.UpdatedAt
+                    });
                 foreach (ProjectLane lane in StepLanes(this._project))
                 {
                     SetState(element, lane.Id, ProjectStepKind.Remux, ProjectStepStatus.Excluded, "");
@@ -800,6 +811,48 @@ namespace RemuxForge.Web.Services.Toolbox
             }
 
             this.AppendLog(AppText.F(TEXT_PREFIX + ".excluded", label));
+            this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// Riporta nel giro un episodio escluso dal punto in cui era: gli step fatti restano fatti, gli altri tornano allo stato che
+        /// avevano. Una traduzione il cui lavoro è nato senza il suo file non può riprenderlo e attende la scelta prima del mux
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        public void IncludeElement(string elementId)
+        {
+            string label = "";
+            Project project = this.CurrentProject;
+            // I lavori di traduzione si leggono prima di prendere il lock del Project
+            List<TranslationTask> tasks = project != null && StepLanes(project).Exists(lane => lane.Translations.Exists(translation => translation.TaskId.Length > 0))
+                ? this._translation.ListTasks() : new List<TranslationTask>();
+            lock (this.StateLock)
+            {
+                ProjectElement element = this._project?.Elements.Find(item => item.Id == elementId);
+                if (element == null || this.BusyState || !IsExcluded(element, ResultLane(this._project)))
+                    return;
+                foreach (ProjectStepState state in element.States.Where(item => item.Status == ProjectStepStatus.Excluded).ToList())
+                {
+                    ProjectStepState before = element.StatesBeforeExclusion.Find(item => item.LaneId == state.LaneId && item.Step == state.Step && item.StepId == state.StepId);
+                    SetState(element, state.LaneId, state.Step, before?.Status ?? ProjectStepStatus.Pending, before?.Reason ?? "", state.StepId);
+                }
+                element.StatesBeforeExclusion.Clear();
+                foreach (ProjectLane lane in StepLanes(this._project))
+                {
+                    foreach (ProjectTranslationConfiguration translation in lane.Translations.Where(item => item.TaskId.Length > 0))
+                    {
+                        TranslationTask task = tasks.Find(item => item.Id == translation.TaskId);
+                        ProjectArtifact source = TranslationSourceOf(element, lane, translation);
+                        if (task != null && TranslationState(element, lane, translation).Status is ProjectStepStatus.Pending or ProjectStepStatus.WaitingForUser &&
+                            (source == null || !task.Files.Exists(file => file.Path == source.Path)))
+                            SetState(element, lane.Id, ProjectStepKind.Translation, ProjectStepStatus.Error, AppText.T(TEXT_PREFIX + ".translationFileExcluded"), translation.Id);
+                    }
+                }
+                label = this.ElementLabel(element);
+                this.SaveRunState(this._project, this.IdleRunState(this._project));
+            }
+
+            this.AppendLog(AppText.F(TEXT_PREFIX + ".included", label));
             this.NotifyRecordsChanged();
         }
 
