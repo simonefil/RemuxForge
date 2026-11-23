@@ -12,8 +12,9 @@ using System.Threading;
 namespace RemuxForge.Core.Toolbox.VideoToMkv
 {
     /// <summary>
-    /// Porta un file video in Matroska con mkvmerge, senza ricodifica e con le stesse tracce. Il Matroska si scrive in un temporaneo
-    /// accanto al percorso finale e prende il nome finale solo se mkvmerge riesce e le tracce coincidono con quelle dell'ingresso
+    /// Porta un file video in Matroska con mkvmerge, senza ricodifica, con le tracce nell'ordine dell'ingresso e senza le anteprime JPEG
+    /// degli MP4. Il Matroska si scrive in un temporaneo accanto al percorso finale e prende il nome finale solo se mkvmerge riesce e le
+    /// tracce tenute coincidono per posizione e tipo con quelle prodotte
     /// </summary>
     public sealed class VideoToMkvService
     {
@@ -73,6 +74,7 @@ namespace RemuxForge.Core.Toolbox.VideoToMkv
 
             // Un file che mkvmerge non riconosce non ha tracce: l'errore chiaro lo dà la conversione, che fallisce
             List<TrackInfo> sourceTracks = this._mkvTools.GetFileInfoIsolated(inputPath, 0, cancellationToken, null)?.Tracks ?? new List<TrackInfo>();
+            List<TrackInfo> keptTracks = MediaContainerNormalizer.WithoutThumbnails(sourceTracks);
             string finalPath = allocator.Reserve(OutputPathAllocator.GetMatroskaPath(inputPath, outputFolder));
 
             try
@@ -80,7 +82,7 @@ namespace RemuxForge.Core.Toolbox.VideoToMkv
                 StagedOutputFile output = new StagedOutputFile(finalPath, false);
                 try
                 {
-                    ProcessResult run = MkvToolNixGuiMode.Run(this._mkvMergePath, MediaContainerNormalizer.BuildRemuxArguments(sourceTracks, inputPath, output.TempPath),
+                    ProcessResult run = MkvToolNixGuiMode.Run(this._mkvMergePath, MediaContainerNormalizer.BuildRemuxArguments(sourceTracks, inputPath, output.TempPath, true),
                         onProgress, result.Warnings.Add, errors);
 
                     if (result.StopIfRequested())
@@ -89,7 +91,8 @@ namespace RemuxForge.Core.Toolbox.VideoToMkv
                     // In riga il motivo senza percorsi: mkvmerge li cita completi, il dettaglio li conserva
                     if (MkvToolNixGuiMode.Failed(run, errors, AppText.F("toolbox.videoToMkv.exitCode", run.ExitCode)))
                         result.Fail(errors, message => message.Replace(Path.GetFullPath(inputPath), Path.GetFileName(inputPath)).Replace(output.TempPath, Path.GetFileName(finalPath)));
-                    else if (!MediaContainerNormalizer.KeepsTracks(sourceTracks, this._mkvTools.GetFileInfoIsolated(output.TempPath, 0, cancellationToken, null)?.Tracks ?? new List<TrackInfo>()))
+                    // Il Matroska rinumera le tracce da 0 senza buchi: il confronto segue la posizione delle tracce
+                    else if (!MediaContainerNormalizer.KeepsTrackSequence(keptTracks, this._mkvTools.GetFileInfoIsolated(output.TempPath, 0, cancellationToken, null)?.Tracks ?? new List<TrackInfo>()))
                     {
                         result.Status = ToolboxItemStatus.Failed;
                         result.Message = AppText.T("toolbox.videoToMkv.tracksChanged");
