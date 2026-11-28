@@ -2,6 +2,7 @@ using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace RemuxForge.Web.Services
@@ -260,6 +261,22 @@ namespace RemuxForge.Web.Services
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
+
+            // glibc tiene nelle arene dei thread le pagine liberate dal codice nativo (OpenCV, Skia, Vulkan): malloc_trim le restituisce
+            // tutte. Altrove (musl, macOS, Windows) la funzione non c'è o non serve
+            if (OperatingSystem.IsLinux())
+            {
+                try
+                {
+                    MallocTrim(UIntPtr.Zero);
+                }
+                catch (DllNotFoundException)
+                {
+                }
+                catch (EntryPointNotFoundException)
+                {
+                }
+            }
         }
 
         /// <summary>
@@ -390,6 +407,18 @@ namespace RemuxForge.Web.Services
 
         /// <summary>Indice selezionato mutabile sotto il lock del chiamante</summary>
         protected int SelectedIndexState { get { return this._selectedIndex; } set { this._selectedIndex = value; } }
+
+        #endregion
+
+        #region Metodi privati
+
+        /// <summary>
+        /// Restituisce al sistema le pagine libere di tutte le arene di malloc di glibc
+        /// </summary>
+        /// <param name="pad">Spazio da lasciare in cima allo heap principale</param>
+        /// <returns>1 se è stata restituita memoria, altrimenti 0</returns>
+        [DllImport("libc.so.6", EntryPoint = "malloc_trim")]
+        private static extern int MallocTrim(UIntPtr pad);
 
         #endregion
 
