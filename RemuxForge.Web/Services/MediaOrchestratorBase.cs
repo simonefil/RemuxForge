@@ -2,7 +2,6 @@ using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace RemuxForge.Web.Services
@@ -20,9 +19,6 @@ namespace RemuxForge.Web.Services
         #endregion
 
         #region Variabili di classe
-
-        /// <summary>Lavori in background in corso su tutte le card</summary>
-        private static int s_activeWork;
 
         private readonly object _stateLock;
         private readonly bool _timestampLog;
@@ -202,7 +198,7 @@ namespace RemuxForge.Web.Services
             reserved?.Invoke();
             Thread thread = new Thread(() =>
             {
-                EnterBackgroundWork();
+                MemoryReleaseScheduler.EnterWork();
                 try
                 {
                     ProcessRunner.SetOperationCancellation(cancellation);
@@ -210,7 +206,7 @@ namespace RemuxForge.Web.Services
                 }
                 finally
                 {
-                    ExitBackgroundWork();
+                    MemoryReleaseScheduler.ExitWork();
                 }
             });
             thread.IsBackground = true;
@@ -237,45 +233,6 @@ namespace RemuxForge.Web.Services
             {
                 this.SetBusy(false, "");
                 this.NotifyRecordsChanged();
-            }
-        }
-
-        /// <summary>
-        /// Registra l'inizio di un lavoro in background, che sia un'operazione di una card o un lavoro che le sopravvive
-        /// </summary>
-        protected static void EnterBackgroundWork()
-        {
-            Interlocked.Increment(ref s_activeWork);
-        }
-
-        /// <summary>
-        /// Registra la fine di un lavoro in background: l'ultimo che finisce restituisce al sistema la memoria rimasta libera.
-        /// Il processo inattivo non avvia più garbage collection, e senza compattazione lo spazio libero di gen2 e LOH resta impegnato
-        /// </summary>
-        protected static void ExitBackgroundWork()
-        {
-            if (Interlocked.Decrement(ref s_activeWork) != 0)
-                return;
-
-            // I finalizzatori girano prima della compattazione: un wrapper nativo non rilasciato libera la sua memoria adesso, non mai
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
-
-            // glibc tiene nelle arene dei thread le pagine liberate dal codice nativo (OpenCV, Skia, Vulkan): malloc_trim le restituisce
-            // tutte. Altrove (musl, macOS, Windows) la funzione non c'è o non serve
-            if (OperatingSystem.IsLinux())
-            {
-                try
-                {
-                    MallocTrim(UIntPtr.Zero);
-                }
-                catch (DllNotFoundException)
-                {
-                }
-                catch (EntryPointNotFoundException)
-                {
-                }
             }
         }
 
@@ -407,18 +364,6 @@ namespace RemuxForge.Web.Services
 
         /// <summary>Indice selezionato mutabile sotto il lock del chiamante</summary>
         protected int SelectedIndexState { get { return this._selectedIndex; } set { this._selectedIndex = value; } }
-
-        #endregion
-
-        #region Metodi privati
-
-        /// <summary>
-        /// Restituisce al sistema le pagine libere di tutte le arene di malloc di glibc
-        /// </summary>
-        /// <param name="pad">Spazio da lasciare in cima allo heap principale</param>
-        /// <returns>1 se è stata restituita memoria, altrimenti 0</returns>
-        [DllImport("libc.so.6", EntryPoint = "malloc_trim")]
-        private static extern int MallocTrim(UIntPtr pad);
 
         #endregion
 

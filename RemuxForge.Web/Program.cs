@@ -9,6 +9,7 @@ using RemuxForge.Core.Toolbox.Projects;
 using RemuxForge.Core.Toolbox.SubtitleTranslation;
 using RemuxForge.Core.Tools;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -191,6 +192,7 @@ namespace RemuxForge.Web
             builder.Services.AddSingleton<ProjectOrchestrator>();
             builder.Services.AddScoped<ProjectCardContext>();
             builder.Services.AddHostedService(provider => provider.GetRequiredService<UpdateCheckService>());
+            builder.Services.AddSingleton<CircuitHandler, MemoryReleaseScheduler>();
             builder.Services.AddRadzenComponents();
             builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
@@ -203,6 +205,25 @@ namespace RemuxForge.Web
 
             app.UseAntiforgery();
             app.UseStaticFiles();
+            // Le richieste di anteprime, audio e allegati contano come lavoro fino a risposta scritta: il payload diventa libero solo allora
+            app.Use(async (context, next) =>
+            {
+                if (!context.Request.Path.StartsWithSegments("/api"))
+                {
+                    await next(context);
+                    return;
+                }
+
+                MemoryReleaseScheduler.EnterWork();
+                try
+                {
+                    await next(context);
+                }
+                finally
+                {
+                    MemoryReleaseScheduler.ExitWork();
+                }
+            });
             app.MapGet("/api/edit-map-preview/{recordIndex:int}/{side}/{frameIndex:int}", (int recordIndex, string side, int frameIndex, int width, int height, int? count, Guid? sessionId, HttpContext context, MergeOrchestrator orchestrator, VideoFrameAccessService frameAccess) =>
             {
                 IMediaSourceResolver resolver = sessionId.HasValue ? orchestrator.ResolveEditorMedia(sessionId.Value, recordIndex) : orchestrator;

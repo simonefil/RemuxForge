@@ -1110,8 +1110,8 @@ namespace RemuxForge.Web.Services
                 // L'editor legge gli altri container da un proprio temporaneo: prepararne le cache sull'originale non serve
                 media.RemoveAll(item => !MediaContainerFormats.IsMatroska(item.FilePath));
                 CancellationTokenSource warmupCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, this._audioCacheCancellation.Token);
-                // La preparazione può finire dopo l'analisi: conta come lavoro, così la memoria si restituisce quando finisce l'ultima
-                EnterBackgroundWork();
+                // La preparazione può finire dopo l'analisi: conta come lavoro, così la memoria non si restituisce mentre è in corso
+                MemoryReleaseScheduler.EnterWork();
                 _ = Task.Run(async () =>
                 {
                     try
@@ -1121,7 +1121,7 @@ namespace RemuxForge.Web.Services
                     }
                     finally
                     {
-                        ExitBackgroundWork();
+                        MemoryReleaseScheduler.ExitWork();
                     }
                 });
             };
