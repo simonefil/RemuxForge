@@ -20,6 +20,9 @@ namespace RemuxForge.Web.Services
 
         #region Variabili di classe
 
+        /// <summary>Lavori in background in corso su tutte le card</summary>
+        private static int s_activeWork;
+
         private readonly object _stateLock;
         private readonly bool _timestampLog;
         private readonly ProcessingProgressState _progress;
@@ -198,8 +201,16 @@ namespace RemuxForge.Web.Services
             reserved?.Invoke();
             Thread thread = new Thread(() =>
             {
-                ProcessRunner.SetOperationCancellation(cancellation);
-                worker();
+                EnterBackgroundWork();
+                try
+                {
+                    ProcessRunner.SetOperationCancellation(cancellation);
+                    worker();
+                }
+                finally
+                {
+                    ExitBackgroundWork();
+                }
             });
             thread.IsBackground = true;
             thread.Start();
@@ -226,6 +237,29 @@ namespace RemuxForge.Web.Services
                 this.SetBusy(false, "");
                 this.NotifyRecordsChanged();
             }
+        }
+
+        /// <summary>
+        /// Registra l'inizio di un lavoro in background, che sia un'operazione di una card o un lavoro che le sopravvive
+        /// </summary>
+        protected static void EnterBackgroundWork()
+        {
+            Interlocked.Increment(ref s_activeWork);
+        }
+
+        /// <summary>
+        /// Registra la fine di un lavoro in background: l'ultimo che finisce restituisce al sistema la memoria rimasta libera.
+        /// Il processo inattivo non avvia più garbage collection, e senza compattazione lo spazio libero di gen2 e LOH resta impegnato
+        /// </summary>
+        protected static void ExitBackgroundWork()
+        {
+            if (Interlocked.Decrement(ref s_activeWork) != 0)
+                return;
+
+            // I finalizzatori girano prima della compattazione: un wrapper nativo non rilasciato libera la sua memoria adesso, non mai
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
         }
 
         /// <summary>
