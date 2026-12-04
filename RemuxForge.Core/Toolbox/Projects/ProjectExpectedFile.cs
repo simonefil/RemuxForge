@@ -1,3 +1,5 @@
+using RemuxForge.Core.Audio;
+using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Metadata;
 using RemuxForge.Core.Models;
@@ -23,6 +25,61 @@ namespace RemuxForge.Core.Toolbox.Projects
     /// </summary>
     public sealed class ProjectExpectedFile
     {
+        #region Variabili di classe
+
+        /// <summary>
+        /// Formato con il nome di MediaInfo, per Codec ID Matroska
+        /// </summary>
+        private static readonly Dictionary<string, string> s_mediaInfoFormats = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "V_MPEG4/ISO/AVC", "AVC" },
+            { "V_MPEGH/ISO/HEVC", "HEVC" },
+            { "V_AV1", "AV1" },
+            { "V_VP9", "VP9" },
+            { "V_VP8", "VP8" },
+            { "V_MPEG2", "MPEG Video" },
+            { "V_MPEG1", "MPEG Video" },
+            { "V_MPEG4/ISO/ASP", "MPEG-4 Visual" },
+            { "A_AAC", "AAC" },
+            { "A_AC3", "AC-3" },
+            { "A_EAC3", "E-AC-3" },
+            { "A_DTS", "DTS" },
+            { "A_TRUEHD", "MLP FBA" },
+            { "A_FLAC", "FLAC" },
+            { "A_OPUS", "Opus" },
+            { "A_VORBIS", "Vorbis" },
+            { "A_MPEG/L3", "MPEG Audio" },
+            { "A_MPEG/L2", "MPEG Audio" },
+            { "A_PCM/INT/LIT", "PCM" },
+            { "A_PCM/INT/BIG", "PCM" },
+            { "A_PCM/FLOAT/IEEE", "PCM" },
+            { "A_ALAC", "ALAC" }
+        };
+
+        /// <summary>
+        /// Codec ID Matroska del video scritto da ogni encoder dei profili di ricodifica
+        /// </summary>
+        private static readonly Dictionary<string, string> s_encoderCodecIds = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "libx264", "V_MPEG4/ISO/AVC" },
+            { "libx265", "V_MPEGH/ISO/HEVC" },
+            { "libsvtav1", "V_AV1" }
+        };
+
+        /// <summary>
+        /// Codec ID Matroska dell'audio scritto da ogni formato di conversione
+        /// </summary>
+        private static readonly Dictionary<string, string> s_conversionCodecIds = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "flac", "A_FLAC" },
+            { "lpcm", "A_PCM/INT/LIT" },
+            { "aac", "A_AAC" },
+            { "opus", "A_OPUS" },
+            { "ac3", "A_AC3" }
+        };
+
+        #endregion
+
         #region Costruttore
 
         /// <summary>
@@ -151,6 +208,52 @@ namespace RemuxForge.Core.Toolbox.Projects
                 FileInfo = info,
                 OriginalFileInfo = MetadataModelCloner.CloneFileInfo(info)
             };
+        }
+
+        /// <summary>
+        /// Dati tecnici del file atteso come MediaInfo li leggerà sul file scritto, per i segnaposto tecnici della rinomina: altezza del
+        /// video del Source e formato del video, del Source o del profilo di ricodifica; per traccia formato, canali dopo la conversione e
+        /// lingua. Il formato HDR resta da leggere sul file scritto
+        /// </summary>
+        /// <param name="profile">Profilo di ricodifica, null se il video si copia</param>
+        /// <returns>Dati tecnici, con le tracce nell'ordine del file</returns>
+        public MkvMetadataFileInfo ToMediaInfo(EncodingProfile profile)
+        {
+            MkvMetadataFileInfo info = new MkvMetadataFileInfo();
+            foreach (ProjectExpectedTrack expected in this.Tracks)
+            {
+                AudioConversion conversion = expected.Kind == "audio" ? expected.Row.Conversion : null;
+                string codecId = expected.Kind == "video" && profile != null ? s_encoderCodecIds.GetValueOrDefault(profile.Codec, "") :
+                    conversion != null ? s_conversionCodecIds.GetValueOrDefault(conversion.Format, "") : expected.Track.CodecId ?? "";
+                // Un Codec ID con varianti, come A_AAC/MPEG4/LC, vale per la sua famiglia
+                string format = s_mediaInfoFormats.GetValueOrDefault(codecId) ?? s_mediaInfoFormats.GetValueOrDefault(codecId.Split('/')[0]) ??
+                    (expected.Kind == "video" && profile != null ? profile.Codec : expected.Track.Codec ?? "");
+                MkvMetadataTrackInfo track = new MkvMetadataTrackInfo
+                {
+                    TrackKind = expected.Kind,
+                    Format = format,
+                    CodecId = codecId,
+                    // La lingua come la normalizza la lettura di MediaInfo: fre e fra sono la stessa
+                    Language = LanguageValidator.NormalizeToIso6392(expected.Row.Kind == ProjectRowKind.Translation ? expected.Row.Language : expected.Track.Language)
+                };
+                if (expected.Kind == "video")
+                {
+                    string[] size = (expected.Track.PixelDimensions ?? "").Split('x');
+                    track.RawFields["Height"] = size.Length == 2 ? size[1] : "";
+                }
+                else if (expected.Kind == "audio")
+                {
+                    // Il nome commerciale di mkvmerge distingue DTS-HD Master Audio dal DTS, come quello di MediaInfo
+                    if (conversion == null)
+                        track.RawFields["Format_Commercial_IfAny"] = expected.Track.Codec ?? "";
+                    int channels = conversion?.Format == "ac3" ? AudioChannelHelper.GetAc3ChannelCount(expected.Track.Channels) : expected.Track.Channels;
+                    track.RawFields["Channels"] = channels.ToString(CultureInfo.InvariantCulture);
+                    track.Fields["audio_channels_label"] = AudioChannelHelper.FormatChannels(track.RawFields["Channels"]);
+                }
+                info.Tracks.Add(track);
+            }
+
+            return info;
         }
 
         #endregion

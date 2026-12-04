@@ -396,8 +396,8 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Anteprima della rinomina sui file attesi: la pila salvata e, in coda, il metodo che si sta impostando, entrambi con i valori
-        /// correnti dell'abbinamento al catalogo del Project. I segnaposto tecnici
-        /// si leggono dai file assemblati e qui non hanno valore
+        /// correnti dell'abbinamento al catalogo del Project. I segnaposto tecnici vengono dalla tabella del risultato: tracce tenute
+        /// dell'episodio con la loro conversione, video del Source o del profilo di ricodifica
         /// </summary>
         /// <returns>Una riga per file atteso, nell'ordine degli episodi</returns>
         public List<RenamePreviewItem> RenamePreview()
@@ -416,7 +416,13 @@ namespace RemuxForge.Core.Toolbox.Projects
                 }
                 methods.Add(pending);
             }
-            List<RenameFileEntry> entries = files.Select(file => new RenameFileEntry { FullPath = file.Path, Name = Path.GetFileName(file.Path) }).ToList();
+            EncodingProfile profile = project.Reencode ? AppSettingsService.Instance.GetProfile(project.EncodingProfileName) : null;
+            List<RenameFileEntry> entries = files.Select(file => new RenameFileEntry
+            {
+                FullPath = file.Path,
+                Name = Path.GetFileName(file.Path),
+                MediaInfo = file.ToMediaInfo(profile)
+            }).ToList();
             return RenameEngine.GeneratePreview(entries, methods);
         }
 

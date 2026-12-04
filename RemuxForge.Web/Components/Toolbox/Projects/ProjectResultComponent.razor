@@ -4,13 +4,14 @@
 
 @{
     ProjectGroupInventory groups = new ProjectGroupInventory(Orchestrator, Project, Inventory);
-    // Righe mostrate nell'ordine della tabella: il video, i gruppi presenti negli episodi inclusi con i loro tradotti, poi i capitoli
+    // Righe mostrate nell'ordine della tabella: il video, i gruppi presenti negli episodi inclusi con i loro tradotti, poi i capitoli.
+    // Dei gruppi non tenuti compaiono solo i sottotitoli traducibili, per «Traduci»; gli altri stanno nella griglia dei gruppi esclusi
     List<ResultLine> lines = new List<ResultLine>();
     foreach (ProjectResultRow row in Project.Rows)
     {
         ProjectResultRow origin = row.Kind == ProjectRowKind.Translation ? Project.Rows.Find(item => item.Id == row.TranslatedRowId) : row;
         ProjectTrackGroup group = row.Kind != ProjectRowKind.Video && origin != null ? Inventory.GroupOf(origin) : null;
-        if (row.Kind == ProjectRowKind.Video || group != null)
+        if (row.Kind == ProjectRowKind.Video || (group != null && (row.Kept || row.Kind != ProjectRowKind.Group || group.IsTranslatable)))
             lines.Add(new ResultLine(row, group));
     }
     lines.Add(new ResultLine(null, null));

@@ -5,7 +5,7 @@ using System.Collections.Generic;
 namespace RemuxForge.Core.Rename
 {
     /// <summary>
-    /// Segnaposto dei dati tecnici del file nei modelli del nome, letti con MediaInfo: Resolution, VideoCodec, HDR della prima traccia
+    /// Segnaposto dei dati tecnici del file nei modelli del nome, letti con MediaInfo o attesi: Resolution, VideoCodec, HDR della prima traccia
     /// video, AudioCodec e AudioChannels della prima traccia audio, AudioLangs e SubLangs di tutte le tracce audio e sottotitoli
     /// </summary>
     public static class RenameMediaPlaceholders
@@ -73,18 +73,21 @@ namespace RemuxForge.Core.Rename
         }
 
         /// <summary>
-        /// Valore di un segnaposto tecnico
+        /// Valore di un segnaposto tecnico. I dati possono venire da MediaInfo o essere quelli attesi di un file non ancora scritto: il
+        /// formato HDR si conosce solo da una traccia video letta con MediaInfo
         /// </summary>
         /// <param name="tag">Contenuto del tag senza parentesi</param>
-        /// <param name="info">Dati letti con MediaInfo</param>
+        /// <param name="info">Dati letti con MediaInfo o attesi</param>
         /// <param name="value">Valore, vuoto se il file non ha quel dato</param>
-        /// <returns>True se il tag è un segnaposto tecnico</returns>
+        /// <returns>True se il tag è un segnaposto tecnico di cui si conosce il valore</returns>
         public static bool TryResolve(string tag, MkvMetadataFileInfo info, out string value)
         {
             MkvMetadataTrackInfo video = FindFirst(info, "video");
             MkvMetadataTrackInfo audio = FindFirst(info, "audio");
 
             value = "";
+            if (tag == HDR && video != null && video.MediaInfoType.Length == 0)
+                return false;
             if (tag == RESOLUTION)
                 value = video != null && GetRaw(video, "Height").Length > 0 ? GetRaw(video, "Height") + "p" : "";
             else if (tag == VIDEO_CODEC)

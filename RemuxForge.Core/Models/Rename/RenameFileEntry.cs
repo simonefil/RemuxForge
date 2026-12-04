@@ -41,7 +41,7 @@ namespace RemuxForge.Core.Models
         public DateTime LastModified { get; set; }
 
         /// <summary>
-        /// Dati tecnici letti con MediaInfo per i segnaposto tecnici, null finché non sono stati letti
+        /// Dati tecnici per i segnaposto tecnici: letti con MediaInfo, o attesi per un file non ancora scritto; null finché non ci sono
         /// </summary>
         public MkvMetadataFileInfo MediaInfo { get; set; }
 
