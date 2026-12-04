@@ -429,7 +429,7 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Rifà l'estrazione fallita del sottotitolo di una riga «traduci» di un episodio. Il sottotitolo estratto entra nel lavoro di
-        /// traduzione se il lavoro non è ancora nato; un lavoro già nato non lo riceve più
+        /// traduzione se il lavoro non è ancora nato; con un lavoro già nato la riga aspetta un lavoro nuovo che lo contiene
         /// </summary>
         /// <param name="elementId">Episodio</param>
         /// <param name="rowId">Riga «traduci»</param>
@@ -455,9 +455,9 @@ namespace RemuxForge.Core.Toolbox.Projects
                     ProjectStepState translation = element.StateOf(ProjectStepKind.Translation, row.InputId, row.Id);
                     if (element.StateOf(ProjectStepKind.Extraction, row.InputId, row.Id).Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings &&
                         translation.Status == ProjectStepStatus.Error)
-                        element.SetState(ProjectStepKind.Translation, row.InputId, row.Translation.TaskId.Length > 0 ? ProjectStepStatus.Error : ProjectStepStatus.Pending,
-                            row.Translation.TaskId.Length > 0 ? AppText.T("toolbox.project.translationLate") : "", row.Id);
+                        element.SetState(ProjectStepKind.Translation, row.InputId, ProjectStepStatus.Pending, "", row.Id);
                 }
+                this.SyncTranslation(row);
                 this.Finish(this.IdleRunState(), false);
             }
             catch (OperationCanceledException)
@@ -1247,11 +1247,12 @@ namespace RemuxForge.Core.Toolbox.Projects
                             if (piece != null)
                                 piece.Sha256 = sha256;
                             ProjectStepState translation = element.FindState(ProjectStepKind.Translation, row.InputId, row.Id);
-                            // Il sottotitolo che sostituisce quello tradotto, o in traduzione, fa rifare la traduzione dell'episodio; uno estratto
-                            // per la prima volta, o rimasto fuori dal lavoro, è il contenuto da cui la traduzione partirà
-                            if (previous != null && translation != null && translation.Status != ProjectStepStatus.Error)
+                            // Il sottotitolo che sostituisce quello tradotto, in traduzione o rifiutato fa rifare la traduzione dell'episodio. Uno
+                            // estratto per la prima volta prima della nascita del lavoro è il contenuto da cui la traduzione partirà; dopo, la
+                            // traduzione tiene l'impronta con cui il lavoro è nato, e il confronto con il lavoro decide
+                            if (previous != null && translation != null)
                                 this.SupersedeFrom(element, translation);
-                            else if (translation != null)
+                            else if (translation != null && row.Translation.TaskId.Length == 0)
                                 translation.Fingerprint = this.FingerprintOf(element, ProjectStepKind.Translation, row.InputId, row.Id);
                         }
                         element.SetState(ProjectStepKind.Extraction, row.InputId, status, reason, row.Id);
@@ -1266,8 +1267,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>
         /// Crea il lavoro di una riga «traduci» con i sottotitoli estratti, quando nessuna estrazione è in attesa e nessuna è fallita,
         /// oppure con «Prosegui»: una volta sola, e di nuovo quando la traduzione è da rifare per un cambio del pannello Traduzione, del
-        /// contesto per l'AI o di un sottotitolo estratto; il lavoro sostituito si elimina. Poi ne fa l'analisi, e con AUTO traduzione il
-        /// glossario proposto si approva da sé. Gli episodi senza un sottotitolo da tradurre restano fuori dal lavoro e attendono la scelta
+        /// contesto per l'AI o di un sottotitolo estratto, o per un sottotitolo che il lavoro non contiene; il lavoro sostituito si elimina.
+        /// Poi ne fa l'analisi, e con AUTO traduzione il glossario proposto si approva da sé. Gli episodi senza un sottotitolo da tradurre, o
+        /// con un sottotitolo che il lavoro rifiuterebbe, restano fuori dal lavoro e attendono la scelta
         /// </summary>
         /// <param name="row">Riga «traduci»</param>
         /// <param name="proceeding">True per «Prosegui»</param>
@@ -1280,6 +1282,8 @@ namespace RemuxForge.Core.Toolbox.Projects
             TranslationTaskSettings settings = null;
             List<string> files = new List<string>();
             HashSet<string> used = null;
+            // Il confronto con il lavoro già nato dice se un sottotitolo ne è rimasto fuori
+            this.SyncTranslation(row);
             lock (this._lock)
             {
                 auto = this._project.AutoTranslation;
@@ -1420,8 +1424,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>
         /// Riporta negli episodi lo stato del lavoro di una riga «traduci»: analisi, glossario, traduzione, pause, file bloccati o tolti,
         /// revisione ed export. Un tradotto non ancora scritto nella cartella della riga, o da rifare, resta da fare; un sottotitolo estratto
-        /// che il lavoro non contiene aspetta la scelta; un episodio lasciato senza il tradotto resta escluso; una traduzione da rifare per
-        /// un cambio della riga aspetta il lavoro nuovo
+        /// che il lavoro non contiene rende da rifare la traduzione dell'episodio, e la riga aspetta un lavoro nuovo che lo contiene, salvo
+        /// quello rifiutato prima di entrarci, che aspetta la scelta; un episodio lasciato senza il tradotto resta escluso; una traduzione da
+        /// rifare per un cambio della riga aspetta il lavoro nuovo
         /// </summary>
         /// <param name="row">Riga «traduci»</param>
         /// <param name="refusal">Motivo per cui il lavoro non è partito: gli episodi in attesa lo mostrano</param>
@@ -1432,31 +1437,48 @@ namespace RemuxForge.Core.Toolbox.Projects
             ProjectTranslationStatus status = taskId.Length > 0 ? this._translator.StatusOf(taskId) : null;
             if (status == null)
                 return false;
+            bool awaiting;
             lock (this._lock)
             {
-                // Il lavoro nato con altri ingressi non trattiene il giro: la riga aspetta il lavoro nuovo
-                if (this.AwaitsNewTask(row))
+                // Il sottotitolo che il lavoro non contiene rende il lavoro superato, e il lavoro nuovo ha tutta la riga, lui compreso: quello
+                // estratto dopo la nascita del lavoro, e quello rimasto fuori perché mancava o era rifiutato, se da allora è cambiato. Il
+                // sottotitolo rifiutato e rimasto uguale resta fuori con il motivo
+                foreach (ProjectElement element in this.TranslationElements(row))
                 {
-                    this._pendingGlossaries.Remove(row.Id);
-                    return false;
+                    ProjectPiece source = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id);
+                    ProjectStepState state = element.StateOf(ProjectStepKind.Translation, row.InputId, row.Id);
+                    if (source != null && !status.Files.ContainsKey(source.Path) && state.Status is not (ProjectStepStatus.Excluded or ProjectStepStatus.Superseded) &&
+                        (state.Status != ProjectStepStatus.Error || state.Fingerprint != this.TranslationFingerprint(row, element)))
+                    {
+                        state.Fingerprint = this.TranslationFingerprint(row, element, false);
+                        this.SupersedeFrom(element, state);
+                    }
                 }
-                if (status.GlossaryPending)
+                // Il lavoro nato con altri ingressi non trattiene il giro: la riga aspetta il lavoro nuovo
+                awaiting = this.AwaitsNewTask(row);
+                if (awaiting)
+                    this._pendingGlossaries.Remove(row.Id);
+                else if (status.GlossaryPending)
                     this._pendingGlossaries.Add(row.Id);
                 else
                     this._pendingGlossaries.Remove(row.Id);
+            }
+            if (awaiting)
+            {
+                this._changed();
+                return false;
+            }
+            lock (this._lock)
+            {
                 foreach (ProjectElement element in this.TranslationElements(row))
                 {
                     ProjectPiece source = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id);
                     ProjectStepState state = element.StateOf(ProjectStepKind.Translation, row.InputId, row.Id);
                     if (source == null || state.Status == ProjectStepStatus.Excluded)
                         continue;
-                    // Un sottotitolo estratto dopo la nascita del lavoro non ci entra più: l'episodio aspetta la scelta
+                    // Il sottotitolo rifiutato prima di entrare nel lavoro resta con il motivo
                     if (!status.Files.TryGetValue(source.Path, out (ProjectStepStatus Status, string Reason) file))
-                    {
-                        if (state.Status == ProjectStepStatus.Error)
-                            continue;
-                        file = (ProjectStepStatus.Error, AppText.T("toolbox.project.translationLate"));
-                    }
+                        continue;
                     if (file.Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings &&
                         !element.Pieces.Exists(piece => piece.Kind == ProjectPieceKind.Translated && piece.RowId == row.Id && piece.State == ProjectPieceState.Valid &&
                             File.Exists(piece.Path)))
@@ -2385,8 +2407,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         /// <param name="row">Riga «traduci»</param>
         /// <param name="element">Episodio</param>
+        /// <param name="extracted">False per l'impronta dell'episodio senza il sottotitolo, quella di un lavoro nato senza di lui</param>
         /// <returns>Impronta</returns>
-        private string TranslationFingerprint(ProjectResultRow row, ProjectElement element)
+        private string TranslationFingerprint(ProjectResultRow row, ProjectElement element, bool extracted = true)
         {
             return Fingerprint(new
             {
@@ -2398,7 +2421,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 row.Translation.MaxParallelFiles,
                 row.Translation.GlossaryContent,
                 Encoding = row.Translation.FileEncodings.GetValueOrDefault(element.Id, SubtitleTranslationDocument.DEFAULT_ENCODING),
-                Content = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id)?.Sha256 ?? "",
+                Content = extracted ? element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id)?.Sha256 ?? "" : "",
                 this._project.AiContext
             });
         }

@@ -58,15 +58,29 @@ namespace RemuxForge.Core.Rename
         /// <returns>True se servono i dati tecnici dei file</returns>
         public static bool UsesAny(IEnumerable<RenameMethod> methods)
         {
+            foreach (string name in s_names)
+            {
+                if (Uses(methods, name))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Verifica se un metodo della pila compone il nome con un segnaposto tecnico preciso: solo Nuovo nome e Catalogo espandono i tag
+        /// </summary>
+        /// <param name="methods">Metodi della pila</param>
+        /// <param name="name">Segnaposto senza parentesi</param>
+        /// <returns>True se un metodo lo usa</returns>
+        public static bool Uses(IEnumerable<RenameMethod> methods, string name)
+        {
             foreach (RenameMethod method in methods)
             {
                 string pattern = method.MethodType == RenameMethodType.NewName ? method.NamePattern : method.MethodType == RenameMethodType.Catalog ? method.CatalogPattern : "";
 
-                foreach (string name in s_names)
-                {
-                    if (!string.IsNullOrEmpty(pattern) && pattern.Contains("<" + name + ">", StringComparison.Ordinal))
-                        return true;
-                }
+                if (!string.IsNullOrEmpty(pattern) && pattern.Contains("<" + name + ">", StringComparison.Ordinal))
+                    return true;
             }
 
             return false;

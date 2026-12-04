@@ -4449,7 +4449,6 @@
   "toolbox.project.noLangChapters": "{0}: {1} non ha capitoli, il file esce senza capitoli",
   "toolbox.project.ffmpegUnavailable": "ffmpeg non trovato",
   "toolbox.project.retryExtraction": "{0}: nuova estrazione del sottotitolo da tradurre in {1}",
-  "toolbox.project.translationLate": "il lavoro di traduzione è già nato senza questo sottotitolo",
   "toolbox.project.withoutSubtitle": "{0}: prosegue senza il tradotto {1}",
   "toolbox.project.extractionNoTrack": "il file {1} non ha più la traccia {0} da tradurre",
   "toolbox.project.extractionLog": "Estrazione {0} per il tradotto {1}: {2}",

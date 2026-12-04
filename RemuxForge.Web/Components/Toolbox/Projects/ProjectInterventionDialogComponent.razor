@@ -48,7 +48,8 @@
     protected override void OnInitialized()
     {
         this.Orchestrator.OnRecordsChanged += this.HandleRecordsChanged;
-        this._rename = new ProjectPanelSet(() => this.Orchestrator.CurrentProject, () => this.Orchestrator.Inventory, this.Orchestrator.Update, () => this.Orchestrator.IsBusy)
+        this._rename = new ProjectPanelSet(() => this.Orchestrator.CurrentProject, () => this.Orchestrator.Inventory, this.Orchestrator.Update, () => this.Orchestrator.IsBusy,
+            () => _ = this.InvokeAsync(this.StateHasChanged))
             .Panels().Find(panel => panel.Kind == ProjectPanelKind.Rename);
     }
 

@@ -213,12 +213,15 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>
         /// Dati tecnici del file atteso come MediaInfo li leggerà sul file scritto, per i segnaposto tecnici della rinomina: altezza del
         /// video del Source e formato del video, del Source o del profilo di ricodifica; per traccia formato, canali dopo la conversione e
-        /// lingua. Il formato HDR resta da leggere sul file scritto
+        /// lingua. Il video copiato porta i dati del Source letto con MediaInfo, formato HDR compreso; il video ricodificato e quello del
+        /// Source non ancora letto non hanno il formato HDR
         /// </summary>
         /// <param name="profile">Profilo di ricodifica, null se il video si copia</param>
+        /// <param name="source">Source dell'episodio letto con MediaInfo, null se non letto</param>
         /// <returns>Dati tecnici, con le tracce nell'ordine del file</returns>
-        public MkvMetadataFileInfo ToMediaInfo(EncodingProfile profile)
+        public MkvMetadataFileInfo ToMediaInfo(EncodingProfile profile, MkvMetadataFileInfo source)
         {
+            MkvMetadataTrackInfo sourceVideo = profile == null ? source?.Tracks.Find(track => track.TrackKind == "video") : null;
             MkvMetadataFileInfo info = new MkvMetadataFileInfo();
             foreach (ProjectExpectedTrack expected in this.Tracks)
             {
@@ -238,6 +241,12 @@ namespace RemuxForge.Core.Toolbox.Projects
                 };
                 if (expected.Kind == "video")
                 {
+                    if (sourceVideo != null)
+                    {
+                        track.MediaInfoType = sourceVideo.MediaInfoType;
+                        foreach (KeyValuePair<string, string> field in sourceVideo.RawFields)
+                            track.RawFields[field.Key] = field.Value;
+                    }
                     string[] size = (expected.Track.PixelDimensions ?? "").Split('x');
                     track.RawFields["Height"] = size.Length == 2 ? size[1] : "";
                 }

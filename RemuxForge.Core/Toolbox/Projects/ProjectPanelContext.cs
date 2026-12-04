@@ -76,6 +76,16 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         private readonly Dictionary<string, ProjectPanelContext> _panels;
 
+        /// <summary>
+        /// Avvisa che la lettura dei file Source con MediaInfo è finita: l'anteprima della rinomina va ridisegnata
+        /// </summary>
+        private readonly Action _sourcesRead;
+
+        /// <summary>
+        /// Lettura dei file Source chiesta dall'anteprima della rinomina, null se non ce n'è
+        /// </summary>
+        private Task _reading;
+
         #endregion
 
         #region Costruttore
@@ -87,13 +97,16 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <param name="inventory">Inventario degli episodi inclusi</param>
         /// <param name="apply">Applica e salva una modifica del Project</param>
         /// <param name="busy">True mentre il Project non accetta modifiche</param>
-        public ProjectPanelSet(Func<Project> project, Func<ProjectInventory> inventory, Action<Action<Project>> apply, Func<bool> busy)
+        /// <param name="sourcesRead">Avvisa che la lettura dei file Source con MediaInfo è finita</param>
+        public ProjectPanelSet(Func<Project> project, Func<ProjectInventory> inventory, Action<Action<Project>> apply, Func<bool> busy, Action sourcesRead)
         {
             this._project = project;
             this._inventory = inventory;
             this._apply = apply;
             this._busy = busy;
+            this._sourcesRead = sourcesRead;
             this._panels = new Dictionary<string, ProjectPanelContext>(StringComparer.Ordinal);
+            this._reading = null;
         }
 
         #endregion
@@ -139,6 +152,17 @@ namespace RemuxForge.Core.Toolbox.Projects
                 this._panels.Remove(stale);
 
             return panels;
+        }
+
+        /// <summary>
+        /// Legge in background i file Source con MediaInfo e, finita la lettura, avvisa; con una lettura già in corso non fa nulla
+        /// </summary>
+        /// <param name="paths">File Source da leggere</param>
+        internal void ReadSources(List<string> paths)
+        {
+            if (this._reading != null && !this._reading.IsCompleted)
+                return;
+            this._reading = ProjectSourceMediaInfo.Instance.ReadAsync(paths).ContinueWith(_ => this._sourcesRead(), TaskScheduler.Default);
         }
 
         #endregion
@@ -397,7 +421,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>
         /// Anteprima della rinomina sui file attesi: la pila salvata e, in coda, il metodo che si sta impostando, entrambi con i valori
         /// correnti dell'abbinamento al catalogo del Project. I segnaposto tecnici vengono dalla tabella del risultato: tracce tenute
-        /// dell'episodio con la loro conversione, video del Source o del profilo di ricodifica
+        /// dell'episodio con la loro conversione, video del Source o del profilo di ricodifica. Il formato HDR del video copiato viene dal
+        /// Source letto con MediaInfo: la lettura avviene in background e, finché non finisce, il segnaposto resta scritto
         /// </summary>
         /// <returns>Una riga per file atteso, nell'ordine degli episodi</returns>
         public List<RenamePreviewItem> RenamePreview()
@@ -417,12 +442,26 @@ namespace RemuxForge.Core.Toolbox.Projects
                 methods.Add(pending);
             }
             EncodingProfile profile = project.Reencode ? AppSettingsService.Instance.GetProfile(project.EncodingProfileName) : null;
-            List<RenameFileEntry> entries = files.Select(file => new RenameFileEntry
+            bool hdr = !project.Reencode && RenameMediaPlaceholders.Uses(methods, RenameMediaPlaceholders.HDR);
+            List<string> unread = new List<string>();
+            List<RenameFileEntry> entries = new List<RenameFileEntry>();
+            foreach (ProjectExpectedFile file in files)
             {
-                FullPath = file.Path,
-                Name = Path.GetFileName(file.Path),
-                MediaInfo = file.ToMediaInfo(profile)
-            }).ToList();
+                MkvMetadataFileInfo source = null;
+                string error = "";
+                if (hdr && !ProjectSourceMediaInfo.Instance.TryGet(file.Element.SourcePath, out source, out error))
+                    unread.Add(file.Element.SourcePath);
+                // Un Source che MediaInfo non legge lascia l'episodio com'è, come un file risultato non letto nella rinomina vera
+                entries.Add(new RenameFileEntry
+                {
+                    FullPath = file.Path,
+                    Name = Path.GetFileName(file.Path),
+                    MediaInfo = file.ToMediaInfo(profile, source),
+                    MediaInfoError = error
+                });
+            }
+            if (unread.Count > 0)
+                this._set.ReadSources(unread);
             return RenameEngine.GeneratePreview(entries, methods);
         }
 

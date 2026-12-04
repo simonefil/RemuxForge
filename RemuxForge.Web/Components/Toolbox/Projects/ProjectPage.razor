@@ -631,7 +631,7 @@
         this.Orchestrator.OnRefreshCompleted += this.HandleRefreshCompleted;
         this.Orchestrator.RunNotice += this.HandleRunNotice;
         this._panels = new ProjectPanelSet(() => this.Orchestrator.CurrentProject, () => this.Orchestrator.Inventory, this.Orchestrator.Update,
-            () => this.Orchestrator.IsBusy);
+            () => this.Orchestrator.IsBusy, () => _ = this.InvokeAsync(this.StateHasChanged));
         this.ReloadProjects();
     }
 
