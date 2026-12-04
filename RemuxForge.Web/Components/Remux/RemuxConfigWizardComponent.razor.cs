@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using RemuxForge.Core.Configuration;
-using RemuxForge.Core.Analysis.Speed;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media;
 using RemuxForge.Core.Models;
@@ -48,7 +47,6 @@ namespace RemuxForge.Web.Components.Remux
 
         public RemuxConfigurationDraft Draft { get; private set; }
         private Options O => this.Draft.Options;
-        private bool VisualAnalysis => this.O.FrameSync || this.O.DeepAnalysis;
         private bool InventoryReady => this.Draft.InventoryReady;
         private bool _confirmingPreset;
         public bool EditingLocked => this._applying || this._applied || this._confirmingPreset;
@@ -59,26 +57,15 @@ namespace RemuxForge.Web.Components.Remux
         {
             if (this.CannotEdit) return;
             change();
-            // Gli errori della sezione aperta seguono le modifiche, senza aspettare il prossimo Avanti
+            this.SectionEdited();
+        }
+        /// <summary>Gli errori della sezione aperta seguono le modifiche, senza aspettare il prossimo Avanti</summary>
+        private void SectionEdited()
+        {
             if (this.SectionHasErrors(this._section)) this.ReplaceSectionErrors(this._section, this.ValidateWizard());
         }
         private static readonly string[] Sections = { "web.remux.section.preset", "web.remux.section.files", "web.remux.section.tracks", "web.config.section.sync", "web.remux.section.processing", "web.remux.section.output" };
-        private static readonly (string Factor, string Key)[] SpeedPresets = {
-            ("", "off"), ("1001/1000", "speed23976To24"), ("1000/1001", "speed24To23976"),
-            ("1001/960", "speed23976To25"), ("960/1001", "speed25To23976"), ("5/4", "speed23976To2997"),
-            ("4/5", "speed2997To23976"), ("25/24", "speed24To25"), ("24/25", "speed25To24"),
-            ("1250/1001", "speed24To2997"), ("1001/1250", "speed2997To24"),
-            ("1200/1001", "speed25To2997"), ("1001/1200", "speed2997To25") };
-        private string _customSpeedFactor = "";
-        private string SpeedValue => this.O.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? this.O.ManualStretchFactor : "";
-        private IEnumerable<string> SpeedFactors => (string.IsNullOrEmpty(this._customSpeedFactor) ? Array.Empty<string>() : new[] { this._customSpeedFactor })
-            .Concat(SpeedPresets.Select(p => p.Factor));
         private bool AudioRequired => this.Draft.RequiresAudioProcessing(this._sourceFill);
-        private static readonly (RemuxMuxKind Kind, string Icon)[] MuxCards = {
-            (RemuxMuxKind.Simple, "call_merge"),
-            (RemuxMuxKind.DelayCorrection, "more_time"),
-            (RemuxMuxKind.DeepAnalysis, "query_stats")
-        };
         private static readonly string[] AudioFormats = { "flac", "lpcm", "aac", "opus", "ac3" };
         private static readonly string[] AudioScopes = { "disabled", "lang", "all" };
         private static readonly string[] ExternalTimeBases = { Options.EXTERNAL_SUBTITLE_BASE_SOURCE, Options.EXTERNAL_SUBTITLE_BASE_LANG };
@@ -95,8 +82,6 @@ namespace RemuxForge.Web.Components.Remux
         private bool _mediaLoading, _applied;
         private List<PipelineInitializationIssue> _warnings = new List<PipelineInitializationIssue>();
         private string _mediaTitle = "", _mediaReport = "", _mediaError = "", _mediaErrorDetails = "";
-        private readonly ElementReference[] _muxCardRefs = new ElementReference[MuxCards.Length];
-        private int? _focusMuxCard;
         private string _focusField;
         private bool _sourceIsFile;
         private CancellationTokenSource _previewCancellation;
@@ -119,7 +104,7 @@ namespace RemuxForge.Web.Components.Remux
             this._presets = AppSettingsService.Instance.GetRemuxPresets();
             this._presetToLoad = this.Draft.PresetName;
             this.SyncSourceFill();
-            this.SyncSpeedFactor();
+            RemuxSynchronizationComponent.NormalizeSpeedFactor(this.O);
             this.SyncSourceIsFile();
             this.SetHelp("mode");
         }
@@ -139,11 +124,6 @@ namespace RemuxForge.Web.Components.Remux
                 await this.RefreshAsync();
                 if (!this._disposed) this.StateHasChanged();
             }
-            if (this._focusMuxCard is int card)
-            {
-                this._focusMuxCard = null;
-                await this._muxCardRefs[card].FocusAsync();
-            }
             if (this._focusField is string field && this.JsModule != null)
             {
                 this._focusField = null;
@@ -159,10 +139,7 @@ namespace RemuxForge.Web.Components.Remux
             }
         }
 
-        private void SyncSourceFill() => this._sourceFill = HasSourceFill(this.O);
-        /// <summary>Riempimento dal Source acceso: un suo campo è impostato</summary>
-        public static bool HasSourceFill(Options o) => o.AudioSourceFillThresholdMs > 0 || !string.IsNullOrEmpty(o.AudioSourceFillLanguage) ||
-            o.AudioSourceFillStart || o.AudioSourceFillEnd || o.AudioSourceFillInsertSilence || o.AudioSourceFillGainDb != 0;
+        private void SyncSourceFill() => this._sourceFill = RemuxSourceFillComponent.HasSourceFill(this.O);
 
         // Gli errori di inventario hanno già un riquadro per file nella sezione File
         public IEnumerable<PipelineInitializationIssue> FieldErrors(string field) => this._errors.Where(e => e.Field == field && !string.IsNullOrEmpty(field) &&
@@ -216,38 +193,11 @@ namespace RemuxForge.Web.Components.Remux
             this.SetHelp(index switch { 0 => "mode", 1 => "source", 2 => "tracks", 3 => "mode", 4 => "audioScope", _ => "destination" });
         }
 
-        public static string MuxLabel(RemuxMuxKind kind) => AppText.T("web.remux.mux." + kind);
-
-        private static string SpeedFactorLabel(string factor) => string.IsNullOrEmpty(factor) ? AppText.T("web.remux.speedNone") : SpeedPresets.Any(p => p.Factor == factor)
-            ? AppText.T("web.config.option." + SpeedPresets.First(p => p.Factor == factor).Key)
-            : AppText.F("web.config.option.speedCustom", factor);
-        private void SyncSpeedFactor()
+        /// <summary>Il ritaglio porta il proprio errore di formato</summary>
+        private void CropChanged((string Field, PipelineInitializationIssue Issue) crop)
         {
-            this._customSpeedFactor = "";
-            if (this.O.SpeedCorrectionMode != Options.SPEED_CORRECTION_MANUAL) return;
-            string factor = this.O.ManualStretchFactor?.Trim() ?? "";
-            if (SpeedPresets.Any(p => p.Factor == factor)) this.O.ManualStretchFactor = factor;
-            else if (SpeedCorrectionService.TryParseStretchFactor(factor, out _, out string normalized))
-                this.O.ManualStretchFactor = this._customSpeedFactor = normalized;
-        }
-        private string[] CropParts(bool lang)
-        {
-            string crop = lang ? this.O.AnalysisCropLanguagePx : this.O.AnalysisCropSourcePx;
-            return string.IsNullOrWhiteSpace(crop) ? new[] { "0", "0", "0", "0" } : crop.Split(':');
-        }
-        private string CropValue(bool lang, int index) => this.CropParts(lang).ElementAtOrDefault(index) ?? "0";
-        private void ChangeCrop(bool lang, int index, string value)
-        {
-            if (this.CannotEdit) return;
-            string[] parts = Enumerable.Range(0, 4).Select(i => this.CropValue(lang, i)).ToArray();
-            parts[index] = value?.Trim() ?? "";
-            string crop = string.Join(":", parts);
-            bool valid = Options.TryParseAnalysisCropPx(crop, out int left, out int right, out int top, out int bottom);
-            if (valid) crop = Options.NormalizeAnalysisCropPx(string.Join(":", left, right, top, bottom));
-            if (lang) this.O.AnalysisCropLanguagePx = crop; else this.O.AnalysisCropSourcePx = crop;
-            string field = lang ? "AnalysisCropLanguagePx" : "AnalysisCropSourcePx";
-            this._errors.RemoveAll(e => e.Field == field);
-            if (!valid) this._errors.Add(new PipelineInitializationIssue("crop", AppText.T(lang ? "validation.invalidAnalysisCropLang" : "validation.invalidAnalysisCropSource"), field, "Synchronization"));
+            this._errors.RemoveAll(e => e.Field == crop.Field);
+            if (crop.Issue != null) this._errors.Add(crop.Issue);
         }
         private static string AudioScopeLabel(string scope) => scope switch
         {
@@ -277,7 +227,7 @@ namespace RemuxForge.Web.Components.Remux
 
         private void SetMuxHelp(RemuxMuxKind kind)
         {
-            this._helpTitle = MuxLabel(kind);
+            this._helpTitle = RemuxMuxKindComponent.MuxLabel(kind);
             this._helpText = AppText.T(kind switch
             {
                 RemuxMuxKind.Simple => "web.remuxWizard.help.mode.Simple.text",
@@ -287,23 +237,11 @@ namespace RemuxForge.Web.Components.Remux
             if (!this._disposed) _ = this.InvokeAsync(this.StateHasChanged);
         }
 
-        private void SetMuxKind(RemuxMuxKind kind) => this.Edit(() =>
+        private void MuxKindChanged(RemuxMuxKind kind) => this.Edit(() =>
         {
-            this.Draft.SetMuxKind(kind);
-            this.SyncSpeedFactor();
             this._errors.RemoveAll(e => IssueSection(e) == 0 || IssueSection(e) == 3);
             this.SetMuxHelp(kind);
         });
-
-        /// <summary>Frecce sulle card del tipo di mux: si comportano come un gruppo di radio button</summary>
-        private void MuxCardKey(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, int index)
-        {
-            int step = e.Key switch { "ArrowRight" or "ArrowDown" => 1, "ArrowLeft" or "ArrowUp" => -1, _ => 0 };
-            if (step == 0 || this.CannotEdit) return;
-            int next = (index + step + MuxCards.Length) % MuxCards.Length;
-            this.SetMuxKind(MuxCards[next].Kind);
-            this._focusMuxCard = next;
-        }
         private void SetAdvanced(bool advanced) => this.Edit(() => { this.Draft.SetAdvanced(advanced); this._errors.Clear(); });
         private void TracksChanged() => this.Edit(() => this._errors.RemoveAll(e => e.Section == "Tracks"));
 
@@ -500,7 +438,7 @@ namespace RemuxForge.Web.Components.Remux
             if (!this.Draft.HasCurrentSnapshot) this._reading = false;
             this.SyncSourceFill();
             this._section = 0;
-            this.SyncSpeedFactor();
+            RemuxSynchronizationComponent.NormalizeSpeedFactor(this.O);
             this.SetHelp("preset");
             this._errors = this.Draft.Validate(true).Where(e => e.Code == "profileMissing" || e.Code == "mode").ToList();
         }
@@ -584,7 +522,8 @@ namespace RemuxForge.Web.Components.Remux
             this.O.AudioFormat = "";
             this.O.AudioDownsample24To16 = false;
             this.ChangeGainMode("none");
-            this.ChangeSourceFill(false);
+            this._sourceFill = false;
+            RemuxSourceFillComponent.Clear(this.O);
         });
 
         /// <summary>Sovrascrivere il sorgente e scrivere in una cartella si escludono: attivare la sovrascrittura svuota la destinazione</summary>
@@ -602,39 +541,11 @@ namespace RemuxForge.Web.Components.Remux
             this.O.AudioPeakNormalize = (string)value == "peak";
             this.O.AudioFixedGain = (string)value == "fixed";
         }
-        private void ChangeSpeedFactor(object value)
-        {
-            if (this.CannotEdit) return;
-            string factor = value as string ?? "";
-            if (factor != this._customSpeedFactor) this._customSpeedFactor = "";
-            this.O.ManualStretchFactor = factor;
-            this.O.SpeedCorrectionMode = string.IsNullOrEmpty(factor) ? Options.SPEED_CORRECTION_OFF : Options.SPEED_CORRECTION_MANUAL;
-        }
-        private void ChangeSourceFill(bool enabled)
-        {
-            if (this.CannotEdit) return;
-            this._sourceFill = enabled;
-            if (enabled) return;
-            this.O.AudioSourceFillThresholdMs = 0;
-            this.O.AudioSourceFillLanguage = "";
-            this.O.AudioSourceFillGainDb = 0;
-            this.O.AudioSourceFillStart = this.O.AudioSourceFillEnd = this.O.AudioSourceFillInsertSilence = false;
-        }
 
         private List<PipelineInitializationIssue> ValidateWizard(bool reusable = false)
         {
             List<PipelineInitializationIssue> errors = this.Draft.Validate(reusable, this._sourceFill);
-            if (this._sourceFill)
-            {
-                void Require(bool invalid, string field, string key)
-                {
-                    if (invalid && !errors.Any(e => e.Field == field && e.Message == AppText.T(key)))
-                        errors.Add(new PipelineInitializationIssue("sourceFill", AppText.T(key), field, "Processing"));
-                }
-                Require(this.O.AudioSourceFillThresholdMs <= 0, "AudioSourceFillThresholdMs", "validation.sourceFillThresholdPositive");
-                Require(string.IsNullOrWhiteSpace(this.O.AudioSourceFillLanguage), "AudioSourceFillLanguage", "validation.sourceFillLanguageRequired");
-                Require(!this.O.AudioSourceFillStart && !this.O.AudioSourceFillEnd && !this.O.AudioSourceFillInsertSilence, "AudioSourceFillStart", "validation.sourceFillModeRequired");
-            }
+            if (this._sourceFill) RemuxSourceFillComponent.Validate(this.O, errors);
             return errors;
         }
 
@@ -697,7 +608,7 @@ namespace RemuxForge.Web.Components.Remux
         public static IEnumerable<(int Section, string Label, string Value)> SummaryRows(RemuxConfigurationDraft draft, bool sourceFill)
         {
             Options o = draft.Options;
-            yield return (0, AppText.T("web.remux.muxKind"), MuxLabel(draft.MuxKind));
+            yield return (0, AppText.T("web.remux.muxKind"), RemuxMuxKindComponent.MuxLabel(draft.MuxKind));
             string files = AppText.Count("web.remux.summary.pairs", draft.HasCurrentSnapshot ? draft.Snapshot.MatchedPairs : 0) + Environment.NewLine +
                 "Source: " + o.SourceFolder + Environment.NewLine + "Lang: " + draft.PreviewRequest().LangPath +
                 (string.IsNullOrWhiteSpace(o.ExternalSubtitleFolder) ? "" : Environment.NewLine + AppText.T("web.remux.label.externalSubtitles") + ": " + o.ExternalSubtitleFolder);
@@ -720,7 +631,7 @@ namespace RemuxForge.Web.Components.Remux
                 ? Join(new[]
                 {
                     o.DeepAnalysis ? "Deep Analysis" : "FrameSync",
-                    o.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? AppText.T("web.remux.label.speed") + " " + SpeedFactorLabel(o.ManualStretchFactor) : "",
+                    o.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? AppText.T("web.remux.label.speed") + " " + RemuxSynchronizationComponent.SpeedFactorLabel(o.ManualStretchFactor) : "",
                     string.IsNullOrEmpty(o.AnalysisCropSourcePx) ? "" : AppText.T("web.remux.label.cropSource") + " " + o.AnalysisCropSourcePx,
                     string.IsNullOrEmpty(o.AnalysisCropLanguagePx) ? "" : AppText.T("web.remux.label.cropLang") + " " + o.AnalysisCropLanguagePx
                 })

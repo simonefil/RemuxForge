@@ -1,0 +1,66 @@
+@using System.Threading.Tasks
+
+<RemuxFieldComponent Label="@AppText.T("web.remux.muxKind")" Field="Mode" HelpKey="mode">
+    <div class="rf-mux-cards" role="radiogroup" aria-label="@AppText.T("web.remux.muxKind")">
+        @for (int i = 0; i < MuxCards.Length; i++)
+        {
+            int cardIndex = i;
+            RemuxMuxKind current = MuxCards[i].Kind;
+            bool selected = Draft.MuxKind == current;
+            <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")" tabindex="@(selected ? 0 : -1)" class="rf-mux-card @(selected ? "selected" : "")" disabled="@Disabled"
+                    @ref="_muxCardRefs[cardIndex]" @onclick="@(() => SetMuxKind(current))" @onkeydown="@(e => MuxCardKey(e, cardIndex))"
+                    @onmouseenter="@(() => OnHelp.InvokeAsync(current))" @onfocus="@(() => OnHelp.InvokeAsync(current))">
+                <span class="rf-mux-card-check" aria-hidden="true"><RadzenIcon Icon="check_circle" /></span>
+                <span class="rf-mux-card-icon" aria-hidden="true"><RadzenIcon Icon="@MuxCards[i].Icon" /></span>
+                <span class="rf-mux-card-title">@MuxLabel(current)</span>
+                <span class="rf-mux-card-text">@AppText.T("web.remux.muxDescription." + current)</span>
+            </button>
+        }
+    </div>
+</RemuxFieldComponent>
+
+@code {
+    [Parameter] public RemuxConfigurationDraft Draft { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public Func<bool> IsReadOnly { get; set; }
+    /// <summary>Tipo di mux appena scelto, già applicato al draft</summary>
+    [Parameter] public EventCallback<RemuxMuxKind> OnChanged { get; set; }
+    /// <summary>Tipo di mux sotto il puntatore o con il focus, per l'help</summary>
+    [Parameter] public EventCallback<RemuxMuxKind> OnHelp { get; set; }
+    private static readonly (RemuxMuxKind Kind, string Icon)[] MuxCards = {
+        (RemuxMuxKind.Simple, "call_merge"),
+        (RemuxMuxKind.DelayCorrection, "more_time"),
+        (RemuxMuxKind.DeepAnalysis, "query_stats")
+    };
+    private readonly ElementReference[] _muxCardRefs = new ElementReference[MuxCards.Length];
+    private int? _focusMuxCard;
+    private bool IsBlocked => IsReadOnly?.Invoke() ?? false;
+
+    public static string MuxLabel(RemuxMuxKind kind) => AppText.T("web.remux.mux." + kind);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (this._focusMuxCard is int card)
+        {
+            this._focusMuxCard = null;
+            await this._muxCardRefs[card].FocusAsync();
+        }
+    }
+
+    private async Task SetMuxKind(RemuxMuxKind kind)
+    {
+        if (this.IsBlocked) return;
+        this.Draft.SetMuxKind(kind);
+        await this.OnChanged.InvokeAsync(kind);
+    }
+
+    /// <summary>Frecce sulle card del tipo di mux: si comportano come un gruppo di radio button</summary>
+    private async Task MuxCardKey(KeyboardEventArgs e, int index)
+    {
+        int step = e.Key switch { "ArrowRight" or "ArrowDown" => 1, "ArrowLeft" or "ArrowUp" => -1, _ => 0 };
+        if (step == 0 || this.IsBlocked) return;
+        int next = (index + step + MuxCards.Length) % MuxCards.Length;
+        this._focusMuxCard = next;
+        await this.SetMuxKind(MuxCards[next].Kind);
+    }
+}

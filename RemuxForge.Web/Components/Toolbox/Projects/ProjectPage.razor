@@ -339,7 +339,7 @@
                                         {
                                             // Le righe del riepilogo del wizard, senza file e uscita che sono quelli del Project, su due righe
                                             RemuxConfigurationDraft draft = new RemuxConfigurationDraft(lane.Remux.Options, lane.Remux.MuxKind, lane.Remux.PresetName);
-                                            List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxConfigWizardComponent.HasSourceFill(lane.Remux.Options))
+                                            List<string> parts = RemuxConfigWizardComponent.SummaryRows(draft, RemuxSourceFillComponent.HasSourceFill(lane.Remux.Options))
                                                 .Where(row => row.Section != 1 && row.Section != 5)
                                                 .Select(row => row.Value.Replace(Environment.NewLine, " · ")).ToList();
                                             // I sottotitoli tradotti che il remux riceve: quelli della fase e, nel primo, quelli tradotti dal Source
