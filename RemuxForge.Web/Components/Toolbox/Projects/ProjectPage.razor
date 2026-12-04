@@ -263,6 +263,57 @@
                 </RadzenDataGrid>
             }
 
+            @{
+                ProjectInventory inventory = Orchestrator.Inventory;
+            }
+            @if (inventory != null && inventory.Complete && inventory.EpisodeCount > 0)
+            {
+                <ProjectResultComponent Project="@project" Inventory="@inventory" Disabled="@busy" />
+            }
+
+            <div class="rf-tool-options">
+                <div class="rf-tool-options-row">
+                    <div class="rf-tool-field">
+                        <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.reencode")" Component="ProjectReencode" />
+                        <RadzenSwitch Name="ProjectReencode" Disabled="@busy" Value="@project.Reencode"
+                                      Change="@((bool value) => Orchestrator.Update(item => item.Reencode = value))" />
+                    </div>
+                    @if (project.Reencode)
+                    {
+                        List<string> profiles = AppSettingsService.Instance.Settings.EncodingProfiles.Select(profile => profile.Name).ToList();
+                        bool profileMissing = !profiles.Contains(project.EncodingProfileName);
+                        // Un profilo tolto dalla libreria resta fra le scelte, segnato come errore
+                        if (project.EncodingProfileName.Length > 0 && profileMissing)
+                            profiles.Insert(0, project.EncodingProfileName);
+                        <div class="rf-tool-field">
+                            <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.encodingProfile")" Component="ProjectEncodingProfile" />
+                            <RadzenDropDown TValue="string" Name="ProjectEncodingProfile" Data="@profiles" Disabled="@busy"
+                                            Value="@(project.EncodingProfileName.Length > 0 ? project.EncodingProfileName : null)" Placeholder="@AppText.T("web.common.choose")"
+                                            class="@(profileMissing ? "rf-project-profile rf-project-invalid" : "rf-project-profile")"
+                                            Change="@((object value) => Orchestrator.Update(item => item.EncodingProfileName = value as string ?? ""))" />
+                        </div>
+                    }
+                </div>
+                <div class="rf-tool-options-row">
+                    <span class="rf-tool-label">@AppText.T("web.toolbox.project.finishingTitle")</span>
+                    <div class="rf-tool-field">
+                        <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.finishingCatalog")" Component="ProjectCatalogEnabled" />
+                        <RadzenSwitch Name="ProjectCatalogEnabled" Disabled="@busy" Value="@project.CatalogEnabled"
+                                      Change="@((bool value) => Orchestrator.Update(item => item.CatalogEnabled = value))" />
+                    </div>
+                    <div class="rf-tool-field">
+                        <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.finishingPreset")" Component="ProjectPresetEnabled" />
+                        <RadzenSwitch Name="ProjectPresetEnabled" Disabled="@busy" Value="@project.PresetEnabled"
+                                      Change="@((bool value) => Orchestrator.Update(item => item.PresetEnabled = value))" />
+                    </div>
+                    <div class="rf-tool-field">
+                        <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.finishingRename")" Component="ProjectRenameEnabled" />
+                        <RadzenSwitch Name="ProjectRenameEnabled" Disabled="@busy" Value="@project.RenameEnabled"
+                                      Change="@((bool value) => Orchestrator.Update(item => item.RenameEnabled = value))" />
+                    </div>
+                </div>
+            </div>
+
             @if (project.IsTitleRequired())
             {
                 <ProjectCatalogComponent @key="project.Id" Project="@project" Disabled="@busy" />

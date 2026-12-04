@@ -1,6 +1,8 @@
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
+using RemuxForge.Core.Toolbox.SubtitleTranslation;
+using RemuxForge.Core.Toolbox.TrackExtraction;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -79,7 +81,20 @@ namespace RemuxForge.Core.Toolbox.Projects
     /// </summary>
     /// <param name="InputId">Input che fornisce le tracce: il Source o una Lang</param>
     /// <param name="Group">Tracce con le stesse caratteristiche negli episodi inclusi</param>
-    public sealed record ProjectTrackGroup(string InputId, RemuxTrackGroup Group);
+    public sealed record ProjectTrackGroup(string InputId, RemuxTrackGroup Group)
+    {
+        /// <summary>
+        /// True per un gruppo di sottotitoli di testo che la traduzione legge dopo l'estrazione: SubRip, ASS o SSA
+        /// </summary>
+        public bool IsTranslatable
+        {
+            get
+            {
+                TrackExtractionFormat format = TrackExtractionFormat.FromMatroskaCodecId(this.Group.Members[0].Track.CodecId);
+                return this.Group.Type == "subtitles" && format != null && TranslationFilePreparer.TryGetFormat(format.Extension, out _);
+            }
+        }
+    }
 
     /// <summary>
     /// Inventario delle tracce degli episodi inclusi: gruppi di audio e sottotitoli del Source e di ogni Lang, con gli episodi che
@@ -94,10 +109,14 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         /// <param name="groups">Gruppi</param>
         /// <param name="errors">File degli episodi inclusi senza tracce lette</param>
-        private ProjectInventory(List<ProjectTrackGroup> groups, List<RemuxPreviewError> errors)
+        /// <param name="episodeCount">Episodi inclusi</param>
+        /// <param name="sourceVideo">Video del primo Source incluso, null senza</param>
+        private ProjectInventory(List<ProjectTrackGroup> groups, List<RemuxPreviewError> errors, int episodeCount, TrackInfo sourceVideo)
         {
             this.Groups = groups;
             this.Errors = errors;
+            this.EpisodeCount = episodeCount;
+            this.SourceVideo = sourceVideo;
         }
 
         #endregion
@@ -124,7 +143,7 @@ namespace RemuxForge.Core.Toolbox.Projects
 
             List<ProjectTrackGroup> groups = new List<ProjectTrackGroup>();
             if (errors.Count > 0 || included.Count == 0)
-                return new ProjectInventory(groups, errors);
+                return new ProjectInventory(groups, errors, included.Count, null);
 
             List<RemuxTrackMember> sourceMembers = included.SelectMany(element => reading.Files[element.SourcePath].Tracks
                 .Select(track => new RemuxTrackMember(element.Id, RemuxTrackSide.Source, track))).ToList();
@@ -141,7 +160,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                 groups.AddRange(RemuxConfigurationPreviewService.BuildGroups(langMembers, included.Count).Select(group => new ProjectTrackGroup(lang.Id, group)));
             }
 
-            return new ProjectInventory(groups, errors);
+            TrackInfo video = reading.Files[included[0].SourcePath].Tracks.Find(track => track.Type == "video");
+            return new ProjectInventory(groups, errors, included.Count, video);
         }
 
         /// <summary>
@@ -154,6 +174,16 @@ namespace RemuxForge.Core.Toolbox.Projects
             ProjectTrackGroup audio = this.Groups.Where(item => item.InputId == langId && item.Group.Type == "audio" && !string.IsNullOrEmpty(item.Group.Language))
                 .OrderByDescending(item => item.Group.CoveredPairs).FirstOrDefault();
             return audio != null ? audio.Group.Language : "";
+        }
+
+        /// <summary>
+        /// Gruppo di una riga della tabella del risultato
+        /// </summary>
+        /// <param name="row">Riga</param>
+        /// <returns>Gruppo con l'input e la chiave della riga, null per video, tradotti e gruppi assenti dagli episodi inclusi</returns>
+        public ProjectTrackGroup GroupOf(ProjectResultRow row)
+        {
+            return this.Groups.Find(item => item.InputId == row.InputId && item.Group.Key == row.GroupKey);
         }
 
         #endregion
@@ -169,6 +199,16 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// File degli episodi inclusi senza tracce lette, con il motivo
         /// </summary>
         public List<RemuxPreviewError> Errors { get; }
+
+        /// <summary>
+        /// Episodi inclusi
+        /// </summary>
+        public int EpisodeCount { get; }
+
+        /// <summary>
+        /// Traccia video del primo Source incluso, null senza episodi inclusi o senza video
+        /// </summary>
+        public TrackInfo SourceVideo { get; }
 
         /// <summary>
         /// True se tutte le tracce degli episodi inclusi sono state lette

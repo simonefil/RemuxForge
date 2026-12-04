@@ -292,6 +292,136 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
+        /// Allinea la tabella del risultato all'inventario: il video Source in testa e, in fondo, una riga per ogni gruppo che non ne ha
+        /// ancora una, tenuta se il gruppo è del Source; nome e flag partono da quelli d'origine. Le righe esistenti restano come sono.
+        /// Senza un inventario completo di almeno un episodio incluso la tabella non cambia
+        /// </summary>
+        /// <param name="inventory">Inventario degli episodi inclusi</param>
+        public void SyncRows(ProjectInventory inventory)
+        {
+            if (inventory == null || !inventory.Complete || inventory.EpisodeCount == 0)
+                return;
+
+            if (!this.Rows.Exists(row => row.Kind == ProjectRowKind.Video))
+            {
+                TrackInfo video = inventory.SourceVideo;
+                this.Rows.Insert(0, new ProjectResultRow
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Kind = ProjectRowKind.Video,
+                    Kept = true,
+                    Name = video?.Name ?? "",
+                    Default = video?.DefaultTrack ?? false,
+                    Forced = video?.ForcedTrack ?? false
+                });
+            }
+            foreach (ProjectTrackGroup group in inventory.Groups)
+            {
+                if (this.RowOf(group.InputId, group.Group.Key) != null)
+                    continue;
+                this.Rows.Add(new ProjectResultRow
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Kind = ProjectRowKind.Group,
+                    InputId = group.InputId,
+                    GroupKey = group.Group.Key,
+                    Kept = group.InputId == SOURCE_INPUT_ID,
+                    Name = group.Group.Title ?? "",
+                    Default = group.Group.DefaultTrack,
+                    Forced = group.Group.ForcedTrack
+                });
+            }
+        }
+
+        /// <summary>
+        /// Riga di un gruppo di tracce
+        /// </summary>
+        /// <param name="inputId">Input del gruppo</param>
+        /// <param name="groupKey">Chiave del gruppo</param>
+        /// <returns>Riga, null se il gruppo non ne ha</returns>
+        public ProjectResultRow RowOf(string inputId, string groupKey)
+        {
+            return this.Rows.Find(row => row.Kind == ProjectRowKind.Group && row.InputId == inputId && row.GroupKey == groupKey);
+        }
+
+        /// <summary>
+        /// Porta una riga al posto di un'altra; il video resta primo
+        /// </summary>
+        /// <param name="rowId">Riga da spostare</param>
+        /// <param name="targetRowId">Riga di cui prende il posto</param>
+        /// <returns>True se la riga si è spostata</returns>
+        public bool MoveRow(string rowId, string targetRowId)
+        {
+            int from = this.Rows.FindIndex(row => row.Id == rowId);
+            int to = this.Rows.FindIndex(row => row.Id == targetRowId);
+            if (from < 0 || to < 0 || from == to || this.Rows[from].Kind == ProjectRowKind.Video || this.Rows[to].Kind == ProjectRowKind.Video)
+                return false;
+
+            ProjectResultRow moved = this.Rows[from];
+            this.Rows.RemoveAt(from);
+            this.Rows.Insert(to, moved);
+            return true;
+        }
+
+        /// <summary>
+        /// Riga del tradotto di un gruppo
+        /// </summary>
+        /// <param name="rowId">Riga del gruppo tradotto</param>
+        /// <returns>Riga del tradotto, null se il gruppo non si traduce</returns>
+        public ProjectResultRow TranslationOf(string rowId)
+        {
+            return this.Rows.Find(row => row.Kind == ProjectRowKind.Translation && row.TranslatedRowId == rowId);
+        }
+
+        /// <summary>
+        /// «Traduci» di un gruppo di sottotitoli: con una lingua d'arrivo il tradotto è una riga propria subito sotto il gruppo, con la sua
+        /// lingua, il suo nome, i suoi flag e il suo pannello Traduzione; senza lingua la riga del tradotto sparisce
+        /// </summary>
+        /// <param name="rowId">Riga del gruppo</param>
+        /// <param name="language">Lingua d'arrivo, vuota per non tradurre</param>
+        public void SetTranslation(string rowId, string language)
+        {
+            ProjectResultRow origin = this.Rows.Find(row => row.Id == rowId && row.Kind == ProjectRowKind.Group);
+            if (origin == null)
+                return;
+
+            ProjectResultRow translated = this.TranslationOf(rowId);
+            if (string.IsNullOrEmpty(language))
+            {
+                if (translated != null)
+                    this.Rows.Remove(translated);
+                return;
+            }
+            if (translated != null)
+            {
+                translated.Language = language;
+                return;
+            }
+            this.Rows.Insert(this.Rows.IndexOf(origin) + 1, new ProjectResultRow
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Kind = ProjectRowKind.Translation,
+                InputId = origin.InputId,
+                TranslatedRowId = rowId,
+                Language = language,
+                Translation = new ProjectTranslation(),
+                Kept = true
+            });
+        }
+
+        /// <summary>
+        /// True se l'audio di una riga va convertito per forza: è audio tenuto di una Lang la cui sincronizzazione lo rielabora
+        /// </summary>
+        /// <param name="row">Riga</param>
+        /// <param name="group">Gruppo della riga</param>
+        /// <returns>True se «converti» è obbligatorio</returns>
+        public bool IsConversionRequired(ProjectResultRow row, ProjectTrackGroup group)
+        {
+            ProjectLang lang = this.Langs.Find(item => item.Id == row.InputId);
+            return row.Kept && lang != null && group != null && group.Group.Type == "audio" && lang.RequiresAudioConversion();
+        }
+
+        /// <summary>
         /// True se in Rifinitura è attivo il Catalogo o la Rinomina: il titolo del catalogo serve e la serie va abbinata agli episodi
         /// </summary>
         /// <returns>True se il titolo è richiesto</returns>
@@ -441,6 +571,21 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Adatta il canvas dei sottotitoli
         /// </summary>
         public bool SubtitleCanvasRewrite { get; set; }
+
+        #endregion
+
+        #region Metodi pubblici
+
+        /// <summary>
+        /// True se la sincronizzazione rielabora l'audio della Lang: Deep Analysis, correzione della velocità o riempimento dal Source
+        /// </summary>
+        /// <returns>True se l'audio della Lang va convertito</returns>
+        public bool RequiresAudioConversion()
+        {
+            bool sourceFill = this.AudioSourceFillThresholdMs > 0 || !string.IsNullOrEmpty(this.AudioSourceFillLanguage) || this.AudioSourceFillStart ||
+                this.AudioSourceFillEnd || this.AudioSourceFillInsertSilence || this.AudioSourceFillGainDb != 0;
+            return this.MuxKind == RemuxMuxKind.DeepAnalysis || this.SpeedCorrectionMode != Options.SPEED_CORRECTION_OFF || sourceFill;
+        }
 
         #endregion
     }

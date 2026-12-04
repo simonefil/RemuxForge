@@ -11,7 +11,7 @@
                 <Columns>
                     <RadzenDataGridColumn TItem="RemuxTrackGroup" Title="@AppText.T("web.remux.column.origin")" Width="15%">
                         <HeaderTemplate><span class="rf-remux-track-title" title="@AppText.T("web.remux.column.origin")">@AppText.T("web.remux.column.origin")</span></HeaderTemplate>
-                        <Template Context="group"><span class="rf-remux-origin" title="@group.Side"><RadzenIcon Icon="@(group.Side == RemuxTrackSide.Source ? "movie" : "content_copy")" />@group.Side</span></Template>
+                        <Template Context="group"><span class="rf-remux-origin" title="@Inventory.OriginOf(group)"><RadzenIcon Icon="@(group.Side == RemuxTrackSide.Source ? "movie" : "content_copy")" />@Inventory.OriginOf(group)</span></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="RemuxTrackGroup" Property="Language" Title="@AppText.T("web.remux.column.language")" Width="9%">
                         <HeaderTemplate><span class="rf-remux-track-title" title="@AppText.T("web.remux.column.language")" aria-label="@AppText.T("web.remux.column.language")">Lang</span></HeaderTemplate>
@@ -42,12 +42,12 @@
                         <Template Context="group">
                             @if (available)
                             {
-                                <RadzenButton title="@AppText.T("web.remux.copyToResult")" aria-label="@(AppText.T("web.remux.copyToResult") + ": " + Description(group))" Icon="content_copy" Size="ButtonSize.Small" Disabled="@(IsBlocked || Draft.ResultGroups.Contains(group.Key))" Click="@(() => Copy(group))" />
+                                <RadzenButton title="@AppText.T("web.remux.copyToResult")" aria-label="@(AppText.T("web.remux.copyToResult") + ": " + Description(group))" Icon="content_copy" Size="ButtonSize.Small" Disabled="@(IsBlocked || Inventory.IsInResult(group))" Click="@(() => Copy(group))" />
                             }
                             else
                             {
                                 <RadzenButton title="@ActionLabel(group)" aria-label="@(ActionLabel(group) + ": " + Description(group))"
-                                              Icon="@(group.Side == RemuxTrackSide.Lang ? "delete" : Draft.ExcludedGroups.Contains(group.Key) ? "undo" : "block")"
+                                              Icon="@(group.Side == RemuxTrackSide.Lang ? "delete" : Inventory.IsExcluded(group) ? "undo" : "block")"
                                               Size="ButtonSize.Small" Disabled="@IsBlocked" Click="@(() => Toggle(group))" />
                             }
                         </Template>
@@ -60,25 +60,25 @@
 </RadzenPanel>
 
 @code {
-    [Parameter] public RemuxConfigurationDraft Draft { get; set; }
+    [Parameter] public ITrackGroupInventory Inventory { get; set; }
     [Parameter] public string Type { get; set; }
     [Parameter] public string Title { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public Func<bool> IsReadOnly { get; set; }
-    private bool IsBlocked => Disabled || (IsReadOnly?.Invoke() ?? false) || !Draft.HasCurrentSnapshot || Draft.Snapshot?.InventoryComplete != true;
-    private IEnumerable<RemuxTrackGroup> Groups => (Draft.HasCurrentSnapshot ? Draft.Snapshot.Groups : Array.Empty<RemuxTrackGroup>()).Where(g => string.Equals(g.Type, Type, StringComparison.OrdinalIgnoreCase));
-    private IEnumerable<RemuxTrackGroup> Result => Groups.Where(g => Draft.ResultGroups.Contains(g.Key));
+    private bool IsBlocked => Disabled || (IsReadOnly?.Invoke() ?? false) || !Inventory.CanChooseGroups;
+    private IEnumerable<RemuxTrackGroup> Groups => Inventory.TrackGroups.Where(g => string.Equals(g.Type, Type, StringComparison.OrdinalIgnoreCase));
+    private IEnumerable<RemuxTrackGroup> Result => Groups.Where(Inventory.IsInResult);
     private IEnumerable<RemuxTrackGroup> Available => Groups.Where(g => g.Side == RemuxTrackSide.Lang);
     public static string Description(RemuxTrackGroup g) => g.Side + " · " + g.Language + " · " + g.Codec +
         (g.Type == "audio" ? " · " + g.Channels + "ch" : "") + " · " + (string.IsNullOrWhiteSpace(g.Title) ? AppText.T("web.remux.untitled") : g.Title) +
         " · " + (g.DefaultTrack ? "default " : "") + (g.ForcedTrack ? "forced" : "");
     public static string Coverage(RemuxTrackGroup g) => AppText.T(g.IsPartial ? "web.remux.partial" : "web.remux.all") + " " + g.CoveredPairs + "/" + g.TotalPairs;
     private string ActionLabel(RemuxTrackGroup group) => AppText.T(group.Side == RemuxTrackSide.Lang ? "web.common.delete" :
-        Draft.ExcludedGroups.Contains(group.Key) ? "web.remux.restore" : "web.remux.exclude");
+        Inventory.IsExcluded(group) ? "web.remux.restore" : "web.remux.exclude");
     private void RenderRow(RowRenderEventArgs<RemuxTrackGroup> args) => args.Attributes["class"] =
         (args.Data.Side == RemuxTrackSide.Source ? "rf-remux-source-row" : "rf-remux-lang-row") +
-        (Draft.ExcludedGroups.Contains(args.Data.Key) ? " rf-remux-excluded" : "");
-    private async Task Copy(RemuxTrackGroup group) { if (IsBlocked) return; Draft.CopyGroup(group); await OnChanged.InvokeAsync(); }
-    private async Task Toggle(RemuxTrackGroup group) { if (IsBlocked) return; Draft.ToggleGroup(group); await OnChanged.InvokeAsync(); }
+        (Inventory.IsExcluded(args.Data) ? " rf-remux-excluded" : "");
+    private async Task Copy(RemuxTrackGroup group) { if (IsBlocked) return; Inventory.CopyGroup(group); await OnChanged.InvokeAsync(); }
+    private async Task Toggle(RemuxTrackGroup group) { if (IsBlocked) return; Inventory.ToggleGroup(group); await OnChanged.InvokeAsync(); }
 }

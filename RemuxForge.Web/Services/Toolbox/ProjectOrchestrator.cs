@@ -53,6 +53,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         private ProjectTrackReading _reading;
 
+        /// <summary>
+        /// Inventario degli episodi inclusi dalle tracce lette, null prima del primo «Aggiorna»
+        /// </summary>
+        private ProjectInventory _inventory;
+
         #endregion
 
         #region Eventi
@@ -78,6 +83,7 @@ namespace RemuxForge.Web.Services.Toolbox
             this._project = null;
             this._langFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             this._reading = null;
+            this._inventory = null;
         }
 
         #endregion
@@ -185,7 +191,8 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Applica una modifica al Project aperto, la salva e avvisa la pagina; con un'operazione in corso non cambia nulla
+        /// Applica una modifica al Project aperto, ricalcola l'inventario con la tabella del risultato, salva e avvisa la pagina; con
+        /// un'operazione in corso non cambia nulla
         /// </summary>
         /// <param name="change">Modifica del Project aperto</param>
         public void Update(Action<Project> change)
@@ -197,6 +204,8 @@ namespace RemuxForge.Web.Services.Toolbox
                 change(this._project);
                 // Percorsi e ricorsione cambiano i file fra cui scegliere a mano: si rileggono alla prossima richiesta
                 this._langFiles.Clear();
+                // Episodi inclusi e abbinamenti cambiano l'inventario
+                this.RebuildInventory();
                 this._store.Save(this._project);
             }
 
@@ -360,18 +369,6 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Inventario delle tracce degli episodi inclusi, dall'ultimo «Aggiorna»
-        /// </summary>
-        /// <returns>Inventario, null prima del primo «Aggiorna» del Project aperto</returns>
-        public ProjectInventory BuildInventory()
-        {
-            lock (this.StateLock)
-            {
-                return this._project != null && this._reading != null ? ProjectInventory.Build(this._project, this._reading) : null;
-            }
-        }
-
-        /// <summary>
         /// Nome della Lang con il suo numero e la lingua letta, per esempio «Lang 1 · ita»
         /// </summary>
         /// <param name="project">Project</param>
@@ -416,7 +413,18 @@ namespace RemuxForge.Web.Services.Toolbox
             this._project = project;
             this._langFiles.Clear();
             this._reading = null;
+            this._inventory = null;
             this.ProgressState.IdleStatus = project != null ? RunStateLabel(project.RunState) : "";
+        }
+
+        /// <summary>
+        /// Inventario degli episodi inclusi dall'ultima lettura delle tracce e tabella del risultato allineata a lui; da chiamare sotto
+        /// StateLock
+        /// </summary>
+        private void RebuildInventory()
+        {
+            this._inventory = this._reading != null ? ProjectInventory.Build(this._project, this._reading) : null;
+            this._project.SyncRows(this._inventory);
         }
 
         /// <summary>
@@ -452,10 +460,10 @@ namespace RemuxForge.Web.Services.Toolbox
                 lock (this.StateLock)
                 {
                     this._reading = reading;
-                    ProjectInventory inventory = ProjectInventory.Build(project, reading);
+                    this.RebuildInventory();
                     foreach (ProjectLang lang in project.Langs)
                     {
-                        string language = inventory.LanguageOf(lang.Id);
+                        string language = this._inventory.LanguageOf(lang.Id);
                         if (language.Length > 0)
                             lang.Language = language;
                     }
@@ -487,6 +495,20 @@ namespace RemuxForge.Web.Services.Toolbox
         #endregion
 
         #region Proprietà
+
+        /// <summary>
+        /// Inventario delle tracce degli episodi inclusi dall'ultimo «Aggiorna», null prima del primo «Aggiorna» del Project aperto
+        /// </summary>
+        public ProjectInventory Inventory
+        {
+            get
+            {
+                lock (this.StateLock)
+                {
+                    return this._inventory;
+                }
+            }
+        }
 
         /// <summary>
         /// Project aperto, null con l'elenco

@@ -38,7 +38,7 @@
 .rf-remux-wizard .rf-remux-details summary { cursor:pointer; }
 .rf-remux-wizard .rf-remux-details pre { margin:0.5rem 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:0.8125rem; }
 .rf-remux-wizard .rf-remux-preset-state { margin:0; color:var(--rz-text-secondary-color); }
-.rf-remux-wizard .rf-remux-excluded { text-decoration:line-through; opacity:0.65; }
+.rf-remux-wizard .rf-remux-excluded, .rf-project .rf-remux-excluded { text-decoration:line-through; opacity:0.65; }
 .rf-remux-wizard .rf-remux-step { width:100%; height:auto; min-height:3.5rem; padding:0.75rem; text-align:left; text-transform:none; font-size:1rem; font-weight:400; letter-spacing:normal; }
 .rf-remux-wizard .rf-remux-step .rz-button-box { width:100%; justify-content:flex-start; }
 .rf-remux-wizard .rf-remux-step-content { display:grid; grid-template-columns:1.5rem minmax(0,1fr) auto; gap:0.5rem; width:100%; align-items:start; white-space:normal; line-height:1.4; }
@@ -80,28 +80,29 @@
 .rf-remux-wizard .rf-remux-crop > div { min-width:0; display:flex; flex-direction:column; gap:0.25rem; }
 .rf-remux-wizard .rf-remux-fill-flags { display:flex; flex-wrap:nowrap; align-items:center; gap:1rem; }
 .rf-remux-wizard .rf-remux-fill-flags > div { display:flex; align-items:center; gap:0.5rem; }
-.rf-remux-wizard .rf-remux-track-tables { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
+.rf-remux-wizard .rf-remux-track-tables, .rf-project .rf-remux-track-tables { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
 /* Audio: 23rem di colonne fisse + almeno 4rem di titolo flessibile; le larghezze in rem seguono la dimensione del testo. */
-.rf-remux-wizard .rf-remux-track-table { min-width:0; overflow-x:auto; }
-.rf-remux-wizard .rf-remux-track-table:focus-visible { outline:2px solid var(--rz-primary); outline-offset:2px; }
-.rf-remux-wizard .rf-remux-track-grid .rz-grid-table { width:100%; table-layout:fixed; }
-.rf-remux-wizard .rf-remux-track-grid .rz-data-grid-data td { padding:2px; height:36px; font-size:0.8125rem; white-space:nowrap; overflow-wrap:normal; }
-.rf-remux-wizard .rf-remux-track-grid .rz-cell-data { min-width:0; padding:0; font-size:inherit; line-height:1.25; }
-.rf-remux-wizard .rf-remux-track-grid th { padding:4px 2px; font-size:0.75rem; }
+.rf-remux-wizard .rf-remux-track-table, .rf-project .rf-remux-track-table { min-width:0; overflow-x:auto; }
+.rf-remux-wizard .rf-remux-track-table:focus-visible, .rf-project .rf-remux-track-table:focus-visible { outline:2px solid var(--rz-primary); outline-offset:2px; }
+.rf-remux-wizard .rf-remux-track-grid .rz-grid-table, .rf-project .rf-remux-track-grid .rz-grid-table { width:100%; table-layout:fixed; }
+.rf-remux-wizard .rf-remux-track-grid .rz-data-grid-data td, .rf-project .rf-remux-track-grid .rz-data-grid-data td { padding:2px; height:36px; font-size:0.8125rem; white-space:nowrap; overflow-wrap:normal; }
+.rf-remux-wizard .rf-remux-track-grid .rz-cell-data, .rf-project .rf-remux-track-grid .rz-cell-data { min-width:0; padding:0; font-size:inherit; line-height:1.25; }
+.rf-remux-wizard .rf-remux-track-grid th, .rf-project .rf-remux-track-grid th { padding:4px 2px; font-size:0.75rem; }
 .rf-remux-wizard .rf-remux-track-grid .rz-column-title,
-.rf-remux-wizard .rf-remux-track-grid .rz-column-title-content { white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:normal; font-size:inherit; }
-.rf-remux-wizard .rf-remux-track-grid th .rzi { font-size:16px; }
-.rf-remux-wizard .rf-remux-track-title { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.rf-remux-wizard .rf-remux-track-flags { display:inline-flex; gap:2px; font-size:0.75rem; white-space:nowrap; }
-.rf-remux-wizard .rf-remux-track-coverage { white-space:nowrap; }
-.rf-remux-wizard .rf-remux-origin { display:inline-flex; align-items:center; gap:2px; padding:1px; border:1px solid var(--rz-base-500); border-radius:0.25rem; font-size:0.75rem; }
-.rf-remux-wizard .rf-remux-origin .rzi { font-size:12px; }
-.rf-remux-wizard .rf-remux-lang-row .rf-remux-origin { border-color:var(--rz-primary); color:var(--rz-primary); }
-.rf-remux-wizard .rf-remux-source-row .rf-remux-origin { border-color:var(--rz-secondary); }
-.rf-remux-wizard .rf-remux-track-grid .rf-remux-excluded td:not(:last-child) { text-decoration:line-through; }
-.rf-remux-wizard .rf-remux-track-grid .rf-remux-excluded { opacity:1; text-decoration:none; }
-.rf-remux-wizard .rf-remux-track-grid .rz-button { padding:0; width:28px; min-width:28px; height:28px; min-height:28px; }
-.rf-remux-wizard .rf-remux-track-grid .rz-button .rzi { font-size:18px; }
+.rf-project .rf-remux-track-grid .rz-column-title,
+.rf-remux-wizard .rf-remux-track-grid .rz-column-title-content, .rf-project .rf-remux-track-grid .rz-column-title-content { white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:normal; font-size:inherit; }
+.rf-remux-wizard .rf-remux-track-grid th .rzi, .rf-project .rf-remux-track-grid th .rzi { font-size:16px; }
+.rf-remux-wizard .rf-remux-track-title, .rf-project .rf-remux-track-title { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rf-remux-wizard .rf-remux-track-flags, .rf-project .rf-remux-track-flags { display:inline-flex; gap:2px; font-size:0.75rem; white-space:nowrap; }
+.rf-remux-wizard .rf-remux-track-coverage, .rf-project .rf-remux-track-coverage { white-space:nowrap; }
+.rf-remux-wizard .rf-remux-origin, .rf-project .rf-remux-origin { display:inline-flex; align-items:center; gap:2px; padding:1px; border:1px solid var(--rz-base-500); border-radius:0.25rem; font-size:0.75rem; }
+.rf-remux-wizard .rf-remux-origin .rzi, .rf-project .rf-remux-origin .rzi { font-size:12px; }
+.rf-remux-wizard .rf-remux-lang-row .rf-remux-origin, .rf-project .rf-remux-lang-row .rf-remux-origin { border-color:var(--rz-primary); color:var(--rz-primary); }
+.rf-remux-wizard .rf-remux-source-row .rf-remux-origin, .rf-project .rf-remux-source-row .rf-remux-origin { border-color:var(--rz-secondary); }
+.rf-remux-wizard .rf-remux-track-grid .rf-remux-excluded td:not(:last-child), .rf-project .rf-remux-track-grid .rf-remux-excluded td:not(:last-child) { text-decoration:line-through; }
+.rf-remux-wizard .rf-remux-track-grid .rf-remux-excluded, .rf-project .rf-remux-track-grid .rf-remux-excluded { opacity:1; text-decoration:none; }
+.rf-remux-wizard .rf-remux-track-grid .rz-button, .rf-project .rf-remux-track-grid .rz-button { padding:0; width:28px; min-width:28px; height:28px; min-height:28px; }
+.rf-remux-wizard .rf-remux-track-grid .rz-button .rzi, .rf-project .rf-remux-track-grid .rz-button .rzi { font-size:18px; }
 .rf-remux-wizard .rf-remux-wizard-body:has(.rf-remux-track-tables) { grid-template-columns:13rem minmax(0,1fr) 12rem; }
 @media (max-width:1200px) {
  .rf-remux-wizard .rf-remux-wizard-body:has(.rf-remux-track-tables) { grid-template-columns:11rem minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; }

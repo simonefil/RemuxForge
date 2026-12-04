@@ -53,11 +53,11 @@ namespace RemuxForge.Web.Components.Remux
         }
         private static readonly string[] Sections = { "web.remux.section.preset", "web.remux.section.files", "web.remux.section.tracks", "web.config.section.sync", "web.remux.section.processing", "web.remux.section.output" };
         private bool AudioRequired => this.Draft.RequiresAudioProcessing(this._sourceFill);
-        private static readonly string[] AudioFormats = { "flac", "lpcm", "aac", "opus", "ac3" };
+        public static readonly string[] AudioFormats = { "flac", "lpcm", "aac", "opus", "ac3" };
         private static readonly string[] AudioScopes = { "disabled", "lang", "all" };
         private static readonly string[] ExternalTimeBases = { Options.EXTERNAL_SUBTITLE_BASE_SOURCE, Options.EXTERNAL_SUBTITLE_BASE_LANG };
         private bool HasLang => !string.IsNullOrWhiteSpace(this.O.LanguageFolder);
-        private static readonly string[] GainModes = { "none", "peak", "fixed" };
+        public static readonly string[] GainModes = { "none", "peak", "fixed" };
         private IEnumerable<string> ProfileNames => AppSettingsService.Instance.Settings.EncodingProfiles.Select(p => p.Name);
         private string GainMode => this.O.AudioPeakNormalize ? "peak" : this.O.AudioFixedGain ? "fixed" : "none";
         private List<RemuxPreset> _presets;
@@ -187,7 +187,7 @@ namespace RemuxForge.Web.Components.Remux
             "lang" => AppText.T("web.remux.scopeLang"),
             _ => scope
         };
-        private static string GainModeLabel(string mode) => AppText.T(mode switch
+        public static string GainModeLabel(string mode) => AppText.T(mode switch
         {
             "peak" => "web.config.option.peakNormalization",
             "fixed" => "web.config.option.fixedGain",
