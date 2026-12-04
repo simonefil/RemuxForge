@@ -1,6 +1,5 @@
 @inherits MediaEditorPageBase<EditMapEditorPageComponent>
 @inject VideoFrameAccessService FrameAccess
-@inject MergeOrchestrator Orchestrator
 
 <section @ref="_pageRoot" class="edit-map-page" data-keyboard-owner="edit-map" tabindex="-1" aria-labelledby="edit-map-page-title">
     <header class="edit-map-page-header">
@@ -189,6 +188,11 @@
     private const string FIELD_GAIN = "gain";
     private const string NAVIGATION_FIELD_FRAME = "frame";
     private const string NAVIGATION_FIELD_TIME = "time";
+
+    /// <summary>
+    /// Ospite che possiede il record, le sessioni dei Matroska letti e le rotte media dell'editor
+    /// </summary>
+    [Parameter] public IEditMapEditorHost Host { get; set; }
 
     /// <summary>
     /// Indice del record originale
@@ -424,8 +428,8 @@
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
-        this._openedPreviewSignature = MergeOrchestrator.GetEditMapPreviewSignature(this.Record, this.CurrentOptions);
-        this.Orchestrator.OnRecordsChanged += this.HandleMediaSelectionChanged;
+        this._openedPreviewSignature = this.Host.GetEditorPreviewSignature(this.Record);
+        this.Host.OnRecordsChanged += this.HandleMediaSelectionChanged;
         this.ContextMenuService.OnClose += this.HandleContextMenuClosed;
         this._workingMap = EditMapTimelineHelper.Clone(this.Record != null ? this.Record.DeepAnalysisMap : null);
         if (this.Record != null && this.Record.DeepAnalysisMap == null)
@@ -444,7 +448,7 @@
         Guid sessionId = Guid.Empty;
         try
         {
-            mediaError = await Task.Run(() => this.Orchestrator.OpenEditorMedia(this.RecordIndex, this.Lifetime.Token, out sessionId), this.Lifetime.Token);
+            mediaError = await Task.Run(() => this.Host.OpenEditorMedia(this.RecordIndex, this.Lifetime.Token, out sessionId), this.Lifetime.Token);
         }
         catch (OperationCanceledException)
         {
@@ -454,7 +458,7 @@
         // L'editor chiuso mentre la sessione si apriva non l'ha potuta rilasciare
         if (this.Lifetime.IsCancellationRequested)
         {
-            this.Orchestrator.CloseEditorMedia(sessionId);
+            this.Host.CloseEditorMedia(sessionId);
             return;
         }
         if (mediaError.Length > 0)
@@ -522,7 +526,7 @@
     {
         try
         {
-            string path = this.Orchestrator.ResolveEditorMedia(this._mediaSessionId, this.RecordIndex).ResolveMediaSource(this.RecordIndex, source ? "source" : "language").FilePath;
+            string path = this.Host.ResolveEditorMedia(this._mediaSessionId, this.RecordIndex).ResolveMediaSource(this.RecordIndex, source ? "source" : "language").FilePath;
             VideoFrameIndex index = await Task.Run(() => this.FrameAccess.GetOrBuildIndex(path, 120000, this.Lifetime.Token), this.Lifetime.Token);
             if (source)
                 this._sourceIndex = index;
@@ -839,8 +843,8 @@
     {
         if (this._previewPair == null)
             return;
-        string sourceUrl = this._sourceFrame != null ? "/api/edit-map-preview/" + this.RecordIndex.ToString() + "/source/" + this._sourceFrame.PresentationIndex.ToString() + "?sessionId=" + this._mediaSessionId.ToString() : null;
-        string languageUrl = this._languageFrame != null ? "/api/edit-map-preview/" + this.RecordIndex.ToString() + "/language/" + this._languageFrame.PresentationIndex.ToString() + "?sessionId=" + this._mediaSessionId.ToString() : null;
+        string sourceUrl = this._sourceFrame != null ? "/api/edit-map-preview/" + Uri.EscapeDataString(this.Host.EditorHostKey) + "/" + this.RecordIndex.ToString() + "/source/" + this._sourceFrame.PresentationIndex.ToString() + "?sessionId=" + this._mediaSessionId.ToString() : null;
+        string languageUrl = this._languageFrame != null ? "/api/edit-map-preview/" + Uri.EscapeDataString(this.Host.EditorHostKey) + "/" + this.RecordIndex.ToString() + "/language/" + this._languageFrame.PresentationIndex.ToString() + "?sessionId=" + this._mediaSessionId.ToString() : null;
         this._previewFailed = false;
         if (sourceUrl != null)
             this._sourcePreviewMessage = AppText.F("web.editMap.loadingFrame", this._sourceFrame.PresentationIndex + 1);
@@ -1028,7 +1032,7 @@
     {
         if (!trackId.HasValue)
             return null;
-        return "/api/edit-map-audio/" + this.RecordIndex.ToString() + "/" + side + "?trackId=" + trackId.Value.ToString() + "&durationMs=" + durationMs.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "&mode=" + this._audioMode + "&quality=" + (this._precisionEditorOpen ? "high" : "low") + "&sessionId=" + this._mediaSessionId.ToString();
+        return "/api/edit-map-audio/" + Uri.EscapeDataString(this.Host.EditorHostKey) + "/" + this.RecordIndex.ToString() + "/" + side + "?trackId=" + trackId.Value.ToString() + "&durationMs=" + durationMs.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "&mode=" + this._audioMode + "&quality=" + (this._precisionEditorOpen ? "high" : "low") + "&sessionId=" + this._mediaSessionId.ToString();
     }
 
     /// <summary>
@@ -1050,11 +1054,11 @@
         if (this._isApplying) return;
         _ = this.InvokeAsync(async () =>
         {
-            FileProcessingRecord current = this.Orchestrator.GetRecord(this.RecordIndex);
+            FileProcessingRecord current = this.Host.GetRecord(this.RecordIndex);
             if (this.Record == null || this.Lifetime.IsCancellationRequested)
                 return;
             bool unchanged = current != null && current.SourceFilePath == this.Record.SourceFilePath && current.LangFilePath == this.Record.LangFilePath &&
-                string.Equals(this._openedPreviewSignature, MergeOrchestrator.GetEditMapPreviewSignature(current, this.Orchestrator.CurrentOptions), StringComparison.Ordinal) &&
+                string.Equals(this._openedPreviewSignature, this.Host.GetEditorPreviewSignature(current), StringComparison.Ordinal) &&
                 (current.Status != FileStatus.Pending || this.Record.Status == FileStatus.Pending) && current.Status != FileStatus.Skipped &&
                 SameTrackSelection(current.ExplicitTrackSelection, this.Record.ExplicitTrackSelection) &&
                 RemuxForge.Core.Pipeline.PipelineTrackSelectionResolver.ResolveDisplayAudio(current, true).Select(track => track.Id).SequenceEqual(this.GetDisplayAudioTracks(true).Select(track => track.Id)) &&
@@ -2692,11 +2696,11 @@
     /// </summary>
     protected override async Task DisposeEditorAsync()
     {
-        this.Orchestrator.OnRecordsChanged -= this.HandleMediaSelectionChanged;
+        this.Host.OnRecordsChanged -= this.HandleMediaSelectionChanged;
         this.ContextMenuService.OnClose -= this.HandleContextMenuClosed;
         this.CloseContextMenu();
         this.Lifetime.Cancel();
-        this.Orchestrator.CloseEditorMedia(this._mediaSessionId);
+        this.Host.CloseEditorMedia(this._mediaSessionId);
         await ReleaseJsAsync(this._module, this._previewPair, this._keyboard);
     }
 }

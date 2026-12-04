@@ -20,7 +20,7 @@ namespace RemuxForge.Web.Services
     /// <summary>
     /// Orchestratore singleton che gestisce il ProcessingPipeline per la WebUI
     /// </summary>
-    public class MergeOrchestrator : MediaOrchestratorBase, IMediaSourceResolver
+    public class MergeOrchestrator : MediaOrchestratorBase, IMediaSourceResolver, IEditMapEditorHost
     {
         #region Variabili di classe
 
@@ -689,16 +689,6 @@ namespace RemuxForge.Web.Services
         public bool UpdateEditMap(int index, string expectedEpisodeId, string expectedSourcePath, string expectedLanguagePath, EditMap editedMap, double sourceDurationMs, double languageDurationMs, double sourceTailToleranceMs, out string errorMessage)
         {
             errorMessage = "";
-            if (editedMap == null || editedMap.Operations == null || editedMap.Operations.Count == 0)
-            {
-                errorMessage = AppText.T("web.editMap.mapRequired");
-                return false;
-            }
-            if (!double.IsFinite(sourceDurationMs) || sourceDurationMs <= 0.0 || !double.IsFinite(languageDurationMs) || languageDurationMs <= 0.0)
-            {
-                errorMessage = AppText.T("web.editMap.indexesUnavailable");
-                return false;
-            }
             lock (this._editMapLock)
             {
                 FileProcessingRecord original;
@@ -729,20 +719,10 @@ namespace RemuxForge.Web.Services
                     return false;
                 }
 
-                EditMapProjection projection = EditMapTimelineHelper.BuildProjection(EditMapTimelineHelper.Clone(editedMap), sourceDurationMs, languageDurationMs, sourceTailToleranceMs);
-                if (!projection.Validation.IsValid)
-                {
-                    errorMessage = AppText.F("web.editMap.structuralErrorCount", projection.Validation.Errors.Count);
-                    return false;
-                }
-
                 FileProcessingRecord updated = this.CloneRecord(original);
-                updated.DeepAnalysisMap = EditMapTimelineHelper.Clone(projection.Map);
-                updated.DeepAnalysisApplied = true;
-                updated.DeepAnalysisMapManuallyEdited = true;
-                updated.StretchFactor = projection.Map.StretchFactor;
-                updated.SpeedCorrectionApplied = !string.IsNullOrEmpty(projection.Map.StretchFactor);
-                updated.SyncOffsetMs = projection.Map.InitialDelayMs;
+                errorMessage = new PipelineManualEditMapApplier().Apply(updated, editedMap, sourceDurationMs, languageDurationMs, sourceTailToleranceMs);
+                if (errorMessage.Length > 0)
+                    return false;
                 updated.ReopenForRemux();
                 this._pipeline.RecalculateDelays(updated);
                 this._pipeline.BuildMergeCommand(updated);
@@ -911,6 +891,16 @@ namespace RemuxForge.Web.Services
                     return;
             }
             session.Dispose();
+        }
+
+        /// <summary>
+        /// Firma dell'anteprima dell'editor EditMap su un record, con le opzioni correnti
+        /// </summary>
+        /// <param name="record">Record dell'editor</param>
+        /// <returns>Firma di valore</returns>
+        public string GetEditorPreviewSignature(FileProcessingRecord record)
+        {
+            return GetEditMapPreviewSignature(record, this._options);
         }
 
         /// <summary>
@@ -1820,6 +1810,17 @@ namespace RemuxForge.Web.Services
         #endregion
 
         #region Proprietà
+
+        /// <summary>
+        /// Chiave della card Remux nel percorso delle rotte media dell'editor EditMap
+        /// </summary>
+        public string EditorHostKey
+        {
+            get
+            {
+                return Options.MODE_REMUX;
+            }
+        }
 
         /// <summary>
         /// Opzioni correnti

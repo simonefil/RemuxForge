@@ -115,6 +115,24 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
+        /// Risolve i file letti dall'editor EditMap per una richiesta delle sue rotte media, sull'ospite indicato nel percorso
+        /// </summary>
+        /// <param name="hosts">Ospiti registrati dell'editor</param>
+        /// <param name="hostKey">Chiave dell'ospite nel percorso</param>
+        /// <param name="sessionId">Sessione dell'editor, assente per i soli Matroska originali</param>
+        /// <param name="recordIndex">Indice del record</param>
+        /// <returns>Risolutore della richiesta, null se l'ospite o il record non esistono</returns>
+        public static IMediaSourceResolver ResolveEditMapMedia(IEnumerable<IEditMapEditorHost> hosts, string hostKey, Guid? sessionId, int recordIndex)
+        {
+            foreach (IEditMapEditorHost host in hosts)
+            {
+                if (string.Equals(host.EditorHostKey, hostKey, StringComparison.Ordinal))
+                    return host.ResolveEditorMedia(sessionId ?? Guid.Empty, recordIndex);
+            }
+            return null;
+        }
+
+        /// <summary>
         /// Serve il contenuto di un allegato di un record metadata, per mostrarne l'anteprima
         /// </summary>
         /// <param name="orchestrator">Orchestratore che possiede i record metadata</param>

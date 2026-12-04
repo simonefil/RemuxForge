@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
@@ -169,6 +170,7 @@ namespace RemuxForge.Web
             builder.Services.AddSingleton(new AudioEnvelopeExtractor(ffmpegPath, ffprobePath));
             builder.Services.AddSingleton<StaticAssetVersionService>();
             builder.Services.AddSingleton<MergeOrchestrator>();
+            builder.Services.AddSingleton<IEditMapEditorHost>(provider => provider.GetRequiredService<MergeOrchestrator>());
             builder.Services.AddSingleton<SplitOrchestrator>();
             builder.Services.AddSingleton<MetadataOrchestrator>();
             builder.Services.AddSingleton<VideoToMkvOrchestrator>();
@@ -224,14 +226,14 @@ namespace RemuxForge.Web
                     MemoryReleaseScheduler.ExitWork();
                 }
             });
-            app.MapGet("/api/edit-map-preview/{recordIndex:int}/{side}/{frameIndex:int}", (int recordIndex, string side, int frameIndex, int width, int height, int? count, Guid? sessionId, HttpContext context, MergeOrchestrator orchestrator, VideoFrameAccessService frameAccess) =>
+            app.MapGet("/api/edit-map-preview/{host}/{recordIndex:int}/{side}/{frameIndex:int}", (string host, int recordIndex, string side, int frameIndex, int width, int height, int? count, Guid? sessionId, HttpContext context, [FromServices] IEnumerable<IEditMapEditorHost> hosts, VideoFrameAccessService frameAccess) =>
             {
-                IMediaSourceResolver resolver = sessionId.HasValue ? orchestrator.ResolveEditorMedia(sessionId.Value, recordIndex) : orchestrator;
+                IMediaSourceResolver resolver = MediaEndpoints.ResolveEditMapMedia(hosts, host, sessionId, recordIndex);
                 return resolver == null ? Task.FromResult<IResult>(Results.NotFound()) : MediaEndpoints.ServePreview(resolver, recordIndex, side, frameIndex, width, height, count, context, frameAccess);
             });
-            app.MapGet("/api/edit-map-audio/{recordIndex:int}/{side}", (int recordIndex, string side, int trackId, double durationMs, string mode, string quality, Guid? sessionId, HttpContext context, MergeOrchestrator orchestrator, AudioEnvelopeExtractor audioExtractor, VideoFrameAccessService frameAccess) =>
+            app.MapGet("/api/edit-map-audio/{host}/{recordIndex:int}/{side}", (string host, int recordIndex, string side, int trackId, double durationMs, string mode, string quality, Guid? sessionId, HttpContext context, [FromServices] IEnumerable<IEditMapEditorHost> hosts, AudioEnvelopeExtractor audioExtractor, VideoFrameAccessService frameAccess) =>
             {
-                IMediaSourceResolver resolver = sessionId.HasValue ? orchestrator.ResolveEditorMedia(sessionId.Value, recordIndex) : orchestrator;
+                IMediaSourceResolver resolver = MediaEndpoints.ResolveEditMapMedia(hosts, host, sessionId, recordIndex);
                 return resolver == null ? Task.FromResult<IResult>(Results.NotFound()) : MediaEndpoints.ServeAudioTimeline(resolver, recordIndex, side, trackId, durationMs, mode, quality, context, audioExtractor, frameAccess);
             });
             app.MapGet("/api/split-preview/{recordIndex:int}/{side}/{frameIndex:int}", (int recordIndex, string side, int frameIndex, int width, int height, int? count, Guid? sessionId, HttpContext context, SplitOrchestrator orchestrator, VideoFrameAccessService frameAccess) =>
