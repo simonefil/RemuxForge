@@ -34,10 +34,10 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="effectiveSubDelayMs">Ritardo sottotitoli effettivo (sync + globale + manuale)</param>
         /// <param name="stretchFactor">Fattore di stretch dei sottotitoli, vuoto se assente</param>
         /// <param name="mkvExtractPath">Percorso di mkvextract</param>
-        /// <param name="tempFolder">Cartella dei temporanei</param>
+        /// <param name="folder">Cartella in cui scrivere l'XML</param>
         /// <param name="chaptersFile">XML scritto, vuoto se il lang non ha capitoli (C8)</param>
         /// <returns>True se si può procedere; false con il record già in errore</returns>
-        public bool Build(FileProcessingRecord record, PipelineRecordMedia media, long sourceDurationNs, int effectiveSubDelayMs, string stretchFactor, string mkvExtractPath, string tempFolder, out string chaptersFile)
+        public bool Build(FileProcessingRecord record, PipelineRecordMedia media, long sourceDurationNs, int effectiveSubDelayMs, string stretchFactor, string mkvExtractPath, string folder, out string chaptersFile)
         {
             chaptersFile = "";
             ConsoleHelper.Write(LogSection.Merge, LogLevel.Phase, AppText.T("remux.langChapters.start"));
@@ -77,7 +77,7 @@ namespace RemuxForge.Core.Pipeline
             if (mapped.Count == 0)
                 return true;
 
-            chaptersFile = Path.Combine(tempFolder, "remuxforge-lang-chapters-" + Guid.NewGuid().ToString("N") + ".xml");
+            chaptersFile = Path.Combine(folder, "remuxforge-lang-chapters-" + Guid.NewGuid().ToString("N") + ".xml");
             ChapterTimelineService.WriteXmlFile(mapped, chaptersFile);
             return true;
         }

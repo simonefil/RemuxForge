@@ -13,7 +13,7 @@ namespace RemuxForge.Core.Pipeline
 {
     /// <summary>
     /// Prepara i sottotitoli esterni di un episodio per il mux. Quelli sulla base del Lang seguono EditMap e canvas come le
-    /// tracce Lang, lavorando su temporanei; il file dell'utente non si scrive mai
+    /// tracce Lang, lavorando su copie nella cartella del chiamante; il file dell'utente non si scrive mai
     /// </summary>
     public class PipelineExternalSubtitlePreparer
     {
@@ -48,14 +48,14 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="media">Matroska dell'elaborazione, per la geometria del canvas</param>
         /// <param name="options">Opzioni operative</param>
         /// <param name="ffmpegPath">Percorso ffmpeg per il canvas rewrite</param>
-        /// <param name="processedFiles">Temporanei riscritti per ID negativo, da cancellare a fine mux</param>
+        /// <param name="folder">Cartella in cui scrivere i sottotitoli riscritti</param>
+        /// <param name="processedFiles">File riscritti per ID negativo</param>
         /// <param name="prepared">Sottotitoli pronti per il comando</param>
         /// <returns>False se un sottotitolo non entra nel mux: il record è in errore con il motivo</returns>
-        public bool Prepare(FileProcessingRecord record, PipelineRecordMedia media, Options options, string ffmpegPath, Dictionary<int, string> processedFiles, List<MergeExternalSubtitle> prepared)
+        public bool Prepare(FileProcessingRecord record, PipelineRecordMedia media, Options options, string ffmpegPath, string folder, Dictionary<int, string> processedFiles, List<MergeExternalSubtitle> prepared)
         {
             bool applyEditMap = record.DeepAnalysisApplied && record.DeepAnalysisMap != null && record.DeepAnalysisMap.Operations.Count > 0;
-            string tempFolder = AppSettingsService.Instance.GetTempFolder();
-            SubtitleTimelineEditService timeline = new SubtitleTimelineEditService(ffmpegPath, tempFolder, AppSettingsService.Instance.Settings.Advanced.SubtitleEdit.FfmpegTimeoutMs, options.MkvMergePath, this._toolPathResolver);
+            SubtitleTimelineEditService timeline = new SubtitleTimelineEditService(ffmpegPath, folder, AppSettingsService.Instance.Settings.Advanced.SubtitleEdit.FfmpegTimeoutMs, options.MkvMergePath, this._toolPathResolver);
             List<TrackInfo> tracks = new List<TrackInfo>();
             List<TrackInfo> rewritten = new List<TrackInfo>();
             string label = Path.GetFileNameWithoutExtension(record.SourceFilePath);
@@ -83,8 +83,8 @@ namespace RemuxForge.Core.Pipeline
                     }
                     else
                     {
-                        // Il canvas rewrite lavora su un temporaneo: il testo in UTF-8, le immagini in copia
-                        file = Path.Combine(tempFolder, label + "_ext_" + Guid.NewGuid().ToString("N").Substring(0, 8) + Path.GetExtension(subtitle.FilePath).ToLowerInvariant());
+                        // Il canvas rewrite lavora su una copia: il testo in UTF-8, le immagini in copia
+                        file = Path.Combine(folder, label + "_ext_" + Guid.NewGuid().ToString("N").Substring(0, 8) + Path.GetExtension(subtitle.FilePath).ToLowerInvariant());
                         if (subtitle.IsText)
                             File.WriteAllText(file, subtitle.ReadText(), new UTF8Encoding(false));
                         else
@@ -120,7 +120,7 @@ namespace RemuxForge.Core.Pipeline
             }
 
             if (options.SubtitleCanvasRewrite && rewritten.Count > 0)
-                new SubtitleCanvasRewriteService(this._toolPathResolver).ProcessImportedSubtitles(record, media, rewritten, processedFiles, options, ffmpegPath, tempFolder);
+                new SubtitleCanvasRewriteService(this._toolPathResolver).ProcessImportedSubtitles(record, media, rewritten, processedFiles, options, ffmpegPath, folder);
 
             foreach (TrackInfo track in tracks)
             {
