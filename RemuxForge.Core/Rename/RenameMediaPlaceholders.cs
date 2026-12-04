@@ -34,6 +34,12 @@ namespace RemuxForge.Core.Rename
         public const string SUB_LANGS = "SubLangs";
 
         /// <summary>
+        /// Valore di un segnaposto che si conosce solo dal file scritto: carattere valido nei nomi di ogni sistema, che l'anteprima mostra
+        /// con un testo al suo posto
+        /// </summary>
+        public const char PENDING = '\uE000';
+
+        /// <summary>
         /// Separatore delle lingue
         /// </summary>
         private const string LANGUAGE_SEPARATOR = "-";
@@ -88,7 +94,7 @@ namespace RemuxForge.Core.Rename
 
         /// <summary>
         /// Valore di un segnaposto tecnico. I dati possono venire da MediaInfo o essere quelli attesi di un file non ancora scritto: il
-        /// formato HDR si conosce solo da una traccia video letta con MediaInfo
+        /// formato HDR si conosce solo da una traccia video letta con MediaInfo e, su una traccia attesa senza quei dati, vale PENDING
         /// </summary>
         /// <param name="tag">Contenuto del tag senza parentesi</param>
         /// <param name="info">Dati letti con MediaInfo o attesi</param>
@@ -101,8 +107,8 @@ namespace RemuxForge.Core.Rename
 
             value = "";
             if (tag == HDR && video != null && video.MediaInfoType.Length == 0)
-                return false;
-            if (tag == RESOLUTION)
+                value = PENDING.ToString();
+            else if (tag == RESOLUTION)
                 value = video != null && GetRaw(video, "Height").Length > 0 ? GetRaw(video, "Height") + "p" : "";
             else if (tag == VIDEO_CODEC)
                 value = video != null ? video.Format : "";

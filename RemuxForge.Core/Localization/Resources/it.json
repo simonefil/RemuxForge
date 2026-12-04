@@ -4292,6 +4292,7 @@
   "web.toolbox.cards.project.description": "Dai file di partenza al file finale",
   "web.toolbox.project.ready": "Progetto pronto. Crea un progetto o aprine uno.",
   "web.toolbox.project.stopRequested": "Stop richiesto: la lettura di file e tracce o il giro in corso si ferma",
+  "web.toolbox.project.renamePending": "calcolato a fine giro",
   "web.toolbox.project.created": "Progetto creato",
   "web.toolbox.project.opened": "Progetto aperto: {0}",
   "web.toolbox.project.deleted": "Progetto eliminato: {0}",

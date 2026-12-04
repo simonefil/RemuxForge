@@ -422,7 +422,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Anteprima della rinomina sui file attesi: la pila salvata e, in coda, il metodo che si sta impostando, entrambi con i valori
         /// correnti dell'abbinamento al catalogo del Project. I segnaposto tecnici vengono dalla tabella del risultato: tracce tenute
         /// dell'episodio con la loro conversione, video del Source o del profilo di ricodifica. Il formato HDR del video copiato viene dal
-        /// Source letto con MediaInfo: la lettura avviene in background e, finché non finisce, il segnaposto resta scritto
+        /// Source letto con MediaInfo, in background; finché la lettura non finisce, e sempre con la ricodifica, vale
+        /// RenameMediaPlaceholders.PENDING e lo calcola la rinomina sul file finito
         /// </summary>
         /// <returns>Una riga per file atteso, nell'ordine degli episodi</returns>
         public List<RenamePreviewItem> RenamePreview()
