@@ -455,7 +455,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     /// <summary>
     /// Lang del Project: file o cartella e impostazioni dei suoi pannelli di Preparazione
     /// </summary>
-    public class ProjectLang
+    public class ProjectLang : IRemuxLangSettings
     {
         #region Costruttore
 
@@ -582,9 +582,17 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <returns>True se l'audio della Lang va convertito</returns>
         public bool RequiresAudioConversion()
         {
-            bool sourceFill = this.AudioSourceFillThresholdMs > 0 || !string.IsNullOrEmpty(this.AudioSourceFillLanguage) || this.AudioSourceFillStart ||
-                this.AudioSourceFillEnd || this.AudioSourceFillInsertSilence || this.AudioSourceFillGainDb != 0;
-            return this.MuxKind == RemuxMuxKind.DeepAnalysis || this.SpeedCorrectionMode != Options.SPEED_CORRECTION_OFF || sourceFill;
+            return this.MuxKind == RemuxMuxKind.DeepAnalysis || this.SpeedCorrectionMode != Options.SPEED_CORRECTION_OFF || IRemuxLangSettings.HasSourceFill(this);
+        }
+
+        /// <summary>
+        /// Cambia il tipo di sincronizzazione e toglie i campi che il nuovo tipo non usa
+        /// </summary>
+        /// <param name="kind">Tipo di sincronizzazione</param>
+        public void SetMuxKind(RemuxMuxKind kind)
+        {
+            this.MuxKind = kind;
+            IRemuxLangSettings.ResetIncompatibleSynchronization(this, kind != RemuxMuxKind.Simple);
         }
 
         #endregion
@@ -725,7 +733,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 Review = TranslationPhaseModels.DEFAULT_REASONING_EFFORT
             };
             this.MaxParallelFiles = TranslationTaskOptions.DEFAULT_PARALLEL_FILES;
-            this.GlossaryFileName = "";
+            this.Glossary = null;
             this.GlossaryContent = null;
             this.FileEncodings = new Dictionary<string, string>();
             this.TaskId = "";
@@ -761,9 +769,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         public int MaxParallelFiles { get; set; }
 
         /// <summary>
-        /// Nome del glossario caricato, vuoto senza caricamento
+        /// Glossario caricato: nome del file e voci lette, null senza caricamento
         /// </summary>
-        public string GlossaryFileName { get; set; }
+        public ImportedGlossaryInfo Glossary { get; set; }
 
         /// <summary>
         /// Byte del glossario caricato, null senza caricamento
@@ -771,7 +779,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public byte[] GlossaryContent { get; set; }
 
         /// <summary>
-        /// Codifica scelta per un sottotitolo che non è UTF-8, per percorso
+        /// Codifica scelta per il sottotitolo di un episodio che non è UTF-8, per episodio
         /// </summary>
         public Dictionary<string, string> FileEncodings { get; set; }
 

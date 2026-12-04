@@ -2,7 +2,9 @@ using RemuxForge.Core.MediaCatalog;
 using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace RemuxForge.Core.Toolbox.Projects
 {
@@ -58,6 +60,20 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Modello del titolo del segmento
         /// </summary>
         public string TitleTemplate { get; set; } = "";
+
+        /// <summary>
+        /// Titolo abbinato con l'anno fra parentesi, se noto
+        /// </summary>
+        [JsonIgnore]
+        public string Title
+        {
+            get
+            {
+                string title = this.Movie != null ? this.Movie.Title : this.Series?.Title ?? "";
+                int? year = this.Movie != null ? this.Movie.Year : this.Series?.Year;
+                return title + (year.HasValue ? " (" + year.Value.ToString(CultureInfo.InvariantCulture) + ")" : "");
+            }
+        }
 
         #endregion
 
@@ -118,12 +134,59 @@ namespace RemuxForge.Core.Toolbox.Projects
             foreach (ProjectCatalogRow row in this.Rows)
             {
                 string path = row.ElementId.Length > 0 ? pathOf(row.ElementId) : "";
-                List<MediaCatalogEpisode> episodes = row.Episodes.Where(index => index >= 0 && index < this.Episodes.Count).Select(index => this.Episodes[index]).ToList();
+                List<MediaCatalogEpisode> episodes = this.EpisodesAt(row);
                 if (path.Length > 0 || episodes.Count > 0)
                     rows.Add(new MediaCatalogMatchRow(path, episodes));
             }
 
             return new MediaCatalogMatch(this.Provider, this.Series, rows);
+        }
+
+        /// <summary>
+        /// Episodi del catalogo abbinati a un episodio del Project
+        /// </summary>
+        /// <param name="elementId">Episodio del Project</param>
+        /// <returns>Episodi, vuoto senza abbinamento o per un film</returns>
+        public List<MediaCatalogEpisode> EpisodesOf(string elementId)
+        {
+            ProjectCatalogRow row = this.Rows.Find(item => item.ElementId == elementId);
+            return row != null ? this.EpisodesAt(row) : new List<MediaCatalogEpisode>();
+        }
+
+        /// <summary>
+        /// True se l'episodio del Project riceve dati dal catalogo
+        /// </summary>
+        /// <param name="elementId">Episodio del Project</param>
+        /// <returns>True se abbinato</returns>
+        public bool IsMatched(string elementId)
+        {
+            return this.Movie != null ? this.MovieElementId == elementId : this.EpisodesOf(elementId).Count > 0;
+        }
+
+        /// <summary>
+        /// Valori dei segnaposto del metodo Catalogo della rinomina per un episodio del Project
+        /// </summary>
+        /// <param name="elementId">Episodio del Project</param>
+        /// <returns>Valori per nome del segnaposto, null senza abbinamento</returns>
+        public Dictionary<string, string> RenameValues(string elementId)
+        {
+            if (!this.IsMatched(elementId))
+                return null;
+            return this.Movie != null ? MediaCatalogPlaceholders.FromMovie(this.Movie) : MediaCatalogPlaceholders.FromEpisodes(this.Series, this.EpisodesOf(elementId));
+        }
+
+        #endregion
+
+        #region Metodi privati
+
+        /// <summary>
+        /// Episodi di una riga, senza gli indici che non esistono più
+        /// </summary>
+        /// <param name="row">Riga</param>
+        /// <returns>Episodi</returns>
+        private List<MediaCatalogEpisode> EpisodesAt(ProjectCatalogRow row)
+        {
+            return row.Episodes.Where(index => index >= 0 && index < this.Episodes.Count).Select(index => this.Episodes[index]).ToList();
         }
 
         #endregion

@@ -6,14 +6,7 @@
         <div class="rf-panel-body split-input-body">
             <div class="metadata-toolbar">
                 <div class="metadata-toolbar-row metadata-toolbar-main-row">
-                    <div class="metadata-toolbar-field metadata-toolbar-preset-field">
-                        <RadzenLabel class="metadata-toolbar-label" Text="@AppText.T("web.metadata.presetLabel")" Component="MetadataToolbarPreset" />
-                        <RadzenDropDown TValue="string" Name="MetadataToolbarPreset" class="metadata-preset-select" Data="@PresetFiles" Value="@(string.IsNullOrEmpty(Options.Metadata.PresetPath) ? null : Options.Metadata.PresetPath)"
-                                        Change="@((object value) => OnPresetChanged.InvokeAsync(value as string ?? ""))" AllowClear="true" Placeholder="@AppText.T("web.metadata.noPreset")">
-                            <Template Context="file">@System.IO.Path.GetFileNameWithoutExtension((string)file)</Template>
-                            <ValueTemplate Context="file">@System.IO.Path.GetFileNameWithoutExtension((string)file)</ValueTemplate>
-                        </RadzenDropDown>
-                    </div>
+                    <MetadataPresetPanelComponent Context="@_presetContext" />
                     <div class="metadata-toolbar-field metadata-toolbar-path-field">
                         <RadzenLabel class="metadata-toolbar-label" Text="@AppText.T("web.metadata.toolbar.inputPath")" Component="MetadataToolbarSource" />
                         <span class="metadata-path-control">
@@ -335,6 +328,20 @@
     private string GetOutputPolicyValue()
     {
         return this.OutputPolicyValueProvider != null ? this.OutputPolicyValueProvider() : "overwrite";
+    }
+
+    /// <summary>
+    /// Contesto della scelta del preset su preset, percorso e callback della card
+    /// </summary>
+    private CardPanelContext _presetContext;
+
+    /// <summary>
+    /// Prepara il contesto della scelta del preset
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        this._presetContext = CardPanelContext.ForMetadata(() => this.PresetFiles ?? new List<string>(), () => this.Options.Metadata.PresetPath,
+            path => this.OnPresetChanged.InvokeAsync(path));
     }
 
     /// <summary>

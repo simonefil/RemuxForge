@@ -35,21 +35,23 @@ else
     [Parameter] public string Placeholder { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public Func<bool> IsReadOnly { get; set; }
+    /// <summary>Lingue fra cui scegliere, null per tutte quelle del catalogo</summary>
+    [Parameter] public List<string> Choices { get; set; }
     private bool IsBlocked => Disabled || (IsReadOnly?.Invoke() ?? false);
     private sealed record LanguageItem(string Code, string Label);
     // Il catalogo selezionabile è quello ridotto del Core. I codici già impostati fuori elenco restano nei Data,
     // altrimenti Radzen non li risolve: niente chip, e al primo cambio sparirebbero dal valore. Le risorse sono esclusivamente presentazione.
-    // Il riferimento resta stabile finché non cambiano i codici fuori elenco: a ogni Data nuovo Radzen azzera la selezione
+    // Il riferimento resta stabile finché non cambiano le scelte o i codici fuori elenco: a ogni Data nuovo Radzen azzera la selezione
     // e la ricerca nella vista filtrata, perdendo i valori che il filtro attivo nasconde.
     private List<LanguageItem> Catalog { get; set; } = new List<LanguageItem>();
     private string _catalogExtraCodes;
     protected override void OnParametersSet()
     {
-        List<string> selectable = LanguageValidator.GetSelectable();
+        List<string> selectable = Choices ?? LanguageValidator.GetSelectable();
         List<string> extra = (Multiple ? Values ?? new List<string>() : new List<string> { Value })
             .Where(code => !string.IsNullOrEmpty(code) && !selectable.Contains(code, StringComparer.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        string extraCodes = string.Join(",", extra);
+        string extraCodes = string.Join(",", Choices ?? new List<string>()) + "|" + string.Join(",", extra);
         if (extraCodes == _catalogExtraCodes) return;
         _catalogExtraCodes = extraCodes;
         Catalog = selectable.Concat(extra).Select(code => new LanguageItem(code, Presentation(code))).ToList();

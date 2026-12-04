@@ -1,6 +1,5 @@
 @using RemuxForge.Core.Ai
 @using RemuxForge.Core.Toolbox.SubtitleTranslation
-@using RemuxForge.Web.Services.Toolbox
 @inherits AppDialogContentBase
 @inject NotificationService NotificationService
 @inject OpenAiResponsesClient ResponsesClient
@@ -77,9 +76,9 @@
     #region Parametri
 
     /// <summary>
-    /// Orchestratore della card
+    /// Contesto del pannello Traduzione
     /// </summary>
-    [Parameter] public SubtitleTranslationOrchestrator Orchestrator { get; set; }
+    [Parameter] public PanelContext Context { get; set; }
 
     #endregion
 
@@ -146,19 +145,18 @@
             this._models = new List<AiModelInfo>();
         }
 
-        TranslationTask task = this.Orchestrator.CurrentTask;
-        TranslationJob job = this.Orchestrator.Job;
-        TranslationPhaseModels phaseModels = job != null ? job.Models : task.Models;
-        TranslationPhaseModels phaseEfforts = job != null ? job.ReasoningEfforts : task.ReasoningEfforts;
-        string[] models = new string[] { task.Models.Analysis, phaseModels.Translation, phaseModels.Review };
-        string[] efforts = new string[] { task.ReasoningEfforts.Analysis, phaseEfforts.Translation, phaseEfforts.Review };
-        this._parallelFiles = task.Options.MaxParallelFiles;
+        bool job = this.Context.JobModels != null;
+        TranslationPhaseModels phaseModels = this.Context.JobModels ?? this.Context.Models;
+        TranslationPhaseModels phaseEfforts = this.Context.JobReasoningEfforts ?? this.Context.ReasoningEfforts;
+        string[] models = new string[] { this.Context.Models.Analysis, phaseModels.Translation, phaseModels.Review };
+        string[] efforts = new string[] { this.Context.ReasoningEfforts.Analysis, phaseEfforts.Translation, phaseEfforts.Review };
+        this._parallelFiles = this.Context.MaxParallelFiles;
 
         // Le tendine partono dai valori del lavoro, vuote se il passo non ha ancora un modello o se l'accesso non offre il suo
         for (int i = 0; i < s_phases.Length; i++)
         {
             AiModelInfo model = this._models.Find(m => m.Id == models[i]);
-            this._locked[i] = job != null && i > 0;
+            this._locked[i] = job && i > 0;
             this._phaseModels[i] = this._models;
             if (!this._locked[i] && AiModelChoice.IsUnknown(this._models, models[i]))
             {
@@ -229,7 +227,7 @@
             Review = this._selectedEfforts[2] ?? ""
         };
 
-        this.Orchestrator.SetModels(models, efforts, this._parallelFiles);
+        this.Context.SetModels(models, efforts, this._parallelFiles);
         this.CloseDialog(true);
     }
 

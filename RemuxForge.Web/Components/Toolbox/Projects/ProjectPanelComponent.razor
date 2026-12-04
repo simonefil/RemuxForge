@@ -1,0 +1,111 @@
+@using RemuxForge.Core.Toolbox.Projects
+@using RemuxForge.Web.Components.Toolbox.Rename
+@using RemuxForge.Web.Components.Toolbox.SubtitleTranslation
+@inject NotificationService NotificationService
+
+@* Pannello di configurazione di una fase del Project, sui valori salvati del suo input o della sua rifinitura *@
+<div class="rf-project-section">
+    <span>@Title</span>
+</div>
+<div class="rf-project-phase">
+    @if (Context.Kind == ProjectPanelKind.Lang)
+    {
+        <RemuxMuxKindComponent Context="@Context" />
+        <RemuxSynchronizationComponent Context="@Context" OnCropChanged="@CropChanged" />
+        <RemuxSourceFillComponent Context="@Context" @bind-Enabled="_sourceFill" />
+        <RemuxSubtitleCanvasComponent Context="@Context" />
+    }
+    else if (Context.Kind == ProjectPanelKind.Translation)
+    {
+        <SubtitleTranslationPanel Context="@Context" JsModule="@JsModule" />
+    }
+    else if (Context.Kind == ProjectPanelKind.Catalog)
+    {
+        <MediaCatalogPreviewComponent Context="@Context" />
+    }
+    else if (Context.Kind == ProjectPanelKind.Preset)
+    {
+        <MetadataPresetPanelComponent Context="@Context" />
+    }
+    else
+    {
+        <div class="renamer-body">
+            <div class="renamer-file-list">
+                <RadzenTable GridLines="DataGridGridLines.Horizontal">
+                    <RadzenTableHeader>
+                        <RadzenTableHeaderRow>
+                            <RadzenTableHeaderCell>@AppText.T("web.rename.originalName")</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell>@AppText.T("web.rename.newName")</RadzenTableHeaderCell>
+                        </RadzenTableHeaderRow>
+                    </RadzenTableHeader>
+                    <RadzenTableBody>
+                        @foreach (RenamePreviewItem item in Context.RenamePreview())
+                        {
+                            <RadzenTableRow>
+                                <RadzenTableCell><CellText Text="@item.OriginalName" /></RadzenTableCell>
+                                <RadzenTableCell><CellText Text="@(item.Skipped || item.HasError ? item.ErrorMessage : item.NewName)" /></RadzenTableCell>
+                            </RadzenTableRow>
+                        }
+                    </RadzenTableBody>
+                </RadzenTable>
+            </div>
+            <RenameMethodsComponent Context="@Context" OnChanged="@StateHasChanged" />
+        </div>
+    }
+</div>
+
+@code {
+    #region Parametri
+
+    /// <summary>
+    /// Contesto del pannello
+    /// </summary>
+    [Parameter] public ProjectPanelContext Context { get; set; }
+
+    /// <summary>
+    /// Titolo del pannello
+    /// </summary>
+    [Parameter] public string Title { get; set; } = "";
+
+    /// <summary>
+    /// Modulo JS della pagina, per il browser dei file e i dialog
+    /// </summary>
+    [Parameter] public IJSObjectReference JsModule { get; set; }
+
+    #endregion
+
+    #region Variabili di classe
+
+    /// <summary>
+    /// Riempimento dal Source acceso: resta acceso anche con i campi ancora vuoti
+    /// </summary>
+    private bool _sourceFill;
+
+    #endregion
+
+    #region Metodi protetti
+
+    /// <summary>
+    /// Il riempimento parte acceso se la Lang ne ha uno salvato
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        this._sourceFill = this.Context.Kind == ProjectPanelKind.Lang && IRemuxLangSettings.HasSourceFill(this.Context.Sync);
+    }
+
+    #endregion
+
+    #region Metodi privati
+
+    /// <summary>
+    /// Ritaglio modificato: un valore non valido resta salvato e si segnala con un toast
+    /// </summary>
+    /// <param name="change">Campo e suo errore di formato, null se il valore è valido</param>
+    private void CropChanged((string Field, PipelineInitializationIssue Issue) change)
+    {
+        if (change.Issue != null)
+            ToolboxPageBase.Toast(this.NotificationService, NotificationSeverity.Error, this.Title, change.Issue.Message);
+    }
+
+    #endregion
+}

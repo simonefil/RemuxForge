@@ -203,27 +203,7 @@
                                 }
                                 else
                                 {
-                                    <RadzenTable GridLines="DataGridGridLines.Horizontal" class="metadata-preview-table">
-                                        <RadzenTableHeader>
-                                            <RadzenTableHeaderRow>
-                                                <RadzenTableHeaderCell>@AppText.T("web.metadata.presetDialog.previewTarget")</RadzenTableHeaderCell>
-                                                <RadzenTableHeaderCell>@AppText.T("web.metadata.mapped.field")</RadzenTableHeaderCell>
-                                                <RadzenTableHeaderCell>@AppText.T("web.metadata.presetDialog.previewBefore")</RadzenTableHeaderCell>
-                                                <RadzenTableHeaderCell>@AppText.T("web.metadata.presetDialog.previewAfter")</RadzenTableHeaderCell>
-                                            </RadzenTableHeaderRow>
-                                        </RadzenTableHeader>
-                                        <RadzenTableBody>
-                                            @foreach (MkvMetadataChange change in GetSelectedRuleChanges())
-                                            {
-                                                <RadzenTableRow>
-                                                    <RadzenTableCell>@(!string.IsNullOrEmpty(change.TrackSelector) ? change.TrackSelector : AppText.T("web.metadata.mapped.general"))</RadzenTableCell>
-                                                    <RadzenTableCell>@(!string.IsNullOrEmpty(change.FieldKey) ? change.FieldKey : MetadataPresetUiHelper.GetOperationTypeLabel(change.OperationType))</RadzenTableCell>
-                                                    <RadzenTableCell class="metadata-preview-before">@change.BeforeValue</RadzenTableCell>
-                                                    <RadzenTableCell class="metadata-preview-after">@(!string.IsNullOrEmpty(change.AfterValue) ? change.AfterValue : change.Message)</RadzenTableCell>
-                                                </RadzenTableRow>
-                                            }
-                                        </RadzenTableBody>
-                                    </RadzenTable>
+                                    <MetadataChangesTableComponent Changes="@GetSelectedRuleChanges()" />
                                 }
                             }
                         </div>
@@ -833,7 +813,6 @@
     private void EvaluatePreview()
     {
         MkvMetadataRecord source = null;
-        MkvMetadataRecord clone;
         MkvMetadataOutputPolicy policy;
 
         this._previewResult = null;
@@ -856,16 +835,9 @@
 
         try
         {
-            // Valuta su una copia: l'anteprima non deve toccare il record della griglia,
-            // e i tag sono quelli gia' letti dallo scan, senza rilanciare mkvextract dal dialog
+            // I tag sono quelli gia' letti dallo scan, senza rilanciare mkvextract dal dialog
             policy = this.Options != null && this.Options.Metadata != null ? this.Options.Metadata.OutputPolicy : MkvMetadataOutputPolicy.Overwrite;
-            clone = new MkvMetadataRecord();
-            clone.InputFile = source.InputFile;
-            clone.RelativeFolder = source.RelativeFolder;
-            clone.OriginalFileInfo = MetadataModelCloner.CloneFileInfo(source.OriginalFileInfo);
-            clone.FileInfo = MetadataModelCloner.CloneFileInfo(clone.OriginalFileInfo);
-            new MetadataPipelineEvaluator().AnalyzeRecord(clone, this._preset, policy);
-            this._previewResult = clone;
+            this._previewResult = new MetadataPipelineEvaluator().Preview(source, this._preset, policy);
         }
         catch (Exception ex)
         {

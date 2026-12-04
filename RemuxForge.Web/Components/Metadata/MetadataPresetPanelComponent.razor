@@ -1,0 +1,65 @@
+@* Preset Metadata scelto dalla libreria per nome e, dove il pannello li ha, anteprima delle sue modifiche sui file *@
+<div class="metadata-toolbar-field metadata-toolbar-preset-field">
+    <RadzenLabel class="metadata-toolbar-label" Text="@AppText.T("web.metadata.presetLabel")" Component="@Context.FieldName("MetadataToolbarPreset")" />
+    <RadzenDropDown TValue="string" Name="@Context.FieldName("MetadataToolbarPreset")" class="@(PresetMissing ? "metadata-preset-select rf-project-invalid" : "metadata-preset-select")" Data="@PresetChoices"
+                    Value="@(string.IsNullOrEmpty(Context.PresetName) ? null : Context.PresetName)" Change="@((object value) => Context.SetPresetAsync(value as string ?? ""))"
+                    AllowClear="true" Placeholder="@AppText.T("web.metadata.noPreset")" Disabled="@Context.Disabled" />
+</div>
+@if (Context.PresetPreviewFiles is List<MkvMetadataRecord> files && !string.IsNullOrEmpty(Context.PresetName) && !PresetMissing)
+{
+    MkvMetadataRecord source = files.Find(file => file.InputFile == _previewFile) ?? files.FirstOrDefault();
+    <div class="form-row">
+        <RadzenLabel class="form-label" Text="@AppText.T("web.metadata.presetDialog.previewFile")" Component="@Context.FieldName("MetadataPresetPreviewFile")" />
+        <RadzenDropDown TValue="string" Name="@Context.FieldName("MetadataPresetPreviewFile")" Data="@files.ConvertAll(file => file.InputFile)" Value="@source?.InputFile"
+                        Change="@((object value) => _previewFile = value as string ?? "")">
+            <Template Context="file">@System.IO.Path.GetFileName((string)file)</Template>
+            <ValueTemplate Context="file">@System.IO.Path.GetFileName((string)file)</ValueTemplate>
+        </RadzenDropDown>
+    </div>
+    @if (source != null)
+    {
+        string error = "";
+        MkvMetadataRecord preview = null;
+        try
+        {
+            preview = Context.PreviewPreset(source);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException || ex is System.Text.Json.JsonException || ex is InvalidOperationException || ex is ArgumentException)
+        {
+            error = ex.Message;
+        }
+        @if (preview == null)
+        {
+            <RadzenText TextStyle="TextStyle.Caption" class="rf-remux-error" role="alert">@error</RadzenText>
+        }
+        else
+        {
+            <div class="metadata-preview-summary">
+                <span>@AppText.Count("web.metadata.presetDialog.previewTotals", preview.MatchCount, AppText.Count("web.metadata.presetDialog.changeCount", preview.ChangeCount))</span>
+            </div>
+            <MetadataChangesTableComponent Changes="@preview.Changes" />
+        }
+    }
+}
+
+@code {
+    /// <summary>
+    /// Contesto del pannello
+    /// </summary>
+    [Parameter] public PanelContext Context { get; set; }
+
+    /// <summary>
+    /// File mostrato nell'anteprima, il primo finché non se ne sceglie un altro
+    /// </summary>
+    private string _previewFile = "";
+
+    /// <summary>
+    /// True se il preset scelto non è più nella libreria
+    /// </summary>
+    private bool PresetMissing => !string.IsNullOrEmpty(Context.PresetName) && !Context.PresetNames.Contains(Context.PresetName);
+
+    /// <summary>
+    /// Preset fra cui scegliere: quelli della libreria e, se non c'è più, quello scelto
+    /// </summary>
+    private List<string> PresetChoices => PresetMissing ? Context.PresetNames.Prepend(Context.PresetName).ToList() : Context.PresetNames;
+}

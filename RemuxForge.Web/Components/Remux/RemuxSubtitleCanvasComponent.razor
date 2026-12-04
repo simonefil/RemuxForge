@@ -1,20 +1,19 @@
 @using System.Threading.Tasks
 
-<RemuxFieldComponent Label="@AppText.T("web.config.toggle.subtitleCanvasRewrite")" Field="SubtitleCanvasRewrite" HelpKey="subCanvas" Note="@(VisualAnalysis ? "" : AppText.T("web.remux.canvasRequirement"))"><RadzenSwitch TValue="bool" Name="SubtitleCanvasRewrite" Value="@O.SubtitleCanvasRewrite" Change="ChangeCanvas" Disabled="@(Disabled || !VisualAnalysis)" /></RemuxFieldComponent>
+@if (Context.CanvasState != PanelFieldState.Absent)
+{
+    <RemuxFieldComponent Label="@AppText.T("web.config.toggle.subtitleCanvasRewrite")" Field="SubtitleCanvasRewrite" Component="@Context.FieldName("SubtitleCanvasRewrite")" HelpKey="subCanvas" Note="@(Context.CanvasState == PanelFieldState.Editable ? "" : AppText.T("web.remux.canvasRequirement"))"><RadzenSwitch TValue="bool" Name="@Context.FieldName("SubtitleCanvasRewrite")" Value="@Context.Sync.SubtitleCanvasRewrite" Change="ChangeCanvas" Disabled="@(Context.Disabled || Context.CanvasState != PanelFieldState.Editable)" /></RemuxFieldComponent>
+}
 
 @code {
-    [Parameter] public RemuxConfigurationDraft Draft { get; set; }
-    [Parameter] public bool Disabled { get; set; }
-    [Parameter] public Func<bool> IsReadOnly { get; set; }
+    [Parameter] public PanelContext Context { get; set; }
     /// <summary>Adattamento del canvas modificato: l'ospite rivalida la sezione</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
-    private Options O => Draft.Options;
-    private bool VisualAnalysis => O.FrameSync || O.DeepAnalysis;
 
     private async Task ChangeCanvas(bool value)
     {
-        if (IsReadOnly?.Invoke() ?? false) return;
-        this.O.SubtitleCanvasRewrite = value;
+        if (Context.ReadOnly) return;
+        this.Context.EditSync(settings => settings.SubtitleCanvasRewrite = value);
         await this.OnChanged.InvokeAsync();
     }
 }

@@ -8,7 +8,7 @@ namespace RemuxForge.Core.Models
     /// <summary>
     /// Opzioni da riga di comando: parsing e validazione dei parametri CLI
     /// </summary>
-    public class Options
+    public class Options : IRemuxLangSettings
     {
         #region Costruttore
 

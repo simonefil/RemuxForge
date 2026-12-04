@@ -61,6 +61,7 @@ namespace RemuxForge.Web.Components.Remux
         private IEnumerable<string> ProfileNames => AppSettingsService.Instance.Settings.EncodingProfiles.Select(p => p.Name);
         private string GainMode => this.O.AudioPeakNormalize ? "peak" : this.O.AudioFixedGain ? "fixed" : "none";
         private List<RemuxPreset> _presets;
+        private CardPanelContext _syncContext;
         private List<PipelineInitializationIssue> _errors = new List<PipelineInitializationIssue>();
         private string _presetToLoad = "", _presetError = "";
         private int _section;
@@ -83,6 +84,7 @@ namespace RemuxForge.Web.Components.Remux
         protected override void OnInitialized()
         {
             this.Draft = new RemuxConfigurationDraft(this.Options, this.MuxKind, this.PresetName, this.TrackUiState, this.PreviewRequest, this.PreviewSnapshot);
+            this._syncContext = CardPanelContext.ForRemux(this.Draft, () => this.EditingLocked, () => this.CannotEdit);
             if (this.HostOptions != null)
             {
                 this.HostOptions.CanClose = () => Task.FromResult(!this._applying);
@@ -120,7 +122,7 @@ namespace RemuxForge.Web.Components.Remux
             }
         }
 
-        private void SyncSourceFill() => this._sourceFill = RemuxSourceFillComponent.HasSourceFill(this.O);
+        private void SyncSourceFill() => this._sourceFill = IRemuxLangSettings.HasSourceFill(this.O);
 
         // Gli errori di inventario hanno già un riquadro per file nella sezione File
         public IEnumerable<PipelineInitializationIssue> FieldErrors(string field) => this._errors.Where(e => e.Field == field && !string.IsNullOrEmpty(field) &&
@@ -504,7 +506,7 @@ namespace RemuxForge.Web.Components.Remux
             this.O.AudioDownsample24To16 = false;
             this.ChangeGainMode("none");
             this._sourceFill = false;
-            RemuxSourceFillComponent.Clear(this.O);
+            IRemuxLangSettings.ClearSourceFill(this.O);
         });
 
         /// <summary>Sovrascrivere il sorgente e scrivere in una cartella si escludono: attivare la sovrascrittura svuota la destinazione</summary>

@@ -1,0 +1,157 @@
+@using RemuxForge.Core.Toolbox.SubtitleTranslation
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+
+@* Impostazioni di un lavoro di traduzione: nome, revisione AI, glossario caricato e, dove il pannello li comanda, codifica dei
+   sottotitoli, caricamento del glossario e modelli *@
+<div class="rf-tool-options">
+    <div class="rf-tool-options-row">
+        <div class="rf-tool-field">
+            <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.subtitleTranslation.name")" Component="@Context.FieldName("TranslationName")" />
+            <RadzenTextBox Name="@Context.FieldName("TranslationName")" class="rf-translation-name" Disabled="@Context.Disabled" Value="@Context.TranslationName"
+                           Change="@((string value) => Context.SetTranslationName(value))" />
+        </div>
+        @NameRowContent
+    </div>
+    @ChildContent
+    <div class="rf-tool-options-row">
+        <div class="rf-tool-field">
+            <span class="rf-tool-label" id="@Context.FieldName("translation-review-label")">@AppText.T("web.toolbox.subtitleTranslation.reviewMode")</span>
+            <RadzenRadioButtonList TValue="TranslationReviewMode" Value="@Context.ReviewMode" Disabled="@(Context.Disabled || Context.ReviewModeLocked)" Orientation="Orientation.Horizontal"
+                                   aria-labelledby="@Context.FieldName("translation-review-label")" Change="@((TranslationReviewMode value) => Context.SetReviewMode(value))">
+                <Items>
+                    <RadzenRadioButtonListItem Text="@AppText.T("web.toolbox.subtitleTranslation.reviewNone")" Value="@TranslationReviewMode.None" />
+                    <RadzenRadioButtonListItem Text="@AppText.T("web.toolbox.subtitleTranslation.reviewFull")" Value="@TranslationReviewMode.Full" />
+                </Items>
+            </RadzenRadioButtonList>
+        </div>
+        @if (Context.TranslationCommandsState != PanelFieldState.Absent)
+        {
+            <div class="rf-tool-field rf-translation-commands">
+                <RadzenButton Text="@AppText.T("web.toolbox.subtitleTranslation.importGlossary")" Icon="upload_file" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
+                              Disabled="@(Context.Disabled || !Context.CanImportGlossary)" Click="@(() => ImportGlossaryAsync(""))" />
+                <RadzenButton Text="@AppText.T("web.toolbox.subtitleTranslation.models")" Icon="tune" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
+                              Disabled="@Context.Disabled" Click="@OpenModelsAsync" />
+            </div>
+        }
+    </div>
+</div>
+
+@if (Context.ImportedGlossary != null)
+{
+    <div class="rf-translation-loaded">
+        <RadzenIcon Icon="menu_book" IconStyle="IconStyle.Primary" aria-hidden="true" />
+        <span>
+            @AppText.T("web.toolbox.subtitleTranslation.loadedGlossary")
+            <strong>@Context.ImportedGlossary.FileName</strong>
+            · @AppText.Count("web.toolbox.subtitleTranslation.termsCount", Context.ImportedGlossary.TermCount)
+            · @AppText.Count("web.toolbox.subtitleTranslation.charactersCount", Context.ImportedGlossary.CharacterCount)
+        </span>
+        <RadzenButton class="rf-translation-loaded-remove" Icon="close" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
+                      Disabled="@(Context.Disabled || !Context.CanImportGlossary)" title="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")"
+                      aria-label="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")" Click="@Context.RemoveImportedGlossary" />
+    </div>
+}
+
+@if (Context.EncodingFiles is List<PanelEncodingFile> files)
+{
+    <RadzenTable GridLines="DataGridGridLines.Horizontal" class="rf-translation-encodings">
+        <RadzenTableHeader>
+            <RadzenTableHeaderRow>
+                <RadzenTableHeaderCell>@AppText.T("web.dashboard.file")</RadzenTableHeaderCell>
+                <RadzenTableHeaderCell>@AppText.T("web.toolbox.subtitleTranslation.encoding")</RadzenTableHeaderCell>
+            </RadzenTableHeaderRow>
+        </RadzenTableHeader>
+        <RadzenTableBody>
+            @foreach (PanelEncodingFile file in files)
+            {
+                <RadzenTableRow>
+                    <RadzenTableCell><CellText Text="@file.Name" /></RadzenTableCell>
+                    <RadzenTableCell>
+                        <RadzenDropDown TValue="string" class="rf-translation-encoding" Data="@SubtitleCharsets.Choices" TextProperty="Value" ValueProperty="Key"
+                                        Value="@file.Encoding" Disabled="@Context.Disabled" aria-label="@(AppText.T("web.toolbox.subtitleTranslation.encoding") + " " + file.Name)"
+                                        Change="@((object value) => Context.SetEncoding(file.Key, (string)value))" />
+                    </RadzenTableCell>
+                </RadzenTableRow>
+            }
+        </RadzenTableBody>
+    </RadzenTable>
+}
+
+@code {
+    #region Variabili statiche
+
+    /// <summary>
+    /// Estensioni del glossario proposte dal browser
+    /// </summary>
+    private static readonly List<string> s_glossaryExtensions = new List<string> { "xlsx" };
+
+    #endregion
+
+    #region Parametri
+
+    /// <summary>
+    /// Contesto del pannello
+    /// </summary>
+    [Parameter] public PanelContext Context { get; set; }
+
+    /// <summary>
+    /// Modulo JS della pagina, per il browser dei file e i dialog
+    /// </summary>
+    [Parameter] public IJSObjectReference JsModule { get; set; }
+
+    /// <summary>
+    /// Campi dell'ospite sulla riga del nome
+    /// </summary>
+    [Parameter] public RenderFragment NameRowContent { get; set; }
+
+    /// <summary>
+    /// Righe dell'ospite fra il nome e la revisione
+    /// </summary>
+    [Parameter] public RenderFragment ChildContent { get; set; }
+
+    #endregion
+
+    #region Metodi pubblici
+
+    /// <summary>
+    /// Carica un glossario .xlsx e dice l'esito: le voci lette o il primo errore con la sua cella
+    /// </summary>
+    /// <param name="initialPath">Cartella da cui parte il browser</param>
+    /// <returns>Task del caricamento</returns>
+    public async Task ImportGlossaryAsync(string initialPath)
+    {
+        string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, initialPath, true, false, s_glossaryExtensions);
+        if (string.IsNullOrEmpty(path))
+            return;
+
+        GlossaryImportResult result = this.Context.ImportGlossary(path);
+        if (result.Glossary != null)
+        {
+            ToolboxPageBase.Toast(this.NotificationService, NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyImported"),
+                AppText.Count("web.toolbox.subtitleTranslation.termsCount", this.Context.ImportedGlossary.TermCount) + " · " +
+                AppText.Count("web.toolbox.subtitleTranslation.charactersCount", this.Context.ImportedGlossary.CharacterCount));
+        }
+        else if (!string.IsNullOrEmpty(result.Code))
+        {
+            string keyPrefix = result.Code == GlossaryFile.FILE_INVALID || result.Code == GlossaryFile.LANGUAGE_MISMATCH ? "toolbox.subtitleTranslation.glossaryImport." : "toolbox.subtitleTranslation.validation.";
+            ToolboxPageBase.Toast(this.NotificationService, NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyImportFailed"),
+                AppText.F(keyPrefix + result.Code, result.Location, result.Detail, SubtitleTranslationPage.LanguageName(result.SourceLanguage), SubtitleTranslationPage.LanguageName(result.TargetLanguage),
+                    SubtitleTranslationPage.LanguageName(this.Context.TranslationSourceLanguage), SubtitleTranslationPage.LanguageName(this.Context.TranslationTargetLanguage)));
+        }
+    }
+
+    /// <summary>
+    /// Apre il dialog dei modelli
+    /// </summary>
+    /// <returns>Task del dialog</returns>
+    public async Task OpenModelsAsync()
+    {
+        Dictionary<string, object> parameters = new Dictionary<string, object>();
+        parameters.Add(nameof(SubtitleTranslationModelsDialog.Context), this.Context);
+        await AppDialogs.OpenAsync<SubtitleTranslationModelsDialog>(this.DialogService, AppText.T("web.toolbox.subtitleTranslation.models"), parameters,
+            AppDialogs.CreateOptions(AppDialogs.WIDTH_COMPACT, null, this.JsModule), this.JsModule);
+    }
+
+    #endregion
+}

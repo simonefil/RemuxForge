@@ -41,7 +41,7 @@ namespace RemuxForge.Web.Services
             if (this._savedPreset == null) this.PresetName = "";
             this.NormalizeLanguages();
             this.NormalizeAudio();
-            this.ResetIncompatibleSynchronization();
+            IRemuxLangSettings.ResetIncompatibleSynchronization(this.Options, this.Options.FrameSync || this.Options.DeepAnalysis);
             this._inputsRequest = this.PreviewRequest();
             if (this.Advanced && trackUiState != null && trackUiState.Matches(this.PreviewRequest()))
             {
@@ -132,25 +132,7 @@ namespace RemuxForge.Web.Services
             this.MuxKind = kind;
             this.Options.DeepAnalysis = kind == RemuxMuxKind.DeepAnalysis;
             this.Options.FrameSync = kind == RemuxMuxKind.DelayCorrection;
-            this.ResetIncompatibleSynchronization();
-        }
-
-        private void ResetIncompatibleSynchronization()
-        {
-            if (this.Options.FrameSync || this.Options.DeepAnalysis)
-            {
-                this.Options.AudioDelay = 0;
-                this.Options.SubtitleDelay = 0;
-            }
-            else
-            {
-                // Il mux semplice usa solo i delay manuali: crop, canvas e correzione velocità appartengono all'analisi video
-                this.Options.AnalysisCropSourcePx = "";
-                this.Options.AnalysisCropLanguagePx = "";
-                this.Options.SubtitleCanvasRewrite = false;
-                this.Options.SpeedCorrectionMode = Core.Models.Options.SPEED_CORRECTION_OFF;
-                this.Options.ManualStretchFactor = "";
-            }
+            IRemuxLangSettings.ResetIncompatibleSynchronization(this.Options, this.Options.FrameSync || this.Options.DeepAnalysis);
         }
 
         public void SetAdvanced(bool value)

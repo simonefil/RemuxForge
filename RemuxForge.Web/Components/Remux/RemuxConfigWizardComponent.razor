@@ -61,7 +61,7 @@
                             <RadzenButton ButtonType="ButtonType.Button" Text="@AppText.T("web.remux.delete")" Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger"
                                           Disabled="@(EditingLocked || string.IsNullOrEmpty(_presetToLoad))" Click="DeletePresetAsync" />
                         </RemuxFieldComponent>
-                        <RemuxMuxKindComponent Draft="Draft" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" OnChanged="MuxKindChanged" OnHelp="SetMuxHelp" />
+                        <RemuxMuxKindComponent Context="_syncContext" OnChanged="MuxKindChanged" OnHelp="SetMuxHelp" />
                     }
                     else if (_section == 1)
                     {
@@ -193,7 +193,7 @@
                     }
                     else if (_section == 3)
                     {
-                        <RemuxSynchronizationComponent Draft="Draft" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" OnChanged="SectionEdited" OnSpeedChanged="StateHasChanged" OnCropChanged="CropChanged" />
+                        <RemuxSynchronizationComponent Context="_syncContext" OnChanged="SectionEdited" OnSpeedChanged="StateHasChanged" OnCropChanged="CropChanged" />
                     }
                     else if (_section == 4)
                     {
@@ -225,7 +225,7 @@
                                 @if (O.AudioPeakNormalize) { <RemuxFieldComponent Label="@AppText.T("web.remux.label.peakTarget")" Field="AudioPeakTargetDb" HelpKey="audioNormalize"><RadzenNumeric TValue="double" Name="AudioPeakTargetDb" Disabled="@EditingLocked" Value="@O.AudioPeakTargetDb" Change="@(v => Edit(() => O.AudioPeakTargetDb = v))" /><span class="rf-remux-unit">dB</span></RemuxFieldComponent> }
                                 @if (O.AudioFixedGain) { <RemuxFieldComponent Label="@AppText.T("web.config.option.fixedGain")" Field="AudioFixedGainDb" HelpKey="audioFixedGain"><RadzenNumeric TValue="double" Name="AudioFixedGainDb" Disabled="@EditingLocked" Value="@O.AudioFixedGainDb" Change="@(v => Edit(() => O.AudioFixedGainDb = v))" /><span class="rf-remux-unit">dB</span></RemuxFieldComponent> }
                             }
-                            <RemuxSourceFillComponent Draft="Draft" @bind-Enabled="_sourceFill" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" OnChanged="SectionEdited" />
+                            <RemuxSourceFillComponent Context="_syncContext" @bind-Enabled="_sourceFill" OnChanged="SectionEdited" />
                         </RadzenPanel>
                         <RadzenPanel class="rf-remux-processing-card" Text="Video" AllowCollapse="false">
                             <RemuxFieldComponent Label="@AppText.T("web.remux.label.videoEncoding")" Field="EncodingProfileName" HelpKey="encoding">
@@ -234,7 +234,7 @@
                             </RemuxFieldComponent>
                         </RadzenPanel>
                         <RadzenPanel class="rf-remux-processing-card" Text="@AppText.T("web.detail.subtitlesLabel")" AllowCollapse="false">
-                            <RemuxSubtitleCanvasComponent Draft="Draft" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" OnChanged="SectionEdited" />
+                            <RemuxSubtitleCanvasComponent Context="_syncContext" OnChanged="SectionEdited" />
                             <RemuxFieldComponent Label="@AppText.T("web.config.toggle.copyLangChapters")" Field="CopyLangChapters" HelpKey="copyLangChapters"><RadzenSwitch TValue="bool" Name="CopyLangChapters" Value="@O.CopyLangChapters" Change="@(v => Edit(() => O.CopyLangChapters = v))" Disabled="@EditingLocked" /></RemuxFieldComponent>
                         </RadzenPanel>
                     }

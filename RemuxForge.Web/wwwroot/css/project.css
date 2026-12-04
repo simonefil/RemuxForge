@@ -115,3 +115,26 @@
 .rf-project .rf-project-invalid:focus-within {
     border-color: var(--rz-danger);
 }
+
+/* Pannelli delle fasi sotto la Definizione: campi del wizard Remux e pannelli delle card, uno sotto l'altro */
+.rf-project .rf-project-phase {
+    display: flex;
+    flex-direction: column;
+    gap: var(--rz-gap);
+    padding: 0 var(--rz-gap) var(--rz-gap);
+    min-width: 0;
+}
+
+.rf-project .rf-project-phase .renamer-body {
+    flex: none;
+    padding: 0;
+    overflow: visible;
+}
+
+.rf-project .rf-project-phase .rf-translation-commands {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--rz-gap) * 0.5);
+}
+

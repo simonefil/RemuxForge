@@ -110,12 +110,15 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <param name="groups">Gruppi</param>
         /// <param name="errors">File degli episodi inclusi senza tracce lette</param>
         /// <param name="episodeCount">Episodi inclusi</param>
+        /// <param name="sourceVideos">Video del Source di ogni episodio incluso, per episodio</param>
         /// <param name="sourceVideo">Video del primo Source incluso, null senza</param>
-        private ProjectInventory(List<ProjectTrackGroup> groups, List<RemuxPreviewError> errors, int episodeCount, TrackInfo sourceVideo)
+        private ProjectInventory(List<ProjectTrackGroup> groups, List<RemuxPreviewError> errors, int episodeCount, Dictionary<string, TrackInfo> sourceVideos,
+            TrackInfo sourceVideo)
         {
             this.Groups = groups;
             this.Errors = errors;
             this.EpisodeCount = episodeCount;
+            this.SourceVideos = sourceVideos;
             this.SourceVideo = sourceVideo;
         }
 
@@ -142,8 +145,9 @@ namespace RemuxForge.Core.Toolbox.Projects
             }
 
             List<ProjectTrackGroup> groups = new List<ProjectTrackGroup>();
+            Dictionary<string, TrackInfo> videos = new Dictionary<string, TrackInfo>(StringComparer.Ordinal);
             if (errors.Count > 0 || included.Count == 0)
-                return new ProjectInventory(groups, errors, included.Count, null);
+                return new ProjectInventory(groups, errors, included.Count, videos, null);
 
             List<RemuxTrackMember> sourceMembers = included.SelectMany(element => reading.Files[element.SourcePath].Tracks
                 .Select(track => new RemuxTrackMember(element.Id, RemuxTrackSide.Source, track))).ToList();
@@ -160,8 +164,13 @@ namespace RemuxForge.Core.Toolbox.Projects
                 groups.AddRange(RemuxConfigurationPreviewService.BuildGroups(langMembers, included.Count).Select(group => new ProjectTrackGroup(lang.Id, group)));
             }
 
-            TrackInfo video = reading.Files[included[0].SourcePath].Tracks.Find(track => track.Type == "video");
-            return new ProjectInventory(groups, errors, included.Count, video);
+            foreach (ProjectElement element in included)
+            {
+                TrackInfo video = reading.Files[element.SourcePath].Tracks.Find(track => track.Type == "video");
+                if (video != null)
+                    videos[element.Id] = video;
+            }
+            return new ProjectInventory(groups, errors, included.Count, videos, videos.GetValueOrDefault(included[0].Id));
         }
 
         /// <summary>
@@ -204,6 +213,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Episodi inclusi
         /// </summary>
         public int EpisodeCount { get; }
+
+        /// <summary>
+        /// Traccia video del Source di ogni episodio incluso che ne ha una, per episodio
+        /// </summary>
+        public Dictionary<string, TrackInfo> SourceVideos { get; }
 
         /// <summary>
         /// Traccia video del primo Source incluso, null senza episodi inclusi o senza video

@@ -318,6 +318,11 @@
             {
                 <ProjectCatalogComponent @key="project.Id" Project="@project" Disabled="@busy" />
             }
+
+            @foreach (ProjectPanelContext panel in _panels.Panels())
+            {
+                <ProjectPanelComponent @key="panel.Key" Context="@panel" Title="@PanelTitle(project, panel)" JsModule="@JsModule" />
+            }
         </div>
     }
 </div>
@@ -354,6 +359,11 @@
     /// Project scelto nell'elenco
     /// </summary>
     private string _selectedId = "";
+
+    /// <summary>
+    /// Pannelli delle fasi del Project aperto
+    /// </summary>
+    private ProjectPanelSet _panels;
 
     #endregion
 
@@ -422,6 +432,7 @@
     {
         this.Orchestrator.OnRecordsChanged += this.HandleRecordsChanged;
         this.Orchestrator.OnRefreshCompleted += this.HandleRefreshCompleted;
+        this._panels = new ProjectPanelSet(() => this.Orchestrator.CurrentProject, () => this.Orchestrator.Inventory, this.Orchestrator.Update, () => this.Orchestrator.IsBusy);
         this.ReloadProjects();
     }
 
@@ -440,6 +451,25 @@
                 this.ReloadProjects();
             return this.OnStateChanged.InvokeAsync();
         });
+    }
+
+    /// <summary>
+    /// Titolo di un pannello delle fasi: la Lang, la traduzione con input e lingue, o la rifinitura
+    /// </summary>
+    /// <param name="project">Project aperto</param>
+    /// <param name="panel">Pannello</param>
+    /// <returns>Titolo</returns>
+    private static string PanelTitle(Project project, ProjectPanelContext panel)
+    {
+        if (panel.Kind == ProjectPanelKind.Lang)
+            return AppText.F("web.toolbox.project.panelLang", ProjectOrchestrator.LangLabel(project, panel.Lang));
+        if (panel.Kind == ProjectPanelKind.Translation)
+        {
+            ProjectLang lang = project.Langs.Find(item => item.Id == panel.TranslationRow.InputId);
+            return AppText.F("web.toolbox.project.panelTranslation", lang != null ? ProjectOrchestrator.LangLabel(project, lang) : "Source", panel.TranslationSourceLanguage,
+                panel.TranslationTargetLanguage);
+        }
+        return AppText.T("web.toolbox.project.finishing" + panel.Kind);
     }
 
     /// <summary>

@@ -6,8 +6,8 @@
         {
             int cardIndex = i;
             RemuxMuxKind current = MuxCards[i].Kind;
-            bool selected = Draft.MuxKind == current;
-            <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")" tabindex="@(selected ? 0 : -1)" class="rf-mux-card @(selected ? "selected" : "")" disabled="@Disabled"
+            bool selected = Context.MuxKind == current;
+            <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")" tabindex="@(selected ? 0 : -1)" class="rf-mux-card @(selected ? "selected" : "")" disabled="@Context.Disabled"
                     @ref="_muxCardRefs[cardIndex]" @onclick="@(() => SetMuxKind(current))" @onkeydown="@(e => MuxCardKey(e, cardIndex))"
                     @onmouseenter="@(() => OnHelp.InvokeAsync(current))" @onfocus="@(() => OnHelp.InvokeAsync(current))">
                 <span class="rf-mux-card-check" aria-hidden="true"><RadzenIcon Icon="check_circle" /></span>
@@ -20,10 +20,8 @@
 </RemuxFieldComponent>
 
 @code {
-    [Parameter] public RemuxConfigurationDraft Draft { get; set; }
-    [Parameter] public bool Disabled { get; set; }
-    [Parameter] public Func<bool> IsReadOnly { get; set; }
-    /// <summary>Tipo di mux appena scelto, già applicato al draft</summary>
+    [Parameter] public PanelContext Context { get; set; }
+    /// <summary>Tipo di mux appena scelto, già applicato al contesto</summary>
     [Parameter] public EventCallback<RemuxMuxKind> OnChanged { get; set; }
     /// <summary>Tipo di mux sotto il puntatore o con il focus, per l'help</summary>
     [Parameter] public EventCallback<RemuxMuxKind> OnHelp { get; set; }
@@ -34,7 +32,7 @@
     };
     private readonly ElementReference[] _muxCardRefs = new ElementReference[MuxCards.Length];
     private int? _focusMuxCard;
-    private bool IsBlocked => IsReadOnly?.Invoke() ?? false;
+    private bool IsBlocked => Context.ReadOnly;
 
     public static string MuxLabel(RemuxMuxKind kind) => AppText.T("web.remux.mux." + kind);
 
@@ -50,7 +48,7 @@
     private async Task SetMuxKind(RemuxMuxKind kind)
     {
         if (this.IsBlocked) return;
-        this.Draft.SetMuxKind(kind);
+        this.Context.SetMuxKind(kind);
         await this.OnChanged.InvokeAsync(kind);
     }
 

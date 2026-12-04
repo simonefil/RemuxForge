@@ -99,13 +99,8 @@
         <div class="rf-translation-body">
             @if (_step == 0)
             {
-                <div class="rf-tool-options">
-                    <div class="rf-tool-options-row">
-                        <div class="rf-tool-field">
-                            <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.subtitleTranslation.name")" Component="TranslationName" />
-                            <RadzenTextBox Name="TranslationName" class="rf-translation-name" Disabled="@busy" Value="@task.Name"
-                                           Change="@((string value) => Orchestrator.SetTaskData(value, task.SourceLanguage, task.TargetLanguage, task.Context))" />
-                        </div>
+                <SubtitleTranslationPanel @ref="_panel" Context="@_panelContext" JsModule="@JsModule">
+                    <NameRowContent>
                         <div class="rf-tool-field">
                             <span class="rf-tool-label">@AppText.T("web.toolbox.subtitleTranslation.source")</span>
                             <div class="rf-translation-language">
@@ -122,43 +117,17 @@
                                                         ValueChanged="@((string value) => Orchestrator.SetTaskData(task.Name, task.SourceLanguage, value, task.Context))" />
                             </div>
                         </div>
-                    </div>
-                    <div class="rf-tool-options-row">
-                        <div class="rf-tool-field rf-translation-context">
-                            <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.subtitleTranslation.context")" Component="TranslationContext" />
-                            <RadzenTextArea Name="TranslationContext" Rows="2" Disabled="@busy" Value="@task.Context"
-                                            Change="@((string value) => Orchestrator.SetTaskData(task.Name, task.SourceLanguage, task.TargetLanguage, value))" />
+                    </NameRowContent>
+                    <ChildContent>
+                        <div class="rf-tool-options-row">
+                            <div class="rf-tool-field rf-translation-context">
+                                <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.subtitleTranslation.context")" Component="TranslationContext" />
+                                <RadzenTextArea Name="TranslationContext" Rows="2" Disabled="@busy" Value="@task.Context"
+                                                Change="@((string value) => Orchestrator.SetTaskData(task.Name, task.SourceLanguage, task.TargetLanguage, value))" />
+                            </div>
                         </div>
-                    </div>
-                    <div class="rf-tool-options-row">
-                        <div class="rf-tool-field">
-                            <span class="rf-tool-label" id="translation-review-label">@AppText.T("web.toolbox.subtitleTranslation.reviewMode")</span>
-                            <RadzenRadioButtonList TValue="TranslationReviewMode" Value="@task.Options.ReviewMode" Disabled="@(busy || Orchestrator.Job != null)" Orientation="Orientation.Horizontal"
-                                                   aria-labelledby="translation-review-label" Change="@((TranslationReviewMode value) => Orchestrator.SetReviewMode(value))">
-                                <Items>
-                                    <RadzenRadioButtonListItem Text="@AppText.T("web.toolbox.subtitleTranslation.reviewNone")" Value="@TranslationReviewMode.None" />
-                                    <RadzenRadioButtonListItem Text="@AppText.T("web.toolbox.subtitleTranslation.reviewFull")" Value="@TranslationReviewMode.Full" />
-                                </Items>
-                            </RadzenRadioButtonList>
-                        </div>
-                    </div>
-                </div>
-
-                @if (task.ImportedGlossary != null)
-                {
-                    <div class="rf-translation-loaded">
-                        <RadzenIcon Icon="menu_book" IconStyle="IconStyle.Primary" aria-hidden="true" />
-                        <span>
-                            @AppText.T("web.toolbox.subtitleTranslation.loadedGlossary")
-                            <strong>@task.ImportedGlossary.FileName</strong>
-                            · @AppText.Count("web.toolbox.subtitleTranslation.termsCount", task.ImportedGlossary.TermCount)
-                            · @AppText.Count("web.toolbox.subtitleTranslation.charactersCount", task.ImportedGlossary.CharacterCount)
-                        </span>
-                        <RadzenButton class="rf-translation-loaded-remove" Icon="close" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
-                                      Disabled="@(busy || !Orchestrator.CanImportGlossary)" title="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")"
-                                      aria-label="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")" Click="@Orchestrator.RemoveImportedGlossary" />
-                    </div>
-                }
+                    </ChildContent>
+                </SubtitleTranslationPanel>
 
                 @if (files.Count == 0)
                 {
@@ -767,7 +736,6 @@
     /// <summary>
     /// Estensione del glossario proposta dal browser
     /// </summary>
-    private static readonly List<string> s_glossaryExtensions = new List<string> { "xlsx" };
 
     /// <summary>
     /// Estensione dell'archivio del lavoro proposta dal browser
@@ -792,6 +760,16 @@
     /// Lavori salvati, riletti a ogni ritorno all'elenco
     /// </summary>
     private List<TranslationTask> _tasks = new List<TranslationTask>();
+
+    /// <summary>
+    /// Pannello delle impostazioni del lavoro aperto
+    /// </summary>
+    private SubtitleTranslationPanel _panel;
+
+    /// <summary>
+    /// Contesto del pannello sul lavoro aperto della card
+    /// </summary>
+    private CardPanelContext _panelContext;
 
     /// <summary>
     /// Job del giro dei lavori dell'elenco, per identificativo del lavoro
@@ -936,7 +914,7 @@
             });
             commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.importGlossary"), "", "upload_file", allSurfaces, UiCommandMenuSection.File, busy || !this.Orchestrator.CanImportGlossary, null)
             {
-                AsyncCallback = this.ImportGlossaryAsync,
+                AsyncCallback = () => this._panel.ImportGlossaryAsync(this.Orchestrator.GetRecords().Count > 0 ? System.IO.Path.GetDirectoryName(this.Orchestrator.GetRecords()[0].InputPath) : ""),
                 ToolbarOrder = 11
             });
             commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportGlossary"), "", "download", allSurfaces, UiCommandMenuSection.File, busy || task.Glossary == null, null)
@@ -947,7 +925,7 @@
             });
             commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.models"), "", "tune", allSurfaces, UiCommandMenuSection.Actions, busy, null)
             {
-                AsyncCallback = this.OpenModelsAsync,
+                AsyncCallback = () => this._panel.OpenModelsAsync(),
                 SecondaryToolbar = true,
                 ToolbarOrder = 16
             });
@@ -1080,6 +1058,7 @@
     protected override void OnInitialized()
     {
         base.OnInitialized();
+        this._panelContext = CardPanelContext.ForTranslation(this.Orchestrator);
         this.Orchestrator.OnAnalysisFinished += this.HandleAnalysisFinished;
         this.Orchestrator.OnWebSearchRejected += this.HandleWebSearchRejected;
         this.Orchestrator.OnPhaseFinished += this.HandlePhaseFinished;
@@ -1273,44 +1252,6 @@
         this.ReloadTasks();
         this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyDeleted"), name);
         await this.OnStateChanged.InvokeAsync();
-    }
-
-    /// <summary>
-    /// Carica un glossario .xlsx e dice l'esito: le voci lette o il primo errore con la sua cella
-    /// </summary>
-    private async Task ImportGlossaryAsync()
-    {
-        List<TranslationFileRecord> records = this.Orchestrator.GetRecords();
-        string initialPath = records.Count > 0 ? System.IO.Path.GetDirectoryName(records[0].InputPath) : "";
-        string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, initialPath, true, false, s_glossaryExtensions);
-        if (string.IsNullOrEmpty(path))
-            return;
-
-        GlossaryImportResult result = this.Orchestrator.ImportGlossary(path);
-        if (result.Glossary != null)
-        {
-            this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyImported"),
-                AppText.Count("web.toolbox.subtitleTranslation.termsCount", this.Orchestrator.CurrentTask.ImportedGlossary.TermCount) + " · " +
-                AppText.Count("web.toolbox.subtitleTranslation.charactersCount", this.Orchestrator.CurrentTask.ImportedGlossary.CharacterCount));
-        }
-        else if (!string.IsNullOrEmpty(result.Code))
-        {
-            string keyPrefix = result.Code == GlossaryFile.FILE_INVALID || result.Code == GlossaryFile.LANGUAGE_MISMATCH ? "toolbox.subtitleTranslation.glossaryImport." : "toolbox.subtitleTranslation.validation.";
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyImportFailed"),
-                AppText.F(keyPrefix + result.Code, result.Location, result.Detail, LanguageName(result.SourceLanguage), LanguageName(result.TargetLanguage),
-                    LanguageName(this.Orchestrator.CurrentTask.SourceLanguage), LanguageName(this.Orchestrator.CurrentTask.TargetLanguage)));
-        }
-    }
-
-    /// <summary>
-    /// Apre il dialog dei modelli
-    /// </summary>
-    private async Task OpenModelsAsync()
-    {
-        Dictionary<string, object> parameters = new Dictionary<string, object>();
-        parameters.Add(nameof(SubtitleTranslationModelsDialog.Orchestrator), this.Orchestrator);
-        await AppDialogs.OpenAsync<SubtitleTranslationModelsDialog>(this.DialogService, AppText.T("web.toolbox.subtitleTranslation.models"), parameters,
-            AppDialogs.CreateOptions(AppDialogs.WIDTH_COMPACT, null, this.JsModule), this.JsModule);
     }
 
     /// <summary>
@@ -1932,7 +1873,7 @@
     /// </summary>
     /// <param name="code">Codice ISO 639-2</param>
     /// <returns>Nome da mostrare</returns>
-    private static string LanguageName(string code)
+    internal static string LanguageName(string code)
     {
         if (string.IsNullOrEmpty(code))
             return "—";

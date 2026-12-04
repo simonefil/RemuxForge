@@ -4367,6 +4367,8 @@
   "web.toolbox.project.finishingCatalog": "Catalog",
   "web.toolbox.project.finishingPreset": "Metadata preset",
   "web.toolbox.project.finishingRename": "Rename",
+  "web.toolbox.project.panelLang": "Preparation · {0}",
+  "web.toolbox.project.panelTranslation": "Translation · {0} · {1} → {2}",
   "toolbox.project.tooNew": "The Project {0} comes from a newer version of RemuxForge",
   "toolbox.project.outdated": "The Project {0} comes from an older version of RemuxForge and can no longer be opened",
   "toolbox.project.unreadable": "The Project {0} cannot be read",

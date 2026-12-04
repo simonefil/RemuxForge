@@ -89,7 +89,19 @@ namespace RemuxForge.Web.Components.Toolbox
         /// <param name="detail">Testo</param>
         protected void Notify(NotificationSeverity severity, string summary, string detail)
         {
-            this.NotificationService.Notify(new NotificationMessage
+            Toast(this.NotificationService, severity, summary, detail);
+        }
+
+        /// <summary>
+        /// Toast nella posizione delle pagine dei tool, anche dai componenti che la pagina ospita
+        /// </summary>
+        /// <param name="notificationService">Servizio delle notifiche</param>
+        /// <param name="severity">Esito</param>
+        /// <param name="summary">Titolo</param>
+        /// <param name="detail">Dettaglio</param>
+        public static void Toast(NotificationService notificationService, NotificationSeverity severity, string summary, string detail)
+        {
+            notificationService.Notify(new NotificationMessage
             {
                 Severity = severity,
                 Summary = summary,

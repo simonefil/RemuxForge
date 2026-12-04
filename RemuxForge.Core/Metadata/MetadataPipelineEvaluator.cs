@@ -37,6 +37,24 @@ namespace RemuxForge.Core.Metadata
         #region Metodi pubblici
 
         /// <summary>
+        /// Anteprima di un preset su un record: lo valuta su una copia delle informazioni originali, il record resta com'è
+        /// </summary>
+        /// <param name="source">Record con le informazioni originali</param>
+        /// <param name="preset">Preset regole</param>
+        /// <param name="outputPolicy">Output policy runtime</param>
+        /// <returns>Copia del record con le modifiche del preset</returns>
+        public MkvMetadataRecord Preview(MkvMetadataRecord source, MkvMetadataPreset preset, MkvMetadataOutputPolicy outputPolicy)
+        {
+            MkvMetadataRecord clone = new MkvMetadataRecord();
+            clone.InputFile = source.InputFile;
+            clone.RelativeFolder = source.RelativeFolder;
+            clone.OriginalFileInfo = MetadataModelCloner.CloneFileInfo(source.OriginalFileInfo);
+            clone.FileInfo = MetadataModelCloner.CloneFileInfo(clone.OriginalFileInfo);
+            this.AnalyzeRecord(clone, preset, outputPolicy);
+            return clone;
+        }
+
+        /// <summary>
         /// Analizza un record con un preset di regole
         /// </summary>
         /// <param name="record">Record metadata</param>

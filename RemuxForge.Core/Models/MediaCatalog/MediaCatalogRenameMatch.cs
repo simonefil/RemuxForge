@@ -1,8 +1,7 @@
-using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
 
-namespace RemuxForge.Web.Services
+namespace RemuxForge.Core.Models
 {
     /// <summary>
     /// Esito dell'abbinamento al catalogo aperto dalla rinomina: titolo abbinato e valori dei segnaposto per file
