@@ -1,6 +1,5 @@
 @inherits AppDialogContentBase
 @using RemuxForge.Core.MediaCatalog
-@using RemuxForge.Core.Toolbox.Projects
 @using System.Linq
 @inject MediaCatalogSourceProvider SourceProvider
 @inject MediaCatalogSettingsService SettingsService
@@ -238,7 +237,7 @@
     <div class="rf-dialog-footer">
         @if (_step == MatchStep.Files)
         {
-            <RadzenButton Text="@AppText.T("web.mediaCatalogMatch.next")" Icon="arrow_forward" Disabled="@(_selectedFiles.Count == 0 || (ReadsContainerData && !_containerDataLoaded))" Click="@(() => _step = MatchStep.Search)" />
+            <RadzenButton Text="@AppText.T("web.mediaCatalogMatch.next")" Icon="arrow_forward" Disabled="@(_selectedFiles.Count == 0 || (!RenameMode && !_containerDataLoaded))" Click="@(() => _step = MatchStep.Search)" />
         }
         else if (_step == MatchStep.Search)
         {
@@ -269,14 +268,7 @@
         {
             <RadzenButton Text="@AppText.T("web.mediaCatalogMatch.back")" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@_busy"
                           Click="@(() => _step = _movie != null ? MatchStep.Search : MatchStep.Match)" />
-            @if (ProjectElements != null)
-            {
-                <RadzenButton Text="@AppText.T("web.toolbox.project.saveToProject")" Icon="save" Click="@SaveToProject" />
-            }
-            else
-            {
-                <RadzenButton Text="@AppText.T("web.mediaCatalogMatch.apply")" Icon="publish" Disabled="@_busy" Click="@ApplyAsync" />
-            }
+            <RadzenButton Text="@AppText.T("web.mediaCatalogMatch.apply")" Icon="publish" Disabled="@_busy" Click="@ApplyAsync" />
         }
         <RadzenButton Text="@AppText.T("web.common.close")" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@(_busy && _step == MatchStep.Preview)" Click="@(() => CloseDialog())" />
     </div>
@@ -315,17 +307,6 @@
     /// True quando la dialog è aperta dalla rinomina: niente anteprima, l'esito sono i valori dei segnaposto
     /// </summary>
     [Parameter] public bool RenameMode { get; set; }
-
-    /// <summary>
-    /// Episodi del Project per percorso del file: con il Project la dialog lavora sui file che nasceranno e chiude con l'abbinamento
-    /// da salvare; null fuori dal Project
-    /// </summary>
-    [Parameter] public Dictionary<string, string> ProjectElements { get; set; }
-
-    /// <summary>
-    /// Abbinamento salvato nel Project da cui ripartire, null per partire dalla ricerca
-    /// </summary>
-    [Parameter] public ProjectCatalogMatch SavedMatch { get; set; }
 
     /// <summary>
     /// Passo corrente
@@ -473,21 +454,12 @@
     private bool _containerDataLoaded;
 
     /// <summary>
-    /// Legge la lingua di default; nel modo Metadata avvia la lettura di tag e allegati per i valori «prima», nel Project parte dalla
-    /// ricerca con tutti i file o dall'abbinamento salvato
+    /// Legge la lingua di default e, nel modo Metadata, avvia la lettura di tag e allegati per i valori «prima»
     /// </summary>
     protected override void OnInitialized()
     {
         this._language = this.SettingsService.Load().DefaultLanguage;
-        if (this.ProjectElements != null)
-        {
-            this._selectedFiles.UnionWith(this.Files);
-            this._step = MatchStep.Search;
-            if (this.SavedMatch != null)
-                this.RestoreSavedMatch();
-            return;
-        }
-        if (!this.ReadsContainerData)
+        if (this.RenameMode)
             return;
 
         this.Orchestrator.OnContainerDataLoaded += this.HandleContainerDataLoaded;
@@ -499,7 +471,7 @@
     /// </summary>
     public override async ValueTask DisposeAsync()
     {
-        if (this.ReadsContainerData)
+        if (!this.RenameMode)
             this.Orchestrator.OnContainerDataLoaded -= this.HandleContainerDataLoaded;
 
         if (this._cancellation != null)
@@ -669,7 +641,9 @@
 
             this._series = await this._source.GetSeriesAsync(hit.Key, this.GetLanguage(), cancellation.Token);
             HashSet<int> fileSeasons = MediaCatalogEpisodeMatcher.GetSeasonNumbers(files);
-            this.BuildSeasonOptions();
+            this._seasonOptions = this._series.Seasons.ConvertAll(season => new KeyValuePair<int, string>(season.Number,
+                (season.Number == 0 ? AppText.T("web.mediaCatalogMatch.specials") : AppText.F("web.mediaCatalogMatch.seasonNumber", season.Number))
+                + (season.EpisodeCount.HasValue ? " (" + AppText.F("web.mediaCatalogMatch.seasonEpisodes", season.EpisodeCount.Value) + ")" : "")));
             this._seasons = this._series.Seasons.Select(season => season.Number).Where(fileSeasons.Contains).ToList();
             this._episodes = new List<MediaCatalogEpisode>();
             this._selectedEpisodes.Clear();
@@ -725,58 +699,6 @@
 
         this._kind = hit.Kind;
         await this.SelectHitAsync(hit);
-    }
-
-    /// <summary>
-    /// Stagioni della serie caricata fra cui scegliere, con gli episodi dichiarati
-    /// </summary>
-    private void BuildSeasonOptions()
-    {
-        this._seasonOptions = this._series.Seasons.ConvertAll(season => new KeyValuePair<int, string>(season.Number,
-            (season.Number == 0 ? AppText.T("web.mediaCatalogMatch.specials") : AppText.F("web.mediaCatalogMatch.seasonNumber", season.Number))
-            + (season.EpisodeCount.HasValue ? " (" + AppText.F("web.mediaCatalogMatch.seasonEpisodes", season.EpisodeCount.Value) + ")" : "")));
-    }
-
-    /// <summary>
-    /// Riparte dall'abbinamento salvato nel Project: la serie sul passo Abbinamento, con i file nuovi senza episodio in fondo; il film
-    /// sull'anteprima
-    /// </summary>
-    private void RestoreSavedMatch()
-    {
-        ProjectCatalogMatch saved = this.SavedMatch;
-        Dictionary<string, string> paths = this.ProjectElements.ToDictionary(item => item.Value, item => item.Key, StringComparer.Ordinal);
-        MediaCatalogMatch match = saved.ToMatch(id => paths.TryGetValue(id, out string path) ? path : "");
-
-        this._provider = saved.Provider;
-        this._hitsProvider = saved.Provider;
-        this._source = this.SourceProvider.GetSource(saved.Provider);
-        this._language = saved.Language;
-        this._titleTemplate = saved.TitleTemplate;
-        if (match.Movie != null)
-        {
-            this._kind = MediaCatalogKind.Movie;
-            this._movie = match.Movie;
-            if (match.MovieFile.Length > 0)
-            {
-                this._selectedFiles = new HashSet<string>(StringComparer.Ordinal) { match.MovieFile };
-                this._previewFile = match.MovieFile;
-                this._step = MatchStep.Preview;
-                this.RefreshPreview();
-            }
-            return;
-        }
-
-        this._kind = MediaCatalogKind.Series;
-        this._series = match.Series;
-        this.BuildSeasonOptions();
-        this._seasons = new List<int>(saved.Seasons);
-        this._episodes = new List<MediaCatalogEpisode>(saved.Episodes);
-        this._selectedEpisodes = new HashSet<MediaCatalogEpisode>(this._episodes);
-        this._completedEpisodes = new HashSet<MediaCatalogEpisode>(this._episodes);
-        this._rows = match.Rows;
-        foreach (string file in this.Files.Where(file => !this._rows.Exists(row => row.FilePath == file)))
-            this._rows.Add(new MediaCatalogMatchRow(file, new List<MediaCatalogEpisode>()));
-        this._step = MatchStep.Match;
     }
 
     /// <summary>
@@ -937,20 +859,7 @@
     private void RefreshPreview()
     {
         MediaCatalogMatch match = this.GetMatch();
-        // Con il Project i file nasceranno: record senza dati, così «Prima» resta vuoto
-        List<MkvMetadataRecord> records = this.ProjectElements == null ? this.Orchestrator.GetRecords()
-            : this.Files.ConvertAll(file => new MkvMetadataRecord { InputFile = file });
-        this._previewChanges = MediaCatalogChangeBuilder.BuildFileChanges(match, records, this._previewFile, this._titleTemplate, MediaCatalogChangeBuilder.GetCoverUrl(match, this._previewFile));
-    }
-
-    /// <summary>
-    /// Chiude la dialog con l'abbinamento da salvare nel Project, legato agli episodi del Project
-    /// </summary>
-    private void SaveToProject()
-    {
-        List<MediaCatalogEpisode> episodes = this._episodes.Where(this._selectedEpisodes.Contains).ToList();
-        this.CloseDialog(ProjectCatalogMatch.FromMatch(this.GetMatch(), this.GetLanguage(), this._seasons.ToList(), episodes, this._titleTemplate,
-            path => this.ProjectElements.TryGetValue(path, out string id) ? id : ""));
+        this._previewChanges = MediaCatalogChangeBuilder.BuildFileChanges(match, this.Orchestrator.GetRecords(), this._previewFile, this._titleTemplate, MediaCatalogChangeBuilder.GetCoverUrl(match, this._previewFile));
     }
 
     /// <summary>
@@ -1056,13 +965,5 @@
     private static string FormatTitleWithYear(string title, int? year)
     {
         return title + (year.HasValue ? " (" + year.Value.ToString() + ")" : "");
-    }
-
-    /// <summary>
-    /// True quando la dialog legge tag e allegati dei file della card Metadata per i valori «prima»: non nella rinomina e non nel Project
-    /// </summary>
-    private bool ReadsContainerData
-    {
-        get { return !this.RenameMode && this.ProjectElements == null; }
     }
 }

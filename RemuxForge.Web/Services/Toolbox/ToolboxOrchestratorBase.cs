@@ -73,11 +73,10 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Metodi protected
 
         /// <summary>
-        /// Motivo per cui l'uscita scelta non permette di avviare il lotto; da chiamare sotto StateLock. La card che scrive altrove lo
-        /// ridefinisce
+        /// Motivo per cui l'uscita scelta non permette di avviare il lotto; da chiamare sotto StateLock
         /// </summary>
         /// <returns>Motivo, vuoto se l'uscita va bene</returns>
-        protected virtual string GetOutputFolderError()
+        protected string GetOutputFolderError()
         {
             return this._useOutputFolder ? OutputPathAllocator.ValidateFolder(this._outputFolder) : "";
         }

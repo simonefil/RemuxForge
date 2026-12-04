@@ -1,30 +1,21 @@
+using RemuxForge.Core.Audio;
+using RemuxForge.Core.Models;
+using RemuxForge.Core.Toolbox.SubtitleTranslation;
 using System;
 using System.Collections.Generic;
 
 namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
-    /// Step di un Project: quelli di una fase e quelli in fondo, eseguiti una volta sul risultato
+    /// Tipo di Project
     /// </summary>
-    public enum ProjectStepKind
+    public enum ProjectKind
     {
-        /// <summary>Estrazione dei sottotitoli</summary>
-        Extraction,
+        /// <summary>Serie: un file finale per episodio</summary>
+        Series,
 
-        /// <summary>Traduzione AI</summary>
-        Translation,
-
-        /// <summary>Remux della fase</summary>
-        Remux,
-
-        /// <summary>Metadati da TVDB/TMDB</summary>
-        Catalog,
-
-        /// <summary>Metadati da preset</summary>
-        Preset,
-
-        /// <summary>Rinomina</summary>
-        Rename
+        /// <summary>Film: un solo file finale</summary>
+        Movie
     }
 
     /// <summary>
@@ -52,19 +43,20 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Fase del remux in cui è il giro
+    /// Fase della Preparazione in cui è il giro
     /// </summary>
     public enum ProjectRunPhase
     {
-        /// <summary>Analisi</summary>
-        Analysis,
+        /// <summary>Sincronizzazione di tutti gli episodi</summary>
+        Synchronization,
 
-        /// <summary>Mux, dopo il passaggio della fermata</summary>
-        Mux
+        /// <summary>Scrittura dei pezzi e Assemblaggio, dopo il passaggio della fermata</summary>
+        Pieces
     }
 
     /// <summary>
-    /// Project: file di partenza caricati una volta, fasi di step in catena e step in fondo fino al file finale
+    /// Project: la Definizione del file finale di ogni episodio (da dove, abbinamenti, tabella del risultato, ricodifica, rifiniture e
+    /// pannelli delle fasi) e lo stato del giro
     /// </summary>
     public class Project
     {
@@ -73,12 +65,12 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>
         /// Versione del formato di project.json
         /// </summary>
-        public const int SCHEMA_VERSION = 1;
+        public const int SCHEMA_VERSION = 2;
 
         /// <summary>
-        /// Identificativo della fase Source
+        /// Identificativo dell'input Source nelle righe, negli stati e nei pezzi
         /// </summary>
-        public const string SOURCE_LANE_ID = "source";
+        public const string SOURCE_INPUT_ID = "source";
 
         #endregion
 
@@ -94,18 +86,28 @@ namespace RemuxForge.Core.Toolbox.Projects
             this.Name = "";
             this.CreatedAt = DateTimeOffset.Now;
             this.UpdatedAt = this.CreatedAt;
+            this.Kind = ProjectKind.Series;
+            this.Catalog = null;
+            this.AiContext = "";
             this.SourcePath = "";
             this.Recursive = true;
+            this.Langs = new List<ProjectLang>();
             this.MatchPattern = @"S(\d+)E(\d+)";
             this.DestinationFolder = "";
-            this.SourceLane = new ProjectLane { Id = SOURCE_LANE_ID };
-            this.Lanes = new List<ProjectLane>();
             this.Elements = new List<ProjectElement>();
-            this.FinalSteps = new List<ProjectFinalStep>();
+            this.Rows = new List<ProjectResultRow>();
+            this.ChaptersInputId = SOURCE_INPUT_ID;
+            this.Reencode = false;
+            this.EncodingProfileName = "";
+            this.CatalogEnabled = false;
+            this.PresetEnabled = false;
+            this.RenameEnabled = false;
+            this.PresetName = "";
+            this.Rename = new ProjectRenameConfiguration();
             this.AutoRemux = false;
             this.AutoTranslation = false;
             this.RunState = ProjectRunState.NotStarted;
-            this.RunPhase = ProjectRunPhase.Analysis;
+            this.RunPhase = ProjectRunPhase.Synchronization;
         }
 
         #endregion
@@ -138,17 +140,37 @@ namespace RemuxForge.Core.Toolbox.Projects
         public DateTimeOffset UpdatedAt { get; set; }
 
         /// <summary>
+        /// Film o serie
+        /// </summary>
+        public ProjectKind Kind { get; set; }
+
+        /// <summary>
+        /// Titolo del catalogo con l'abbinamento degli episodi Source e il modello del titolo, null finché non è scelto
+        /// </summary>
+        public ProjectCatalogMatch Catalog { get; set; }
+
+        /// <summary>
+        /// Contesto per l'AI, unico per tutte le traduzioni
+        /// </summary>
+        public string AiContext { get; set; }
+
+        /// <summary>
         /// Cartella o file Source
         /// </summary>
         public string SourcePath { get; set; }
 
         /// <summary>
-        /// Cerca i file anche nelle sottocartelle
+        /// Cerca i file Source anche nelle sottocartelle
         /// </summary>
         public bool Recursive { get; set; }
 
         /// <summary>
-        /// Espressione che ricava l'episodio dal nome dei file
+        /// Lang, indipendenti fra loro e senza ordine
+        /// </summary>
+        public List<ProjectLang> Langs { get; set; }
+
+        /// <summary>
+        /// Espressione che abbina i file Lang ai file Source
         /// </summary>
         public string MatchPattern { get; set; }
 
@@ -158,27 +180,57 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string DestinationFolder { get; set; }
 
         /// <summary>
-        /// Fase Source: estrazioni e traduzioni dal Source, che entrano nel primo remux; senza fasi Lang ha il remux del solo Source
-        /// </summary>
-        public ProjectLane SourceLane { get; set; }
-
-        /// <summary>
-        /// Fasi Lang nell'ordine della catena
-        /// </summary>
-        public List<ProjectLane> Lanes { get; set; }
-
-        /// <summary>
-        /// Episodi letti dalla cartella Source, nell'ordine dell'elenco
+        /// Episodi Source con i loro abbinamenti e lo stato del giro, nell'ordine dell'elenco
         /// </summary>
         public List<ProjectElement> Elements { get; set; }
 
         /// <summary>
-        /// Step in fondo nell'ordine di esecuzione, ciascuno con il suo interruttore
+        /// Righe della tabella del risultato nell'ordine delle tracce del file finale, con il video Source primo
         /// </summary>
-        public List<ProjectFinalStep> FinalSteps { get; set; }
+        public List<ProjectResultRow> Rows { get; set; }
 
         /// <summary>
-        /// Dopo l'analisi del remux prosegue al mux senza fermarsi, se nessuna analisi è in errore
+        /// Input da cui vengono i capitoli: il Source o una Lang
+        /// </summary>
+        public string ChaptersInputId { get; set; }
+
+        /// <summary>
+        /// Ricodifica del video all'Assemblaggio
+        /// </summary>
+        public bool Reencode { get; set; }
+
+        /// <summary>
+        /// Profilo di codifica della libreria, letto per nome all'Assemblaggio
+        /// </summary>
+        public string EncodingProfileName { get; set; }
+
+        /// <summary>
+        /// Rifinitura Catalogo: titolo e dati del catalogo nei metadati
+        /// </summary>
+        public bool CatalogEnabled { get; set; }
+
+        /// <summary>
+        /// Rifinitura Preset Metadata
+        /// </summary>
+        public bool PresetEnabled { get; set; }
+
+        /// <summary>
+        /// Rifinitura Rinomina
+        /// </summary>
+        public bool RenameEnabled { get; set; }
+
+        /// <summary>
+        /// Preset Metadata della libreria, letto per nome alla rifinitura
+        /// </summary>
+        public string PresetName { get; set; }
+
+        /// <summary>
+        /// Pila della rinomina
+        /// </summary>
+        public ProjectRenameConfiguration Rename { get; set; }
+
+        /// <summary>
+        /// Dopo la sincronizzazione prosegue con pezzi e Assemblaggio senza fermarsi, se nessun episodio è in errore o in attesa
         /// </summary>
         public bool AutoRemux { get; set; }
 
@@ -193,84 +245,325 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectRunState RunState { get; set; }
 
         /// <summary>
-        /// Fase del remux in cui è il giro: alla riapertura un giro che era al mux prosegue al mux
+        /// Fase della Preparazione in cui è il giro: alla riapertura un giro che era oltre la fermata prosegue da lì
         /// </summary>
         public ProjectRunPhase RunPhase { get; set; }
-
-        /// <summary>
-        /// Abbinamento al catalogo, null finché non è configurato
-        /// </summary>
-        public ProjectCatalogMatch Catalog { get; set; }
-
-        /// <summary>
-        /// Preset dei metadati, null finché non è configurato
-        /// </summary>
-        public ProjectPresetConfiguration Preset { get; set; }
-
-        /// <summary>
-        /// Pila di rinomina, null finché non è configurata
-        /// </summary>
-        public ProjectRenameConfiguration Rename { get; set; }
 
         #endregion
     }
 
     /// <summary>
-    /// Fase Lang: la cartella dei file da unire al Source e gli step che lavorano su quei file
+    /// Lang del Project: file o cartella e impostazioni dei suoi pannelli di Preparazione
     /// </summary>
-    public class ProjectLane
+    public class ProjectLang
     {
+        #region Costruttore
+
+        /// <summary>
+        /// Costruttore
+        /// </summary>
+        public ProjectLang()
+        {
+            this.Id = "";
+            this.Path = "";
+            this.Language = "";
+            this.MuxKind = RemuxMuxKind.Simple;
+            this.AudioDelay = 0;
+            this.SubtitleDelay = 0;
+            this.SpeedCorrectionMode = Options.SPEED_CORRECTION_OFF;
+            this.ManualStretchFactor = "";
+            this.AnalysisCropSourcePx = "";
+            this.AnalysisCropLanguagePx = "";
+            this.AudioSourceFillThresholdMs = 0;
+            this.AudioSourceFillLanguage = "";
+            this.AudioSourceFillStart = false;
+            this.AudioSourceFillEnd = false;
+            this.AudioSourceFillInsertSilence = false;
+            this.AudioSourceFillGainDb = 0.0;
+            this.SubtitleCanvasRewrite = false;
+        }
+
+        #endregion
+
         #region Proprietà
 
         /// <summary>
-        /// Identificativo della fase, stabile anche se la fase cambia posto
+        /// Identificativo della Lang, stabile per righe, abbinamenti, stati e pezzi
         /// </summary>
-        public string Id { get; set; } = "";
+        public string Id { get; set; }
 
         /// <summary>
         /// Cartella o file Lang
         /// </summary>
-        public string LangPath { get; set; } = "";
+        public string Path { get; set; }
 
         /// <summary>
-        /// Lingua dell'audio letta dai file della fase, vuota prima della lettura delle tracce
+        /// Lingua della Lang letta dai suoi file, vuota prima della lettura
         /// </summary>
-        public string Language { get; set; } = "";
+        public string Language { get; set; }
 
         /// <summary>
-        /// Configurazione del remux salvata dalla card, null finché non è configurato
+        /// Tipo di sincronizzazione
         /// </summary>
-        public ProjectRemuxConfiguration Remux { get; set; }
+        public RemuxMuxKind MuxKind { get; set; }
 
         /// <summary>
-        /// Estrazioni salvate dalla card, nell'ordine in cui girano
+        /// Delay dell'audio in ms con il Mux semplice
         /// </summary>
-        public List<ProjectExtractionConfiguration> Extractions { get; set; } = new List<ProjectExtractionConfiguration>();
+        public int AudioDelay { get; set; }
 
         /// <summary>
-        /// Traduzioni salvate dalla card, ciascuna con il suo lavoro
+        /// Delay dei sottotitoli in ms con il Mux semplice
         /// </summary>
-        public List<ProjectTranslationConfiguration> Translations { get; set; } = new List<ProjectTranslationConfiguration>();
+        public int SubtitleDelay { get; set; }
+
+        /// <summary>
+        /// Correzione della velocità
+        /// </summary>
+        public string SpeedCorrectionMode { get; set; }
+
+        /// <summary>
+        /// Fattore di velocità scelto a mano
+        /// </summary>
+        public string ManualStretchFactor { get; set; }
+
+        /// <summary>
+        /// Ritaglio del Source per l'analisi visiva
+        /// </summary>
+        public string AnalysisCropSourcePx { get; set; }
+
+        /// <summary>
+        /// Ritaglio della Lang per l'analisi visiva
+        /// </summary>
+        public string AnalysisCropLanguagePx { get; set; }
+
+        /// <summary>
+        /// Soglia in ms dei vuoti riempiti dal Source
+        /// </summary>
+        public int AudioSourceFillThresholdMs { get; set; }
+
+        /// <summary>
+        /// Lingua dell'audio Source del riempimento
+        /// </summary>
+        public string AudioSourceFillLanguage { get; set; }
+
+        /// <summary>
+        /// Riempie l'inizio
+        /// </summary>
+        public bool AudioSourceFillStart { get; set; }
+
+        /// <summary>
+        /// Riempie la fine
+        /// </summary>
+        public bool AudioSourceFillEnd { get; set; }
+
+        /// <summary>
+        /// Riempie i vuoti inseriti
+        /// </summary>
+        public bool AudioSourceFillInsertSilence { get; set; }
+
+        /// <summary>
+        /// Volume in dB dell'audio di riempimento
+        /// </summary>
+        public double AudioSourceFillGainDb { get; set; }
+
+        /// <summary>
+        /// Adatta il canvas dei sottotitoli
+        /// </summary>
+        public bool SubtitleCanvasRewrite { get; set; }
 
         #endregion
     }
 
     /// <summary>
-    /// Step in fondo con il suo interruttore
+    /// Tipo di riga della tabella del risultato
     /// </summary>
-    public class ProjectFinalStep
+    public enum ProjectRowKind
     {
+        /// <summary>Video del Source, sempre prima</summary>
+        Video,
+
+        /// <summary>Gruppo di tracce audio o sottotitoli di un input</summary>
+        Group,
+
+        /// <summary>Sottotitolo tradotto da un gruppo</summary>
+        Translation
+    }
+
+    /// <summary>
+    /// Riga della tabella del risultato: una traccia del file finale con la sua origine, cosa ci si fa, nome e flag
+    /// </summary>
+    public class ProjectResultRow
+    {
+        #region Costruttore
+
+        /// <summary>
+        /// Costruttore
+        /// </summary>
+        public ProjectResultRow()
+        {
+            this.Id = "";
+            this.Kind = ProjectRowKind.Group;
+            this.InputId = Project.SOURCE_INPUT_ID;
+            this.GroupKey = "";
+            this.Kept = false;
+            this.Conversion = null;
+            this.TranslatedRowId = "";
+            this.Language = "";
+            this.Translation = null;
+            this.Name = "";
+            this.Default = false;
+            this.Forced = false;
+        }
+
+        #endregion
+
         #region Proprietà
 
         /// <summary>
-        /// Step
+        /// Identificativo della riga, stabile per stati e pezzi
         /// </summary>
-        public ProjectStepKind Kind { get; set; }
+        public string Id { get; set; }
 
         /// <summary>
-        /// Step acceso
+        /// Tipo di riga
         /// </summary>
-        public bool Enabled { get; set; }
+        public ProjectRowKind Kind { get; set; }
+
+        /// <summary>
+        /// Input che fornisce la traccia: il Source o una Lang
+        /// </summary>
+        public string InputId { get; set; }
+
+        /// <summary>
+        /// Chiave del gruppo di tracce dell'inventario, vuota per video e tradotti
+        /// </summary>
+        public string GroupKey { get; set; }
+
+        /// <summary>
+        /// Gruppo tenuto nel file finale
+        /// </summary>
+        public bool Kept { get; set; }
+
+        /// <summary>
+        /// Conversione dell'audio, null senza conversione
+        /// </summary>
+        public AudioConversion Conversion { get; set; }
+
+        /// <summary>
+        /// Riga del gruppo tradotto, solo per un tradotto
+        /// </summary>
+        public string TranslatedRowId { get; set; }
+
+        /// <summary>
+        /// Lingua d'arrivo di un tradotto
+        /// </summary>
+        public string Language { get; set; }
+
+        /// <summary>
+        /// Pannello Traduzione di un tradotto, null per le altre righe
+        /// </summary>
+        public ProjectTranslation Translation { get; set; }
+
+        /// <summary>
+        /// Nome della traccia nel file finale
+        /// </summary>
+        public string Name { get; set; }
+
+        /// <summary>
+        /// Traccia predefinita
+        /// </summary>
+        public bool Default { get; set; }
+
+        /// <summary>
+        /// Traccia forzata
+        /// </summary>
+        public bool Forced { get; set; }
+
+        #endregion
+    }
+
+    /// <summary>
+    /// Pannello Traduzione di una riga tradotta e lavoro di traduzione che il giro crea per lei
+    /// </summary>
+    public class ProjectTranslation
+    {
+        #region Costruttore
+
+        /// <summary>
+        /// Costruttore
+        /// </summary>
+        public ProjectTranslation()
+        {
+            this.Name = "";
+            this.ReviewMode = TranslationReviewMode.Full;
+            this.Models = new TranslationPhaseModels
+            {
+                Analysis = TranslationPhaseModels.DEFAULT_MODEL,
+                Translation = TranslationPhaseModels.DEFAULT_MODEL,
+                Review = TranslationPhaseModels.DEFAULT_MODEL
+            };
+            this.ReasoningEfforts = new TranslationPhaseModels
+            {
+                Analysis = TranslationPhaseModels.DEFAULT_REASONING_EFFORT,
+                Translation = TranslationPhaseModels.DEFAULT_REASONING_EFFORT,
+                Review = TranslationPhaseModels.DEFAULT_REASONING_EFFORT
+            };
+            this.MaxParallelFiles = TranslationTaskOptions.DEFAULT_PARALLEL_FILES;
+            this.GlossaryFileName = "";
+            this.GlossaryContent = null;
+            this.FileEncodings = new Dictionary<string, string>();
+            this.TaskId = "";
+        }
+
+        #endregion
+
+        #region Proprietà
+
+        /// <summary>
+        /// Nome del lavoro di traduzione
+        /// </summary>
+        public string Name { get; set; }
+
+        /// <summary>
+        /// Modalità della revisione AI
+        /// </summary>
+        public TranslationReviewMode ReviewMode { get; set; }
+
+        /// <summary>
+        /// Modello di ogni fase
+        /// </summary>
+        public TranslationPhaseModels Models { get; set; }
+
+        /// <summary>
+        /// Livello di ragionamento di ogni fase
+        /// </summary>
+        public TranslationPhaseModels ReasoningEfforts { get; set; }
+
+        /// <summary>
+        /// File tradotti in parallelo
+        /// </summary>
+        public int MaxParallelFiles { get; set; }
+
+        /// <summary>
+        /// Nome del glossario caricato, vuoto senza caricamento
+        /// </summary>
+        public string GlossaryFileName { get; set; }
+
+        /// <summary>
+        /// Byte del glossario caricato, null senza caricamento
+        /// </summary>
+        public byte[] GlossaryContent { get; set; }
+
+        /// <summary>
+        /// Codifica scelta per un sottotitolo che non è UTF-8, per percorso
+        /// </summary>
+        public Dictionary<string, string> FileEncodings { get; set; }
+
+        /// <summary>
+        /// Lavoro di traduzione creato dal giro, vuoto finché il lavoro non nasce
+        /// </summary>
+        public string TaskId { get; set; }
 
         #endregion
     }

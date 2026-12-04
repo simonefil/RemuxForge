@@ -5,7 +5,37 @@ using System.Collections.Generic;
 namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
-    /// Stato di un episodio in uno step
+    /// Passo del giro di un episodio
+    /// </summary>
+    public enum ProjectStepKind
+    {
+        /// <summary>Estrazione del sottotitolo di una riga da tradurre</summary>
+        Extraction,
+
+        /// <summary>Traduzione di una riga</summary>
+        Translation,
+
+        /// <summary>Sincronizzazione di una Lang</summary>
+        Synchronization,
+
+        /// <summary>Scrittura dei pezzi di un input</summary>
+        Pieces,
+
+        /// <summary>Mux del file finale</summary>
+        Assembly,
+
+        /// <summary>Rifinitura Catalogo</summary>
+        Catalog,
+
+        /// <summary>Rifinitura Preset Metadata</summary>
+        Preset,
+
+        /// <summary>Rifinitura Rinomina</summary>
+        Rename
+    }
+
+    /// <summary>
+    /// Stato di un episodio in un passo
     /// </summary>
     public enum ProjectStepStatus
     {
@@ -15,7 +45,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>In corso</summary>
         Running,
 
-        /// <summary>Analizzato, in attesa del passo successivo dello step</summary>
+        /// <summary>Analizzato, in attesa del passo successivo</summary>
         Analyzed,
 
         /// <summary>Fatto</summary>
@@ -33,81 +63,48 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>Escluso dall'utente</summary>
         Excluded,
 
-        /// <summary>Superato da un artefatto rifatto a monte</summary>
+        /// <summary>Da rifare per una modifica a monte</summary>
         Superseded
     }
 
     /// <summary>
-    /// Tipo di file di un episodio
+    /// Tipo di pezzo di un episodio
     /// </summary>
-    public enum ProjectArtifactKind
+    public enum ProjectPieceKind
     {
-        /// <summary>Video</summary>
-        Video,
+        /// <summary>Audio e sottotitoli scelti di una Lang, allineati al Source</summary>
+        LangMedia,
 
-        /// <summary>Sottotitolo</summary>
-        Subtitle,
+        /// <summary>Capitoli di una Lang allineati al Source</summary>
+        Chapters,
 
-        /// <summary>Audio</summary>
-        Audio
+        /// <summary>Audio Source convertito di una riga</summary>
+        SourceAudio,
+
+        /// <summary>Sottotitolo estratto da tradurre di una riga</summary>
+        Extracted,
+
+        /// <summary>Sottotitolo tradotto di una riga</summary>
+        Translated,
+
+        /// <summary>File finale nella destinazione</summary>
+        Result
     }
 
     /// <summary>
-    /// Ruolo di un file nell'episodio
+    /// Validità di un pezzo
     /// </summary>
-    public enum ProjectArtifactRole
-    {
-        /// <summary>Video Source</summary>
-        Source,
-
-        /// <summary>Video Lang di una fase</summary>
-        Lang,
-
-        /// <summary>File finale</summary>
-        Result,
-
-        /// <summary>File intermedio fra due step</summary>
-        Intermediate
-    }
-
-    /// <summary>
-    /// Classe di un sottotitolo
-    /// </summary>
-    public enum ProjectArtifactClass
-    {
-        /// <summary>Testo</summary>
-        Text,
-
-        /// <summary>Immagine</summary>
-        Image
-    }
-
-    /// <summary>
-    /// Video a cui sono allineati i tempi di un file
-    /// </summary>
-    public enum ProjectTimeBase
-    {
-        /// <summary>Video Source</summary>
-        Source,
-
-        /// <summary>Video Lang della fase</summary>
-        Lang
-    }
-
-    /// <summary>
-    /// Validità di un artefatto
-    /// </summary>
-    public enum ProjectArtifactState
+    public enum ProjectPieceState
     {
         /// <summary>Valido</summary>
         Valid,
 
-        /// <summary>Superato da uno step rifatto</summary>
+        /// <summary>Da rifare per una modifica a monte</summary>
         Superseded
     }
 
     /// <summary>
-    /// Episodio del Project: identificativo proprio, abbinamento per fase, file prodotti e stato di ogni step
+    /// Episodio del Project: identificativo proprio, abbinamento per Lang, pezzi prodotti, stato di ogni passo e lavoro a mano
     /// </summary>
     public class ProjectElement
     {
@@ -129,49 +126,49 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string SourcePath { get; set; } = "";
 
         /// <summary>
-        /// Episodio spuntato: entra negli step
+        /// Episodio incluso nel Project
         /// </summary>
         public bool Included { get; set; }
 
         /// <summary>
-        /// File Lang abbinato in ogni fase
+        /// File abbinato di ogni Lang
         /// </summary>
-        public List<ProjectLaneMatch> Matches { get; set; } = new List<ProjectLaneMatch>();
+        public List<ProjectLangMatch> Matches { get; set; } = new List<ProjectLangMatch>();
 
         /// <summary>
-        /// File prodotti dagli step
+        /// Pezzi prodotti dai passi
         /// </summary>
-        public List<ProjectArtifact> Artifacts { get; set; } = new List<ProjectArtifact>();
+        public List<ProjectPiece> Pieces { get; set; } = new List<ProjectPiece>();
 
         /// <summary>
-        /// Stato dell'episodio negli step
+        /// Stato dell'episodio nei passi
         /// </summary>
         public List<ProjectStepState> States { get; set; } = new List<ProjectStepState>();
 
         /// <summary>
-        /// Stato degli step al momento dell'esclusione, rimesso quando l'episodio torna nel giro
+        /// Stato dei passi al momento dell'esclusione, rimesso quando l'episodio torna nel giro
         /// </summary>
         public List<ProjectStepState> StatesBeforeExclusion { get; set; } = new List<ProjectStepState>();
 
         /// <summary>
-        /// Lavoro fatto a mano sul remux di ogni fase, rimesso alla riapertura del Project
+        /// Lavoro fatto a mano sulla sincronizzazione di ogni Lang
         /// </summary>
-        public List<ProjectRemuxWork> RemuxWork { get; set; } = new List<ProjectRemuxWork>();
+        public List<ProjectRemuxWork> ManualWork { get; set; } = new List<ProjectRemuxWork>();
 
         #endregion
     }
 
     /// <summary>
-    /// File Lang di un episodio in una fase
+    /// File di una Lang abbinato a un episodio
     /// </summary>
-    public class ProjectLaneMatch
+    public class ProjectLangMatch
     {
         #region Proprietà
 
         /// <summary>
-        /// Fase
+        /// Lang
         /// </summary>
-        public string LaneId { get; set; } = "";
+        public string LangId { get; set; } = "";
 
         /// <summary>
         /// File Lang, vuoto senza abbinamento
@@ -187,76 +184,26 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// File di un episodio prodotto o letto da uno step
+    /// Pezzo di un episodio scritto da un passo nella cartella di lavoro, o file finale
     /// </summary>
-    public class ProjectArtifact
+    public class ProjectPiece
     {
         #region Proprietà
 
         /// <summary>
-        /// Identificativo dell'artefatto
+        /// Tipo di pezzo
         /// </summary>
-        public string Id { get; set; } = "";
+        public ProjectPieceKind Kind { get; set; }
 
         /// <summary>
-        /// Tipo di file
+        /// Input del pezzo: il Source o una Lang
         /// </summary>
-        public ProjectArtifactKind Kind { get; set; }
+        public string InputId { get; set; } = "";
 
         /// <summary>
-        /// Ruolo nell'episodio
+        /// Riga della tabella del pezzo, vuota per i pezzi di una Lang intera e per il file finale
         /// </summary>
-        public ProjectArtifactRole Role { get; set; }
-
-        /// <summary>
-        /// Lingua ISO 639-2, vuota se non nota
-        /// </summary>
-        public string Language { get; set; } = "";
-
-        /// <summary>
-        /// Formato del file, come ass, srt, sup, mkv
-        /// </summary>
-        public string Format { get; set; } = "";
-
-        /// <summary>
-        /// Classe di un sottotitolo
-        /// </summary>
-        public ProjectArtifactClass Class { get; set; }
-
-        /// <summary>
-        /// Video a cui sono allineati i tempi
-        /// </summary>
-        public ProjectTimeBase TimeBase { get; set; }
-
-        /// <summary>
-        /// Nome della traccia d'origine
-        /// </summary>
-        public string TrackName { get; set; } = "";
-
-        /// <summary>
-        /// Traccia d'origine predefinita
-        /// </summary>
-        public bool TrackDefault { get; set; }
-
-        /// <summary>
-        /// Traccia d'origine forzata
-        /// </summary>
-        public bool TrackForced { get; set; }
-
-        /// <summary>
-        /// Fase dello step che l'ha prodotto, vuota per gli step in fondo e per i file di partenza
-        /// </summary>
-        public string LaneId { get; set; } = "";
-
-        /// <summary>
-        /// Estrazione o traduzione della fase che l'ha prodotto, vuoto per gli altri step
-        /// </summary>
-        public string StepId { get; set; } = "";
-
-        /// <summary>
-        /// Step che l'ha prodotto, null per i file di partenza
-        /// </summary>
-        public ProjectStepKind? ProducedBy { get; set; }
+        public string RowId { get; set; } = "";
 
         /// <summary>
         /// Percorso del file
@@ -264,54 +211,49 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string Path { get; set; } = "";
 
         /// <summary>
-        /// Dimensione in byte al momento della registrazione
+        /// Dimensione in byte al momento della scrittura
         /// </summary>
         public long Size { get; set; }
 
         /// <summary>
-        /// Ultima modifica del file al momento della registrazione
+        /// Ultima modifica del file al momento della scrittura
         /// </summary>
         public DateTimeOffset ModifiedAt { get; set; }
 
         /// <summary>
-        /// Impronta del contenuto al momento della registrazione
-        /// </summary>
-        public string Fingerprint { get; set; } = "";
-
-        /// <summary>
-        /// Codifica di un sottotitolo di testo scritto da uno step, vuota se non nota
+        /// Codifica di un sottotitolo di testo, vuota se non nota
         /// </summary>
         public string Encoding { get; set; } = "";
 
         /// <summary>
         /// Validità
         /// </summary>
-        public ProjectArtifactState State { get; set; }
+        public ProjectPieceState State { get; set; }
 
         #endregion
     }
 
     /// <summary>
-    /// Stato di un episodio in uno step
+    /// Stato di un episodio in un passo
     /// </summary>
     public class ProjectStepState
     {
         #region Proprietà
 
         /// <summary>
-        /// Fase dello step, vuota per gli step in fondo
-        /// </summary>
-        public string LaneId { get; set; } = "";
-
-        /// <summary>
-        /// Step
+        /// Passo
         /// </summary>
         public ProjectStepKind Step { get; set; }
 
         /// <summary>
-        /// Estrazione o traduzione della fase, vuoto per gli altri step
+        /// Input del passo: il Source o una Lang, vuoto per Assemblaggio e rifiniture
         /// </summary>
-        public string StepId { get; set; } = "";
+        public string InputId { get; set; } = "";
+
+        /// <summary>
+        /// Riga della tabella del passo, vuota per i passi di un input intero, per Assemblaggio e rifiniture
+        /// </summary>
+        public string RowId { get; set; } = "";
 
         /// <summary>
         /// Stato
@@ -324,6 +266,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string Reason { get; set; } = "";
 
         /// <summary>
+        /// Impronta degli ingressi con cui il passo è stato fatto, vuota prima
+        /// </summary>
+        public string Fingerprint { get; set; } = "";
+
+        /// <summary>
         /// Ultimo cambio di stato
         /// </summary>
         public DateTimeOffset UpdatedAt { get; set; }
@@ -332,16 +279,16 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Lavoro fatto a mano sul remux di un episodio in una fase: ritardi e mappa corretta con le durate che l'editor ha letto
+    /// Lavoro fatto a mano sulla sincronizzazione di un episodio con una Lang: ritardi e mappa corretta con le durate che l'editor ha letto
     /// </summary>
     public class ProjectRemuxWork
     {
         #region Proprietà
 
         /// <summary>
-        /// Fase
+        /// Lang
         /// </summary>
-        public string LaneId { get; set; } = "";
+        public string LangId { get; set; } = "";
 
         /// <summary>
         /// Ritardo manuale dell'audio in ms
@@ -364,7 +311,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public double SourceDurationMs { get; set; }
 
         /// <summary>
-        /// Durata del Lang letta dall'editor quando la mappa è stata corretta
+        /// Durata della Lang letta dall'editor quando la mappa è stata corretta
         /// </summary>
         public double LanguageDurationMs { get; set; }
 

@@ -101,18 +101,12 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Crea un Project nuovo, non ancora salvato, con una fase Lang e gli step in fondo spenti
+        /// Crea un Project nuovo, non ancora salvato
         /// </summary>
         /// <returns>Project con identificativo e date</returns>
         public Project Create()
         {
-            Project project = new Project();
-            project.Id = Guid.NewGuid().ToString("N");
-            project.Lanes.Add(new ProjectLane { Id = Guid.NewGuid().ToString("N") });
-            project.FinalSteps.Add(new ProjectFinalStep { Kind = ProjectStepKind.Catalog });
-            project.FinalSteps.Add(new ProjectFinalStep { Kind = ProjectStepKind.Preset });
-            project.FinalSteps.Add(new ProjectFinalStep { Kind = ProjectStepKind.Rename });
-            return project;
+            return new Project { Id = Guid.NewGuid().ToString("N") };
         }
 
         /// <summary>

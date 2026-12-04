@@ -76,7 +76,6 @@ namespace RemuxForge.Core.Rename
 
                 item.OriginalName = entry.Name;
                 item.OriginalFullPath = entry.FullPath;
-                item.CurrentFullPath = entry.CurrentPath.Length > 0 ? entry.CurrentPath : entry.FullPath;
                 if (technical && entry.MediaInfoError.Length > 0)
                 {
                     item.Skipped = true;
@@ -732,7 +731,7 @@ namespace RemuxForge.Core.Rename
                 if (item.HasError || item.Skipped)
                     continue;
 
-                if (string.Equals(item.OriginalFullPath, item.TargetFullPath, comparison) || string.Equals(item.CurrentFullPath, item.TargetFullPath, comparison))
+                if (string.Equals(item.OriginalFullPath, item.TargetFullPath, comparison))
                     continue;
 
                 if (!File.Exists(item.TargetFullPath) && !Directory.Exists(item.TargetFullPath))
@@ -757,8 +756,8 @@ namespace RemuxForge.Core.Rename
         {
             for (int i = 0; i < items.Count; i++)
             {
-                if (string.Equals(items[i].CurrentFullPath, targetPath, comparison) &&
-                    !string.Equals(items[i].CurrentFullPath, items[i].TargetFullPath, comparison))
+                if (string.Equals(items[i].OriginalFullPath, targetPath, comparison) &&
+                    !string.Equals(items[i].OriginalFullPath, items[i].TargetFullPath, comparison))
                 {
                     return true;
                 }

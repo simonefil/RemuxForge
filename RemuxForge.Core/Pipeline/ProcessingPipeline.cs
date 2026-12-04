@@ -355,7 +355,7 @@ namespace RemuxForge.Core.Pipeline
             result.CurrentSection = "Configuration";
             this._needsMerge = this._opts.ExplicitTrackSelection != null || (this._opts.TargetLanguage?.Count > 0);
             this._needsFilter = (this._opts.KeepSourceAudioLangs?.Count > 0 || this._opts.KeepSourceAudioCodec?.Count > 0 || this._opts.KeepSourceSubtitleLangs?.Count > 0);
-            this._needsRemux = (this._needsMerge || this._needsFilter || !string.IsNullOrEmpty(this._opts.AudioFormat) || this._opts.HasExternalSubtitles);
+            this._needsRemux = (this._needsMerge || this._needsFilter || !string.IsNullOrEmpty(this._opts.AudioFormat) || !string.IsNullOrEmpty(this._opts.ExternalSubtitleFolder));
             this._needsEncode = !string.IsNullOrEmpty(this._opts.EncodingProfileName);
 
             // Modalità singola sorgente per merge
@@ -785,21 +785,8 @@ namespace RemuxForge.Core.Pipeline
                     {
                         normalizeError = AppText.F("remux.pipeline.outputIsLangFile", Path.GetFileName(record.LangFilePath));
                     }
-                    else if (record.ChainSourceFilePath.Length > 0 && PathIdentity.IsSame(plannedOutput, record.ChainSourceFilePath))
-                    {
-                        // Il file di catena è l'ingresso di questo mux: scriverci sopra lo cancellerebbe
-                        normalizeError = AppText.F("remux.pipeline.outputIsChainSource", Path.GetFileName(record.ChainSourceFilePath));
-                    }
                     else
                     {
-                        // Il file di catena può essere stato riscritto da un mux precedente: le sue tracce si rileggono
-                        if (record.ChainSourceFilePath.Length > 0)
-                        {
-                            lock (this._fileInfoCacheLock)
-                            {
-                                this._fileInfoCache.Remove(record.ChainSourceFilePath);
-                            }
-                        }
                         media = PipelineRecordMedia.Open(record, this._opts, this._needsMerge, out normalizeError);
                     }
                     if (normalizeError.Length > 0)

@@ -192,13 +192,12 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
         /// </summary>
         /// <param name="inputPath">Video di partenza</param>
         /// <param name="outputFolder">Cartella di uscita, vuota per scrivere accanto al video</param>
-        /// <param name="language">Lingua della traccia</param>
-        /// <param name="format">Formato di estrazione della traccia</param>
+        /// <param name="track">Traccia estraibile</param>
         /// <returns>Percorso voluto</returns>
-        public static string GetDesiredPath(string inputPath, string outputFolder, string language, TrackExtractionFormat format)
+        public static string GetDesiredPath(string inputPath, string outputFolder, ExtractableTrack track)
         {
             string folder = string.IsNullOrEmpty(outputFolder) ? Path.GetDirectoryName(Path.GetFullPath(inputPath)) : outputFolder;
-            return Path.Combine(folder, Path.GetFileNameWithoutExtension(inputPath) + "." + language + format.Extension);
+            return Path.Combine(folder, Path.GetFileNameWithoutExtension(inputPath) + "." + track.Language + track.Format.Extension);
         }
 
         /// <summary>
@@ -245,7 +244,7 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
                     {
                         foreach (TrackExtractionResult result in results)
                         {
-                            result.ReservedPath = allocator.Reserve(GetDesiredPath(source.Path, outputFolder, result.Track.Language, result.Track.Format), true);
+                            result.ReservedPath = allocator.Reserve(GetDesiredPath(source.Path, outputFolder, result.Track), true);
                             staged.Add(new StagedOutputFile(result.ReservedPath, false));
                         }
                     }

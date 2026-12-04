@@ -26,11 +26,6 @@ namespace RemuxForge.Web.Services
         /// </summary>
         private List<MkvMetadataRecord> _records;
 
-        /// <summary>
-        /// Opzioni della card messe da parte mentre mostra i file di un Project, null fuori dal Project
-        /// </summary>
-        private Options _optionsBeforeProject;
-
         #endregion
 
         #region Eventi
@@ -271,54 +266,6 @@ namespace RemuxForge.Web.Services
             // La sovrascrittura non ha ritorno, e una rimozione di traccia non ce l'ha nemmeno
             // scrivendo su un percorso di output: la traccia nel file prodotto non c'è più
             return fileCount > 0 && (inPlace || trackRemovalCount > 0) && !this._options.Metadata.DryRun;
-        }
-
-        /// <summary>
-        /// Mostra i file che un Project creerà come righe «Da creare»: sorgente nella destinazione e scrittura sul posto, preset del
-        /// Project. L'elenco della card è sostituito e le sue opzioni restano da parte fino all'uscita dal Project
-        /// </summary>
-        /// <param name="planned">Righe dei file da creare</param>
-        /// <param name="destination">Cartella di destinazione del Project</param>
-        /// <param name="presetPath">Preset del Project, vuoto senza preset</param>
-        /// <param name="logLine">Riga del log che dice da dove vengono i file</param>
-        public void LoadPlannedFiles(List<MkvMetadataRecord> planned, string destination, string presetPath, string logLine)
-        {
-            Options options = new Options();
-            options.Mode = Options.MODE_METADATA;
-            options.SourceFolder = destination;
-            options.Recursive = true;
-            options.Overwrite = true;
-            options.Metadata = new MkvMetadataOptions();
-            options.Metadata.SourcePath = destination;
-            options.Metadata.PresetPath = presetPath;
-
-            lock (this.StateLock)
-            {
-                if (this._optionsBeforeProject == null)
-                    this._optionsBeforeProject = this._options;
-                this._options = options;
-                this._records = planned;
-                this.SelectedIndexState = planned.Count > 0 ? 0 : -1;
-            }
-
-            this.AppendLog(logLine);
-            this.NotifyRecordsChanged();
-        }
-
-        /// <summary>
-        /// Esce dal Project: la card torna vuota con le sue opzioni di prima
-        /// </summary>
-        public void LeavePlannedFiles()
-        {
-            lock (this.StateLock)
-            {
-                if (this._optionsBeforeProject == null)
-                    return;
-                this._options = this._optionsBeforeProject;
-                this._optionsBeforeProject = null;
-            }
-
-            this.Clear();
         }
 
         /// <summary>

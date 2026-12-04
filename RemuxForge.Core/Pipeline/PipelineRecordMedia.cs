@@ -89,7 +89,7 @@ namespace RemuxForge.Core.Pipeline
         /// <returns>Contesto sui file originali, senza nulla da rilasciare</returns>
         public static PipelineRecordMedia Originals(FileProcessingRecord record)
         {
-            return new PipelineRecordMedia(record.MuxSourcePath, record.LangFilePath, record.LangFilePath, null);
+            return new PipelineRecordMedia(record.SourceFilePath, record.LangFilePath, record.LangFilePath, null);
         }
 
         /// <summary>
@@ -105,7 +105,7 @@ namespace RemuxForge.Core.Pipeline
         {
             NormalizedMediaPair media = null;
             if (!options.DryRun)
-                media = NormalizedMediaStore.Instance.AcquirePair(record.MuxSourcePath, needsMerge ? record.LangFilePath : "", false, options.MkvMergePath);
+                media = NormalizedMediaStore.Instance.AcquirePair(record.SourceFilePath, needsMerge ? record.LangFilePath : "", false, options.MkvMergePath);
             else if (needsMerge && (options.CopyLangChapters || record.DeepAnalysisApplied))
                 media = new NormalizedMediaPair(null, NormalizedMediaStore.Instance.Acquire(record.LangFilePath, false, options.MkvMergePath));
 
@@ -117,7 +117,7 @@ namespace RemuxForge.Core.Pipeline
             }
 
             string langPath = media?.Lang != null ? media.Lang.Path : record.LangFilePath;
-            return new PipelineRecordMedia(media?.Source != null ? media.Source.Path : record.MuxSourcePath, langPath, options.DryRun ? record.LangFilePath : langPath, media);
+            return new PipelineRecordMedia(media?.Source != null ? media.Source.Path : record.SourceFilePath, langPath, options.DryRun ? record.LangFilePath : langPath, media);
         }
 
         #endregion

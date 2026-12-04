@@ -17,20 +17,20 @@
                     <div class="metadata-toolbar-field metadata-toolbar-path-field">
                         <RadzenLabel class="metadata-toolbar-label" Text="@AppText.T("web.metadata.toolbar.inputPath")" Component="MetadataToolbarSource" />
                         <span class="metadata-path-control">
-                            <RadzenTextBox Name="MetadataToolbarSource" class="metadata-path-input" Value="@Options.Metadata.SourcePath" Disabled="@ProjectLocked" Change="@OnSourcePathChanged" />
-                            <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@ProjectLocked" title="@AppText.T("web.metadata.toolbar.inputPath")" aria-label="@AppText.T("web.metadata.toolbar.inputPath")" Click="@OnBrowseSource" />
+                            <RadzenTextBox Name="MetadataToolbarSource" class="metadata-path-input" Value="@Options.Metadata.SourcePath" Change="@OnSourcePathChanged" />
+                            <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" title="@AppText.T("web.metadata.toolbar.inputPath")" aria-label="@AppText.T("web.metadata.toolbar.inputPath")" Click="@OnBrowseSource" />
                         </span>
                     </div>
                 </div>
                 <div class="metadata-toolbar-row metadata-toolbar-options-row">
                     <div class="metadata-toolbar-field metadata-toolbar-policy-field">
                         <RadzenLabel class="metadata-toolbar-label" Text="@AppText.T("web.metadata.toolbar.output")" Component="MetadataToolbarPolicy" />
-                        <RadzenDropDown TValue="string" Name="MetadataToolbarPolicy" class="metadata-output-policy-select" Data="@OutputPolicyValues" Value="@GetOutputPolicyValue()" Disabled="@ProjectLocked" Change="@((object value) => OnOutputPolicyChanged.InvokeAsync(value as string ?? ""))">
+                        <RadzenDropDown TValue="string" Name="MetadataToolbarPolicy" class="metadata-output-policy-select" Data="@OutputPolicyValues" Value="@GetOutputPolicyValue()" Change="@((object value) => OnOutputPolicyChanged.InvokeAsync(value as string ?? ""))">
                             <Template Context="policy">@GetOutputPolicyLabel((string)policy)</Template>
                             <ValueTemplate Context="policy">@GetOutputPolicyLabel((string)policy)</ValueTemplate>
                         </RadzenDropDown>
                     </div>
-                    <LabeledSwitchComponent CssClass="metadata-toolbar-toggle" Label="@AppText.T("web.metadata.toolbar.recursive")" Value="@Options.Metadata.Recursive" Disabled="@ProjectLocked" ValueChanged="@((bool _) => OnToggleRecursive.InvokeAsync())" />
+                    <LabeledSwitchComponent CssClass="metadata-toolbar-toggle" Label="@AppText.T("web.metadata.toolbar.recursive")" Value="@Options.Metadata.Recursive" ValueChanged="@((bool _) => OnToggleRecursive.InvokeAsync())" />
                     @if (Options.Metadata.OutputPolicy == MkvMetadataOutputPolicy.OutputPath)
                     {
                         <LabeledSwitchComponent CssClass="metadata-toolbar-toggle" Label="@AppText.T("web.metadata.toolbar.preserveFolders")" Value="@Options.Metadata.PreserveFolderStructure" ValueChanged="@((bool _) => OnTogglePreserveFolders.InvokeAsync())" />
@@ -72,19 +72,19 @@
                         <Template Context="record"><CellText Text="@System.IO.Path.GetExtension(record.InputFile).TrimStart('.').ToUpperInvariant()" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="MkvMetadataRecord" Title="@AppText.T("web.metadata.tracks")" Width="18%" MinWidth="2.5rem" MaxWidth="440px">
-                        <Template Context="record"><CellText Text="@(record.Status == MkvMetadataStatus.Planned ? "" : BuildTrackSummary(record))" /></Template>
+                        <Template Context="record"><CellText Text="@BuildTrackSummary(record)" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="MkvMetadataRecord" Title="@AppText.T("web.dashboard.statusLabel")" Width="10%" MinWidth="2.5rem" MaxWidth="260px">
                         <Template Context="record"><CellText Text="@Utils.GetMetadataStatusText(record.Status)" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="MkvMetadataRecord" Title="@AppText.T("web.metadata.analysis")" Width="10%" MinWidth="2.5rem" MaxWidth="260px">
-                        <Template Context="record"><CellText Text="@(record.Status == MkvMetadataStatus.Planned ? "" : Utils.GetMetadataAnalysisStatusText(record.AnalysisStatus))" /></Template>
+                        <Template Context="record"><CellText Text="@Utils.GetMetadataAnalysisStatusText(record.AnalysisStatus)" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="MkvMetadataRecord" Title="@AppText.T("web.metadata.mode")" Width="10%" MinWidth="2.5rem" MaxWidth="260px">
-                        <Template Context="record"><CellText Text="@(record.Status == MkvMetadataStatus.Planned ? "" : Utils.GetMetadataExecutionModeText(record.ExecutionMode))" /></Template>
+                        <Template Context="record"><CellText Text="@Utils.GetMetadataExecutionModeText(record.ExecutionMode)" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="MkvMetadataRecord" Title="@AppText.T("web.metadata.changesShort")" Width="8%" MinWidth="2.5rem" MaxWidth="220px">
-                        <Template Context="record"><CellText Text="@(record.Status == MkvMetadataStatus.Planned ? "" : record.ChangeCount.ToString())" /></Template>
+                        <Template Context="record"><CellText Text="@record.ChangeCount.ToString()" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="MkvMetadataRecord" Title="@AppText.T("web.dashboard.warningError")" Width="14%" MinWidth="2.5rem" MaxWidth="440px">
                         <Template Context="record"><CellText Text="@record.ErrorMessage" /></Template>
@@ -114,10 +114,7 @@
                                         <div class="metadata-detail-section-title">@AppText.T("web.metadata.detail.currentSection")</div>
                                         <div class="metadata-detail-line"><span class="detail-label">@AppText.T("web.dashboard.fileLabel")</span> <span class="metadata-detail-value">@SelectedRecord.InputFile</span></div>
                                         <div class="metadata-detail-line"><span class="detail-label">@AppText.T("web.dashboard.statusLabel")</span> <span class="metadata-detail-value">@Utils.GetMetadataStatusText(SelectedRecord.Status)</span></div>
-                                        @if (SelectedRecord.Status != MkvMetadataStatus.Planned)
-                                        {
-                                            <div class="metadata-detail-line"><span class="detail-label">@AppText.T("web.metadata.detail.size")</span> <span class="metadata-detail-value">@Utils.FormatSize(SelectedRecord.FileSize)</span></div>
-                                        }
+                                        <div class="metadata-detail-line"><span class="detail-label">@AppText.T("web.metadata.detail.size")</span> <span class="metadata-detail-value">@Utils.FormatSize(SelectedRecord.FileSize)</span></div>
                                         <div class="metadata-detail-line"><span class="detail-label">@AppText.T("web.metadata.detail.video")</span> <span class="metadata-detail-value">@BuildVideoSummary(SelectedRecord, false)</span></div>
                                         <MetadataTrackSummaryTableComponent Record="@SelectedRecord" Simulated="false" />
                                         @if (SelectedRecord.FileInfo != null && SelectedRecord.FileInfo.Attachments != null && SelectedRecord.FileInfo.Attachments.Count > 0)
@@ -209,11 +206,6 @@
     /// Record disponibili
     /// </summary>
     [Parameter] public List<MkvMetadataRecord> Records { get; set; }
-
-    /// <summary>
-    /// True con i file di un Project: sorgente, uscita e sottocartelle sono quelli del Project
-    /// </summary>
-    [Parameter] public bool ProjectLocked { get; set; }
 
     /// <summary>
     /// Record selezionato

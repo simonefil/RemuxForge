@@ -68,11 +68,11 @@ namespace RemuxForge.Core.Configuration
 
             needsMerge = options.ExplicitTrackSelection != null || options.TargetLanguage.Count > 0;
             needsFilter = options.KeepSourceAudioLangs.Count > 0 || options.KeepSourceAudioCodec.Count > 0 || options.KeepSourceSubtitleLangs.Count > 0;
-            needsRemux = needsMerge || needsFilter || !string.IsNullOrEmpty(options.AudioFormat) || options.HasExternalSubtitles;
+            needsRemux = needsMerge || needsFilter || !string.IsNullOrEmpty(options.AudioFormat) || !string.IsNullOrEmpty(options.ExternalSubtitleFolder);
             needsEncode = !string.IsNullOrEmpty(options.EncodingProfileName);
 
             // Con i sottotitoli esterni il remux del solo Source non chiede lingue da importare
-            if (requireSourceFolder && !needsMerge && !options.HasExternalSubtitles)
+            if (requireSourceFolder && !needsMerge && string.IsNullOrEmpty(options.ExternalSubtitleFolder))
             {
                 result.AddError(AppText.T("validation.targetLanguageRequired"), nameof(Options.TargetLanguage), "Tracks");
             }

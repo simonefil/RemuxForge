@@ -69,7 +69,6 @@ namespace RemuxForge.Web.Services
             copy.ExplicitPairs = options.ExplicitPairs?.ConvertAll(pair => pair.Clone());
             copy.SkipPairsWithoutSelectedLangTracks = options.SkipPairsWithoutSelectedLangTracks;
             copy.ExternalSubtitleFolder = options.ExternalSubtitleFolder;
-            copy.ExternalSubtitlesSupplied = options.ExternalSubtitlesSupplied;
             copy.ExternalSubtitleTimeBase = options.ExternalSubtitleTimeBase;
             copy.ExternalSubtitleCharset = options.ExternalSubtitleCharset;
             return copy;

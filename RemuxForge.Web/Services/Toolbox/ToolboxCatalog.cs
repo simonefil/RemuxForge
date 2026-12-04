@@ -16,30 +16,6 @@ namespace RemuxForge.Web.Services.Toolbox
     /// </summary>
     public sealed class ToolboxCatalog
     {
-        #region Costanti
-
-        /// <summary>
-        /// Identificativo della card Project, a cui tornano le card aperte da un Project
-        /// </summary>
-        public const string PROJECT_CARD_ID = "project";
-
-        /// <summary>
-        /// Identificativo della card Rinomina, che il Project apre per la sua rinomina
-        /// </summary>
-        public const string RENAME_CARD_ID = "rename";
-
-        /// <summary>
-        /// Identificativo della card Estrazione, che il Project apre per l'estrazione di una fase
-        /// </summary>
-        public const string TRACK_EXTRACTION_CARD_ID = "track-extraction";
-
-        /// <summary>
-        /// Identificativo della card Traduzione, che il Project apre per la traduzione di una fase
-        /// </summary>
-        public const string SUBTITLE_TRANSLATION_CARD_ID = "subtitle-translation";
-
-        #endregion
-
         #region Variabili di classe
 
         /// <summary>
@@ -64,11 +40,11 @@ namespace RemuxForge.Web.Services.Toolbox
                 new ToolboxCard(Options.MODE_SPLIT, "web.toolbox.cards.split.title", "web.toolbox.cards.split.description", "content_cut", typeof(SplitOrchestrator), null, "web.progress.episode"),
                 new ToolboxCard(Options.MODE_METADATA, "web.toolbox.cards.metadata.title", "web.toolbox.cards.metadata.description", "tune", typeof(MetadataOrchestrator), null, "web.progress.episode", "web.toolbox.home.tagAi"),
                 new ToolboxCard("video-to-mkv", "web.toolbox.cards.videoToMkv.title", "web.toolbox.cards.videoToMkv.description", "video_file", typeof(VideoToMkvOrchestrator), typeof(VideoToMkvPage), "web.progress.file"),
-                new ToolboxCard(TRACK_EXTRACTION_CARD_ID, "web.toolbox.cards.trackExtraction.title", "web.toolbox.cards.trackExtraction.description", "call_split", typeof(TrackExtractionOrchestrator), typeof(TrackExtractionPage), "web.progress.file"),
+                new ToolboxCard("track-extraction", "web.toolbox.cards.trackExtraction.title", "web.toolbox.cards.trackExtraction.description", "call_split", typeof(TrackExtractionOrchestrator), typeof(TrackExtractionPage), "web.progress.file"),
                 new ToolboxCard("add-tracks", "web.toolbox.cards.addTracks.title", "web.toolbox.cards.addTracks.description", "playlist_add", typeof(AddTracksOrchestrator), typeof(AddTracksPage), "web.progress.file"),
-                new ToolboxCard(RENAME_CARD_ID, "web.toolbox.cards.rename.title", "web.toolbox.cards.rename.description", "drive_file_rename_outline", typeof(RenameOrchestrator), typeof(RenamePage), "web.progress.file"),
-                new ToolboxCard(SUBTITLE_TRANSLATION_CARD_ID, "web.toolbox.cards.subtitleTranslation.title", "web.toolbox.cards.subtitleTranslation.description", "translate", typeof(SubtitleTranslationOrchestrator), typeof(SubtitleTranslationPage), "web.progress.episode", "web.toolbox.home.tagAi", "web.toolbox.home.tagBeta"),
-                new ToolboxCard(PROJECT_CARD_ID, "web.toolbox.cards.project.title", "web.toolbox.cards.project.description", "account_tree", typeof(ProjectOrchestrator), typeof(ProjectPage), "web.progress.episode")
+                new ToolboxCard("rename", "web.toolbox.cards.rename.title", "web.toolbox.cards.rename.description", "drive_file_rename_outline", typeof(RenameOrchestrator), typeof(RenamePage), "web.progress.file"),
+                new ToolboxCard("subtitle-translation", "web.toolbox.cards.subtitleTranslation.title", "web.toolbox.cards.subtitleTranslation.description", "translate", typeof(SubtitleTranslationOrchestrator), typeof(SubtitleTranslationPage), "web.progress.episode", "web.toolbox.home.tagAi", "web.toolbox.home.tagBeta"),
+                new ToolboxCard("project", "web.toolbox.cards.project.title", "web.toolbox.cards.project.description", "account_tree", typeof(ProjectOrchestrator), typeof(ProjectPage), "web.progress.episode")
             };
         }
 

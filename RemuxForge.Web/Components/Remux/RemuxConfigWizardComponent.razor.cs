@@ -30,18 +30,6 @@ namespace RemuxForge.Web.Components.Remux
         [Parameter] public RemuxPreviewRequest PreviewRequest { get; set; }
         [Parameter] public RemuxPreviewSnapshot PreviewSnapshot { get; set; }
         [Parameter] public DialogOptions HostOptions { get; set; }
-        /// <summary>Configurazione per un Project: file, coppie e uscita sono quelli del Project e l'ultimo passo salva nel Project</summary>
-        [Parameter] public bool ProjectMode { get; set; }
-        /// <summary>File Source che il Project ha abbinato a mano</summary>
-        [Parameter] public IReadOnlySet<string> ManualSources { get; set; }
-        /// <summary>Step del Project che scrive i sottotitoli esterni della fase, vuoto se non c'è</summary>
-        [Parameter] public string ExternalSubtitleSource { get; set; } = "";
-        /// <summary>Base temporale dei sottotitoli esterni scritti dagli step del Project</summary>
-        [Parameter] public string ExternalSubtitleBase { get; set; } = Options.EXTERNAL_SUBTITLE_BASE_LANG;
-        /// <summary>Selezione avanzata delle tracce spenta: la fase del Project non ha davanti il file da cui muxa</summary>
-        [Parameter] public bool AdvancedLocked { get; set; }
-        /// <summary>Profilo di encoding video spento: la fase del Project non è l'ultima della catena</summary>
-        [Parameter] public bool EncodingLocked { get; set; }
         [Inject] private DialogService DialogService { get; set; }
         [Inject] private NotificationService NotificationService { get; set; }
 
@@ -50,7 +38,6 @@ namespace RemuxForge.Web.Components.Remux
         private bool InventoryReady => this.Draft.InventoryReady;
         private bool _confirmingPreset;
         public bool EditingLocked => this._applying || this._applied || this._confirmingPreset;
-        private bool FilesLocked => this.EditingLocked || this.ProjectMode;
         private bool CannotEdit => this.EditingLocked || this._disposed;
         private bool AsyncResponseBlocked => this._applying || this._applied || this._disposed;
         private void Edit(Action change)
@@ -117,12 +104,6 @@ namespace RemuxForge.Web.Components.Remux
             {
                 this._focusSession = this.JsModule.InvokeAsync<IJSObjectReference>("focusRemuxDialog", this._content).AsTask();
                 await this._focusSession;
-            }
-            // Dal Project i file sono già decisi: la lettura parte all'apertura, così il passo File mostra le coppie
-            if (firstRender && this.ProjectMode && !this.Draft.HasMatching)
-            {
-                await this.RefreshAsync();
-                if (!this._disposed) this.StateHasChanged();
             }
             if (this._focusField is string field && this.JsModule != null)
             {
@@ -247,7 +228,7 @@ namespace RemuxForge.Web.Components.Remux
 
         private void ChangeInput(int field, string path)
         {
-            if (this.FilesLocked || this._disposed) return;
+            if (this.CannotEdit) return;
             if (field == 3)
             {
                 // La cartella dei sottotitoli esterni non cambia la lettura dei video: si riabbina e basta
@@ -273,7 +254,7 @@ namespace RemuxForge.Web.Components.Remux
 
         private async Task Browse(int field)
         {
-            if (this.FilesLocked || this._disposed) return;
+            if (this.CannotEdit) return;
             string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, field == 0 ? this.O.SourceFolder : field == 1 ? this.O.LanguageFolder : field == 3 ? this.O.ExternalSubtitleFolder : this.O.DestinationFolder,
                 field < 2, true, new List<string>(MediaContainerFormats.Extensions));
             if (path != null) this.ChangeInput(field, path);
@@ -533,8 +514,7 @@ namespace RemuxForge.Web.Components.Remux
             if (value) this.O.DestinationFolder = "";
         });
 
-        private string PairStatus(RemuxPreviewPair pair) => !pair.IsMatched ? pair.SkipReason :
-            AppText.T(this.ManualSources != null && this.ManualSources.Contains(pair.SourceFilePath) ? "web.toolbox.project.matchedManual" : "web.remux.matched");
+        private static string PairStatus(RemuxPreviewPair pair) => pair.IsMatched ? AppText.T("web.remux.matched") : pair.SkipReason;
         private void ChangeGainMode(object value)
         {
             if (this.CannotEdit) return;
@@ -603,9 +583,8 @@ namespace RemuxForge.Web.Components.Remux
         private static string Join(IEnumerable<string> parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrEmpty(p)));
         private static string ListOrAll(List<string> values) => values.Count == 0 ? AppText.T("web.remux.summary.any") : string.Join(", ", values);
 
-        /// <summary>Riepilogo per sezione: etichetta e valore leggibile, con i dettagli solo quando sono impostati. Lo usa anche il
-        /// Project per la riga dello step</summary>
-        public static IEnumerable<(int Section, string Label, string Value)> SummaryRows(RemuxConfigurationDraft draft, bool sourceFill)
+        /// <summary>Riepilogo per sezione: etichetta e valore leggibile, con i dettagli solo quando sono impostati</summary>
+        private static IEnumerable<(int Section, string Label, string Value)> SummaryRows(RemuxConfigurationDraft draft, bool sourceFill)
         {
             Options o = draft.Options;
             yield return (0, AppText.T("web.remux.muxKind"), RemuxMuxKindComponent.MuxLabel(draft.MuxKind));
@@ -618,7 +597,7 @@ namespace RemuxForge.Web.Components.Remux
                 : Join(new[]
                 {
                     // Il remux del solo Source con i sottotitoli esterni non importa nulla dal Lang
-                    o.TargetLanguage.Count == 0 && o.HasExternalSubtitles ? "" : AppText.T("web.remux.summary.import") + " " + ListOrAll(o.TargetLanguage),
+                    o.TargetLanguage.Count == 0 && !string.IsNullOrWhiteSpace(o.ExternalSubtitleFolder) ? "" : AppText.T("web.remux.summary.import") + " " + ListOrAll(o.TargetLanguage),
                     o.AudioCodec.Count > 0 ? AppText.T("web.remux.label.audioCodec") + " " + string.Join(", ", o.AudioCodec) : "",
                     o.SubOnly ? AppText.T("web.config.toggle.subOnly") : "", o.AudioOnly ? AppText.T("web.config.toggle.audioOnly") : ""
                 }) + Environment.NewLine + Join(new[]

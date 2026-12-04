@@ -69,10 +69,7 @@ namespace RemuxForge.Core.Models
         Error,
 
         /// <summary>Saltato per un conflitto sull'output</summary>
-        Skipped,
-
-        /// <summary>File che un Project creerà, non ancora scritto</summary>
-        Planned
+        Skipped
     }
 
     /// <summary>

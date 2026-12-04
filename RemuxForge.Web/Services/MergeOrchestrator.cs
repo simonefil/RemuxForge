@@ -101,21 +101,6 @@ namespace RemuxForge.Web.Services
 
         #endregion
 
-        #region Eventi
-
-        /// <summary>
-        /// Fine di un'analisi o di un merge partiti, emessa a card già libera
-        /// </summary>
-        public event Action<RemuxOperationOutcome> OperationCompleted;
-
-        /// <summary>
-        /// Mappa corretta a mano applicata a un episodio, con le durate lette dall'editor che servono per riapplicarla: record
-        /// aggiornato, durata del Source, durata del Lang, durata dell'ultimo fotogramma del Source
-        /// </summary>
-        public event Action<FileProcessingRecord, double, double, double> EditMapApplied;
-
-        #endregion
-
         #region Metodi pubblici
 
         private static RemuxApplyResult Failure(string message, string field = "", string section = "Configuration") =>
@@ -370,63 +355,6 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
-        /// Stacca il lavoro corrente (pipeline, episodi con le loro analisi, opzioni, inventario applicato) e lascia la card vuota, a
-        /// card libera: chi lo pilota lo tiene da parte e lo riattacca senza rifare le analisi. Gli editor aperti si chiudono e la cache
-        /// delle forme d'onda si svuota, come in Clear; il log resta
-        /// </summary>
-        /// <returns>Lavoro staccato, null con la card occupata</returns>
-        public RemuxWork DetachWork()
-        {
-            RemuxWork work;
-            lock (this.StateLock)
-            {
-                if (this.BusyState) return null;
-                work = new RemuxWork(this._pipeline, this._records, this._scannedFileCount, this._appliedSnapshotSignature, this._options);
-                this._audioCacheCancellation.Cancel();
-                this._audioCacheCancellation.Dispose();
-                this._audioCacheCancellation = new CancellationTokenSource();
-                this._audioExtractor.ClearTimelineCache();
-                this._records = new List<FileProcessingRecord>();
-                this._scannedFileCount = 0;
-                this._appliedSnapshotSignature = null;
-                this._options = new Options { Mode = Options.MODE_REMUX };
-                this._pipeline = new ProcessingPipeline();
-                this.ConnectPipeline();
-                this.SelectedIndexState = -1;
-            }
-            lock (this._editorSessions)
-            {
-                foreach (EditorMediaSession session in this._editorSessions.Values)
-                    session.Dispose();
-                this._editorSessions.Clear();
-            }
-            this.NotifyRecordsChanged();
-            return work;
-        }
-
-        /// <summary>
-        /// Rimette nella card un lavoro staccato con DetachWork, al posto di quello corrente, a card libera. La pipeline del lavoro è
-        /// già collegata alla card dalla sua creazione
-        /// </summary>
-        /// <param name="work">Lavoro staccato</param>
-        /// <returns>True se rimesso</returns>
-        public bool AttachWork(RemuxWork work)
-        {
-            lock (this.StateLock)
-            {
-                if (this.BusyState) return false;
-                this._pipeline = work.Pipeline;
-                this._records = work.Records;
-                this._scannedFileCount = work.ScannedFileCount;
-                this._appliedSnapshotSignature = work.AppliedSnapshotSignature;
-                this._options = work.Options;
-                this.SelectedIndexState = -1;
-            }
-            this.NotifyRecordsChanged();
-            return true;
-        }
-
-        /// <summary>
         /// Esegue scan delle cartelle in background (come flusso CLI: check opts + Initialize + ScanFiles)
         /// </summary>
         public void Scan()
@@ -651,29 +579,6 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
-        /// Sostituisce gli ingressi del mux di un record dati da chi pilota la card, e ne rifà il comando di mux: i sottotitoli esterni e il
-        /// file di catena da cui prendere il Source
-        /// </summary>
-        /// <param name="index">Indice del record</param>
-        /// <param name="subtitles">Sottotitoli esterni del record</param>
-        /// <param name="chainSourcePath">File di catena, vuoto per il Source</param>
-        /// <returns>True se applicati</returns>
-        public bool SetMuxInputs(int index, List<ExternalSubtitle> subtitles, string chainSourcePath)
-        {
-            if (this.BusyState)
-                return false;
-            FileProcessingRecord record = this.GetRecord(index);
-            if (record == null)
-                return false;
-
-            record.ExternalSubtitles = subtitles;
-            record.ChainSourceFilePath = chainSourcePath ?? "";
-            this._pipeline.BuildMergeCommand(record);
-            this.NotifyRecordsChanged();
-            return true;
-        }
-
-        /// <summary>
         /// Valida e applica atomicamente una EditMap manuale al record corrente
         /// </summary>
         /// <param name="index">Indice del record nella lista corrente</param>
@@ -743,7 +648,6 @@ namespace RemuxForge.Web.Services
                 }
 
                 this.AppendLog(AppText.F("web.editMap.appliedLog", updated.EpisodeId, updated.DeepAnalysisMap.Operations.Count));
-                this.EditMapApplied?.Invoke(this.CloneRecord(updated), sourceDurationMs, languageDurationMs, sourceTailToleranceMs);
                 this.NotifyRecordsChanged();
                 return true;
             }
@@ -904,22 +808,6 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
-        /// Cerca un record per identità, come fa la conferma dell'editor EditMap: l'indice di un episodio cambia con lo scan
-        /// </summary>
-        /// <param name="episodeId">Identificativo dell'episodio</param>
-        /// <param name="sourceFilePath">Percorso del file Source</param>
-        /// <param name="langFilePath">Percorso del file Lang</param>
-        /// <returns>Indice del record, -1 se non c'è</returns>
-        public int FindRecordIndex(string episodeId, string sourceFilePath, string langFilePath)
-        {
-            lock (this.StateLock)
-            {
-                return this._records.FindIndex(record => string.Equals(record.EpisodeId, episodeId, StringComparison.Ordinal) &&
-                    string.Equals(record.SourceFilePath, sourceFilePath, StringComparison.Ordinal) && string.Equals(record.LangFilePath, langFilePath, StringComparison.Ordinal));
-            }
-        }
-
-        /// <summary>
         /// Restituisce un record per indice
         /// </summary>
         /// <param name="index">Indice nella lista</param>
@@ -1001,7 +889,6 @@ namespace RemuxForge.Web.Services
                 finally
                 {
                     this.SetBusy(false);
-                    this.RaiseOperationCompleted(RemuxOperationKind.Analysis, !failed, stopped);
                 }
             });
         }
@@ -1024,7 +911,6 @@ namespace RemuxForge.Web.Services
             return this.TryRunExclusive(() =>
             {
                 bool stopped = false;
-                bool failed = false;
                 try
                 {
                     this.BeginProgress(AppText.T(operationKey), records.Count, false);
@@ -1049,8 +935,6 @@ namespace RemuxForge.Web.Services
                     }
                     catch (Exception ex)
                     {
-                        failed = true;
-                        stopped = this.IsStopRequested();
                         this.AppendLog(AppText.F(errorLogKey, ex.Message));
                         this.CompleteProgress(AppText.T(errorProgressKey));
                     }
@@ -1058,27 +942,8 @@ namespace RemuxForge.Web.Services
                 finally
                 {
                     this.SetBusy(false);
-                    this.RaiseOperationCompleted(RemuxOperationKind.Merge, !failed, stopped);
                 }
             });
-        }
-
-        /// <summary>
-        /// Avvisa chi pilota l'orchestratore della fine di un'operazione, a card già libera: può avviare subito la successiva
-        /// </summary>
-        /// <param name="kind">Tipo dell'operazione</param>
-        /// <param name="succeeded">False se l'operazione si è interrotta per un errore; gli esiti per episodio stanno nei record</param>
-        /// <param name="stopped">True se l'operazione è stata fermata</param>
-        private void RaiseOperationCompleted(RemuxOperationKind kind, bool succeeded, bool stopped)
-        {
-            try
-            {
-                this.OperationCompleted?.Invoke(new RemuxOperationOutcome(kind, succeeded, stopped));
-            }
-            catch (Exception ex)
-            {
-                this.AppendLog(ex.Message);
-            }
         }
 
         /// <summary>Collega anche la nuova pipeline creata da Clear, senza cambiare callback globali.</summary>
@@ -1522,7 +1387,6 @@ namespace RemuxForge.Web.Services
             result.ManualAudioDelayMs = record.ManualAudioDelayMs;
             result.ManualSubDelayMs = record.ManualSubDelayMs;
             result.ExternalSubtitles = record.ExternalSubtitles.Select(external => external.Clone()).ToList();
-            result.ChainSourceFilePath = record.ChainSourceFilePath;
             result.AnalysisLog = new List<string>(record.AnalysisLog);
             result.ErrorMessage = record.ErrorMessage;
             result.ErrorFromPreview = record.ErrorFromPreview;
