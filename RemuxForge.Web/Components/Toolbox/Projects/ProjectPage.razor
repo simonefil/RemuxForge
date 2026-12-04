@@ -91,6 +91,10 @@
             </div>
             @if (project.RunState != ProjectRunState.NotStarted && preparation != null)
             {
+                // Ogni colonna «Traduci» prende spazio a episodio e Lang
+                List<ProjectResultRow> translationRows = TranslationRows(project);
+                int episodeShare = (project.Langs.Count > 1 ? 24 : 36) - 5 * translationRows.Count;
+                int langShare = 44 - 9 * translationRows.Count;
                 <RadzenDataGrid TItem="ProjectElement"
                                 Data="@project.Elements.Where(element => element.Included).ToList()"
                                 class="rf-data-grid rf-tool-grid rf-project-grid"
@@ -101,7 +105,7 @@
                                 GridLines="DataGridGridLines.Horizontal"
                                 RowRender="@((RowRenderEventArgs<ProjectElement> args) => args.Attributes["class"] = ProjectPreparation.IsExcluded(args.Data) ? "rz-data-row rf-project-excluded" : "rz-data-row")">
                     <Columns>
-                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="@(project.Langs.Count > 1 ? "24%" : "36%")">
+                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="@(episodeShare + "%")">
                             <Template Context="element">
                                 @{ ProjectStepState stuck = ProjectPreparation.StuckState(element); }
                                 <span class="rf-project-episode" title="@element.SourcePath">@preparation.ElementLabel(element)</span>
@@ -126,7 +130,7 @@
                         </RadzenDataGridColumn>
                         @foreach (ProjectLang lang in project.Langs)
                         {
-                            <RadzenDataGridColumn TItem="ProjectElement" Title="@project.LangLabel(lang)" Width="@(44 / project.Langs.Count + "%")">
+                            <RadzenDataGridColumn TItem="ProjectElement" Title="@project.LangLabel(lang)" Width="@(langShare / project.Langs.Count + "%")">
                                 <Template Context="element">
                                     @{
                                         // Una sincronizzazione fatta mostra i suoi pezzi
@@ -145,6 +149,47 @@
                                             {
                                                 <RadzenButton Text="EditMap" Icon="edit" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
                                                               Disabled="@busy" Click="@(() => Orchestrator.OpenEditMap(element.Id, lang.Id))" />
+                                            }
+                                        </span>
+                                    }
+                                </Template>
+                            </RadzenDataGridColumn>
+                        }
+                        @foreach (ProjectResultRow row in translationRows)
+                        {
+                            <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.F("web.toolbox.project.columnTranslation", project.InputLabel(row.InputId), row.Language)" Width="14%">
+                                <Template Context="element">
+                                    @{
+                                        // Finché il sottotitolo da tradurre non è estratto si vede l'estrazione
+                                        ProjectStepState extraction = element.FindState(ProjectStepKind.Extraction, row.InputId, row.Id);
+                                        ProjectStepState translation = element.FindState(ProjectStepKind.Translation, row.InputId, row.Id);
+                                        bool extracted = extraction?.Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded;
+                                        ProjectStepState shownState = extracted || translation?.Status == ProjectStepStatus.Excluded ? translation : extraction;
+                                        bool choose = translation != null && translation.Status != ProjectStepStatus.Excluded &&
+                                            (extraction?.Status == ProjectStepStatus.Error || translation.Status == ProjectStepStatus.Error);
+                                    }
+                                    @if (shownState == null)
+                                    {
+                                        <span class="rf-project-muted">—</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="rf-project-you">
+                                            @StatusBadge(shownState.Status)
+                                            @if (shownState == translation && translation.Status == ProjectStepStatus.WaitingForUser && translation.Reason == AppText.T("web.toolbox.project.translationGlossaryPending"))
+                                            {
+                                                <RadzenButton Text="@AppText.T("web.toolbox.project.glossaryAction")" Icon="menu_book" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                              Disabled="@busy" Click="@(() => Orchestrator.OpenTranslation(element.Id, row.Id))" />
+                                            }
+                                            else if (shownState == translation && translation.Status == ProjectStepStatus.WaitingForUser && translation.Reason == AppText.T("web.toolbox.project.translationReviewPending"))
+                                            {
+                                                <RadzenButton Text="@AppText.T("web.toolbox.project.reviewAction")" Icon="rate_review" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                              Disabled="@busy" Click="@(() => Orchestrator.OpenTranslation(element.Id, row.Id))" />
+                                            }
+                                            else if (choose)
+                                            {
+                                                <RadzenButton Text="@AppText.T("web.toolbox.project.chooseAction")" Icon="arrow_drop_down" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                              Disabled="@busy" Click="@((MouseEventArgs args) => OpenChooseMenu(args, element, row))" />
                                             }
                                         </span>
                                     }
@@ -500,8 +545,9 @@
         }
         else if (runState == ProjectRunState.WaitingForUser || runState == ProjectRunState.Stopped)
         {
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.project.proceed"), "F10", "play_arrow", allSurfaces, UiCommandMenuSection.Actions, busy,
-                () => this.NotifyRefusal(this.Orchestrator.Proceed()))
+            // Con la traduzione in pausa il giro riprende da lei; con il glossario da approvare si parte dalla Traduzione
+            commands.Add(new UiCommandDefinition(AppText.T(this.Orchestrator.TranslationPaused ? "web.toolbox.project.resume" : "web.toolbox.project.proceed"), "F10", "play_arrow",
+                allSurfaces, UiCommandMenuSection.Actions, busy || this.Orchestrator.CurrentPreparation.GlossaryPending, () => this.NotifyRefusal(this.Orchestrator.Proceed()))
             {
                 ToolbarOrder = 10
             });
@@ -610,7 +656,8 @@
     }
 
     /// <summary>
-    /// Menu dell'episodio: EditMap e Delay di ogni Lang secondo la sua sincronizzazione, «Ripeti», inclusione ed esclusione
+    /// Menu dell'episodio: EditMap e Delay di ogni Lang secondo la sua sincronizzazione, il lavoro di ogni riga «traduci» nella Traduzione,
+    /// «Ripeti», inclusione ed esclusione
     /// </summary>
     /// <param name="args">Clic sul pulsante</param>
     /// <param name="element">Episodio</param>
@@ -650,6 +697,14 @@
                         this.NotifyRefusal(this.Orchestrator.UpdateDelay(element.Id, lang.Id, delays.Item1, delays.Item2));
                 }));
         }
+        List<ProjectResultRow> translationRows = TranslationRows(project);
+        foreach (ProjectResultRow row in translationRows)
+        {
+            // Con più righe «traduci» ogni voce dice la sua
+            string suffix = translationRows.Count > 1 ? " · " + AppText.F("web.toolbox.project.columnTranslation", project.InputLabel(row.InputId), row.Language) : "";
+            Add(AppText.T("web.toolbox.project.openInTranslation") + suffix, "translate", busy || row.Translation.TaskId.Length == 0 ||
+                !element.Pieces.Exists(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id), () => this.Orchestrator.OpenTranslation(element.Id, row.Id));
+        }
         Add(AppText.T("web.toolbox.project.repeat"), "replay", busy || excluded, () => this.NotifyRefusal(this.Orchestrator.Retry(element.Id)));
         if (excluded)
             Add(AppText.T("web.toolbox.project.include"), "add_circle_outline", busy, () => this.Orchestrator.IncludeElement(element.Id));
@@ -660,6 +715,45 @@
             if (choice.Value is int index)
                 actions[index]();
         });
+    }
+
+    /// <summary>
+    /// Scelta per un episodio a cui manca il tradotto di una riga «traduci»: rifà l'estrazione fallita, prosegue senza il tradotto,
+    /// esclude l'episodio
+    /// </summary>
+    /// <param name="args">Clic sul pulsante</param>
+    /// <param name="element">Episodio</param>
+    /// <param name="row">Riga «traduci»</param>
+    private void OpenChooseMenu(MouseEventArgs args, ProjectElement element, ProjectResultRow row)
+    {
+        bool extractionFailed = element.FindState(ProjectStepKind.Extraction, row.InputId, row.Id)?.Status == ProjectStepStatus.Error;
+        List<ContextMenuItem> items = new List<ContextMenuItem>
+        {
+            new ContextMenuItem { Text = AppText.T("web.toolbox.project.retryExtraction"), Icon = "refresh", Value = 0, Disabled = !extractionFailed },
+            new ContextMenuItem { Text = AppText.F("web.toolbox.project.proceedWithoutSubtitle", row.Language), Icon = "subtitles_off", Value = 1 },
+            new ContextMenuItem { Text = AppText.T("web.toolbox.project.exclude"), Icon = "remove_circle_outline", Value = 2 }
+        };
+        this.ContextMenuService.Open(args, items, choice =>
+        {
+            this.ContextMenuService.Close();
+            if (choice.Value is 0)
+                this.NotifyRefusal(this.Orchestrator.RetryExtraction(element.Id, row.Id));
+            else if (choice.Value is 1)
+                this.NotifyRefusal(this.Orchestrator.ProceedWithoutSubtitle(element.Id, row.Id));
+            else if (choice.Value is 2)
+                this.Orchestrator.ExcludeElement(element.Id);
+        });
+    }
+
+    /// <summary>
+    /// Righe «traduci» del giro: quelle con uno stato in almeno un episodio
+    /// </summary>
+    /// <param name="project">Project aperto</param>
+    /// <returns>Righe nell'ordine della tabella</returns>
+    private static List<ProjectResultRow> TranslationRows(Project project)
+    {
+        return project.Rows.Where(row => row.Kind == ProjectRowKind.Translation && row.Translation != null &&
+            project.Elements.Exists(element => element.FindState(ProjectStepKind.Translation, row.InputId, row.Id) != null)).ToList();
     }
 
     /// <summary>

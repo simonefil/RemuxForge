@@ -9,6 +9,7 @@ using RemuxForge.Web.Components.Remux;
 using RemuxForge.Web.Components.Split;
 using RemuxForge.Web.Components.Toolbox;
 using RemuxForge.Web.Components.Toolbox.Projects;
+using RemuxForge.Web.Components.Toolbox.SubtitleTranslation;
 using RemuxForge.Web.Services;
 using RemuxForge.Web.Services.Toolbox;
 using Microsoft.AspNetCore.Components;
@@ -17,6 +18,7 @@ using Microsoft.JSInterop;
 using Radzen;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -236,6 +238,11 @@ namespace RemuxForge.Web.Components.Pages
         private EditMapEditorRequest _editMapRequest;
 
         /// <summary>
+        /// Richiesta di un Project per la card Traduzione, null se la card si è aperta dalla home
+        /// </summary>
+        private ProjectTranslationRequest _translationRequest;
+
+        /// <summary>
         /// Flag: mostra dialog profili encoding
         /// </summary>
         private bool _showEncodingProfiles;
@@ -335,6 +342,7 @@ namespace RemuxForge.Web.Components.Pages
             }
             this.Orchestrator.OnRecordsChanged += this.HandleRecordsChanged;
             this.ProjectOrchestrator.EditMapRequested += this.HandleProjectEditMapRequested;
+            this.ProjectOrchestrator.TranslationRequested += this.HandleProjectTranslationRequested;
             this.SplitOrchestrator.OnRecordsChanged += this.HandleSplitRecordsChanged;
             this.SplitOrchestrator.OnAnalysisCompleted += this.HandleSplitAnalysisCompleted;
             this.SplitOrchestrator.OnSplitCompleted += this.HandleSplitCompleted;
@@ -400,6 +408,7 @@ namespace RemuxForge.Web.Components.Pages
                 }
                 this.Orchestrator.OnRecordsChanged -= this.HandleRecordsChanged;
                 this.ProjectOrchestrator.EditMapRequested -= this.HandleProjectEditMapRequested;
+                this.ProjectOrchestrator.TranslationRequested -= this.HandleProjectTranslationRequested;
                 this.SplitOrchestrator.OnRecordsChanged -= this.HandleSplitRecordsChanged;
                 this.SplitOrchestrator.OnAnalysisCompleted -= this.HandleSplitAnalysisCompleted;
                 this.SplitOrchestrator.OnSplitCompleted -= this.HandleSplitCompleted;
@@ -1749,6 +1758,7 @@ namespace RemuxForge.Web.Components.Pages
 
             // La pagina della card lasciata non dà più il titolo alle briciole
             this._toolPageHost = null;
+            this._translationRequest = null;
             this._currentCardId = card.Id;
             AppSettingsService.Instance.Settings.Ui.LastMode = card.Id;
             AppSettingsService.Instance.Save();
@@ -3091,6 +3101,41 @@ namespace RemuxForge.Web.Components.Pages
                 this.Orchestrator.CurrentOptions != null && this.Orchestrator.CurrentOptions.FrameSync && !this.Orchestrator.CurrentOptions.DeepAnalysis,
                 request => this.Orchestrator.UpdateEditMap(index, record.EpisodeId, record.SourceFilePath, record.LangFilePath, request.Map, request.SourceDurationMs,
                     request.LanguageDurationMs, request.SourceTailToleranceMs, out string errorMessage) ? "" : errorMessage);
+        }
+
+        /// <summary>
+        /// Apre la card Traduzione sul lavoro e sul file chiesti da un Project
+        /// </summary>
+        /// <param name="request">Lavoro e file dell'episodio</param>
+        private void HandleProjectTranslationRequested(ProjectTranslationRequest request)
+        {
+            this.InvokeAsync(() =>
+            {
+                ToolboxCard card = this.ToolboxCatalog.Cards.FirstOrDefault(item => item.PageType == typeof(SubtitleTranslationPage));
+                if (card == null)
+                    return;
+                this.OpenCard(card.Id);
+                if (this._currentCardId == card.Id)
+                    this._translationRequest = request;
+                this.StateHasChanged();
+            });
+        }
+
+        /// <summary>
+        /// Parametri della pagina della card aperta; la card Traduzione riceve la richiesta del Project che l'ha aperta
+        /// </summary>
+        /// <param name="card">Card aperta</param>
+        /// <returns>Parametri per nome</returns>
+        private Dictionary<string, object> ToolPageParameters(ToolboxCard card)
+        {
+            Dictionary<string, object> parameters = new Dictionary<string, object>
+            {
+                { nameof(ToolboxPageBase.JsModule), this._jsModule },
+                { nameof(ToolboxPageBase.OnStateChanged), EventCallback.Factory.Create(this, () => { }) }
+            };
+            if (card.PageType == typeof(SubtitleTranslationPage))
+                parameters.Add(nameof(SubtitleTranslationPage.ProjectRequest), this._translationRequest);
+            return parameters;
         }
 
         /// <summary>

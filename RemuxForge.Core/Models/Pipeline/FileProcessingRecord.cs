@@ -271,7 +271,7 @@ namespace RemuxForge.Core.Models
         public void ApplyTrackSelection(RemuxPairTrackSelection selection)
         {
             this.ExplicitTrackSelection = selection?.Clone();
-            this.ApplySelectionSkip(selection != null && !selection.HasLangTracks);
+            this.ApplySelectionSkip(selection != null && !selection.IsProcessable);
         }
 
         /// <summary>Eligibility risolta dal Core, valida anche per regole opt-in; preserva gli skip manuali.</summary>

@@ -1035,7 +1035,7 @@ namespace RemuxForge.Core.Pipeline
         /// fallito e l'analisi conservata
         /// </summary>
         /// <param name="record">Record analizzato</param>
-        /// <param name="mediaFile">File audio e sottotitoli da scrivere, nella cartella dei pezzi; non scritto senza tracce scelte</param>
+        /// <param name="mediaFile">File audio e sottotitoli da scrivere, nella cartella dei pezzi; non scritto senza tracce scelte né sottotitoli esterni</param>
         /// <param name="chaptersFile">File XML dei capitoli da scrivere, nella stessa cartella; non scritto senza capitoli</param>
         /// <param name="cancellationToken">Annullamento: un'elaborazione interrotta torna analizzata</param>
         /// <returns>True se i pezzi sono scritti</returns>
@@ -1059,7 +1059,7 @@ namespace RemuxForge.Core.Pipeline
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     written = true;
-                    if (pieces.LangAudioTracks.Count > 0 || pieces.LangSubTracks.Count > 0)
+                    if (pieces.LangAudioTracks.Count > 0 || pieces.LangSubTracks.Count > 0 || pieces.ExternalSubtitles.Count > 0)
                     {
                         MergeRequest mergeReq = this.CreateMergeRequest(record, media, pieces, mediaFile);
                         List<string> mergeArgs = this._mkvService.BuildLanguageMediaArguments(mergeReq);

@@ -323,7 +323,6 @@ namespace RemuxForge.Core.Media.Mkv
         {
             List<string> mkvArgs = new List<string>();
             List<int> sourceAudioKeep = new List<int>();
-            string syncValue;
             bool hasConvertedSource = (req.ConvertedSourceTracks != null && req.ConvertedSourceTracks.Count > 0);
 
             // File output
@@ -421,31 +420,7 @@ namespace RemuxForge.Core.Media.Mkv
                 AddLanguageArguments(mkvArgs, req);
             }
 
-            // Sottotitoli esterni: sulla base del Lang ricevono ritardo e stretch dei sottotitoli Lang, sulla base del Source entrano come sono
-            for (int i = 0; i < req.ExternalSubtitles.Count; i++)
-            {
-                MergeExternalSubtitle external = req.ExternalSubtitles[i];
-                mkvArgs.Add("-D");
-                mkvArgs.Add("-A");
-                if (external.FollowsLang && (req.SubDelayMs != 0 || !string.IsNullOrEmpty(req.SubtitleStretchFactor)))
-                {
-                    syncValue = "0:" + req.SubDelayMs;
-                    if (!string.IsNullOrEmpty(req.SubtitleStretchFactor))
-                    {
-                        syncValue = syncValue + "," + req.SubtitleStretchFactor;
-                    }
-                    mkvArgs.Add("--sync");
-                    mkvArgs.Add(syncValue);
-                }
-
-                AddStandaloneTrackMetadata(mkvArgs, external.Track);
-                if (!string.IsNullOrEmpty(external.Charset))
-                {
-                    mkvArgs.Add("--sub-charset");
-                    mkvArgs.Add("0:" + external.Charset);
-                }
-                mkvArgs.Add(external.FilePath);
-            }
+            AddExternalSubtitleArguments(mkvArgs, req);
 
             // Capitoli ricalcolati dal file lingua (opzione globale dell'output)
             if (!string.IsNullOrEmpty(req.ChaptersFile))
@@ -459,9 +434,9 @@ namespace RemuxForge.Core.Media.Mkv
 
         /// <summary>
         /// Costruisce gli argomenti mkvmerge del file audio e sottotitoli di un Lang, allineato al Source: le stesse tracce, gli stessi
-        /// file elaborati e gli stessi ritardi che il mux del Lang mette nel risultato, senza video né capitoli
+        /// file elaborati e gli stessi ritardi che il mux del Lang mette nel risultato, con i sottotitoli esterni, senza video né capitoli
         /// </summary>
-        /// <param name="req">Parametri del mux: OutputFile e la sezione del Lang</param>
+        /// <param name="req">Parametri del mux: OutputFile, la sezione del Lang e i sottotitoli esterni</param>
         /// <returns>Lista degli argomenti per mkvmerge</returns>
         public List<string> BuildLanguageMediaArguments(MergeRequest req)
         {
@@ -469,6 +444,7 @@ namespace RemuxForge.Core.Media.Mkv
             mkvArgs.Add("-o");
             mkvArgs.Add(req.OutputFile);
             AddLanguageArguments(mkvArgs, req);
+            AddExternalSubtitleArguments(mkvArgs, req);
             return mkvArgs;
         }
 
@@ -525,6 +501,40 @@ namespace RemuxForge.Core.Media.Mkv
         #endregion
 
         #region Metodi privati
+
+        /// <summary>
+        /// Aggiunge i sottotitoli esterni: sulla base del Lang ricevono ritardo e stretch dei sottotitoli Lang, sulla base del Source
+        /// entrano come sono
+        /// </summary>
+        /// <param name="mkvArgs">Argomenti in costruzione</param>
+        /// <param name="req">Parametri del mux</param>
+        private static void AddExternalSubtitleArguments(List<string> mkvArgs, MergeRequest req)
+        {
+            for (int i = 0; i < req.ExternalSubtitles.Count; i++)
+            {
+                MergeExternalSubtitle external = req.ExternalSubtitles[i];
+                mkvArgs.Add("-D");
+                mkvArgs.Add("-A");
+                if (external.FollowsLang && (req.SubDelayMs != 0 || !string.IsNullOrEmpty(req.SubtitleStretchFactor)))
+                {
+                    string syncValue = "0:" + req.SubDelayMs;
+                    if (!string.IsNullOrEmpty(req.SubtitleStretchFactor))
+                    {
+                        syncValue = syncValue + "," + req.SubtitleStretchFactor;
+                    }
+                    mkvArgs.Add("--sync");
+                    mkvArgs.Add(syncValue);
+                }
+
+                AddStandaloneTrackMetadata(mkvArgs, external.Track);
+                if (!string.IsNullOrEmpty(external.Charset))
+                {
+                    mkvArgs.Add("--sub-charset");
+                    mkvArgs.Add("0:" + external.Charset);
+                }
+                mkvArgs.Add(external.FilePath);
+            }
+        }
 
         /// <summary>
         /// Aggiunge il file Lang con le tracce audio e sottotitoli scelte, ritardi e stretch, e dopo di lui i file audio convertiti e

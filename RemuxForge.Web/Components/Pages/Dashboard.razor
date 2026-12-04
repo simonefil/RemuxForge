@@ -98,7 +98,7 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
                 {
                     <DynamicComponent @ref="_toolPageHost"
                                       Type="@currentCard.PageType"
-                                      Parameters="@(new Dictionary<string, object> { { nameof(ToolboxPageBase.JsModule), _jsModule }, { nameof(ToolboxPageBase.OnStateChanged), EventCallback.Factory.Create(this, () => { }) } })" />
+                                      Parameters="@ToolPageParameters(currentCard)" />
                 }
                 else if (_currentCardId == RemuxForge.Core.Models.Options.MODE_METADATA)
                 {

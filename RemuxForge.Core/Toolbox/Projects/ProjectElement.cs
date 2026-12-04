@@ -170,43 +170,46 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Stato dell'episodio in un passo di un input, se il giro lo ha già toccato
+        /// Stato dell'episodio in un passo di un input o di una sua riga, se il giro lo ha già toccato
         /// </summary>
         /// <param name="step">Passo</param>
         /// <param name="inputId">Input del passo</param>
+        /// <param name="rowId">Riga del passo, vuota per i passi dell'input intero</param>
         /// <returns>Stato, null per un passo mai toccato</returns>
-        public ProjectStepState FindState(ProjectStepKind step, string inputId)
+        public ProjectStepState FindState(ProjectStepKind step, string inputId, string rowId = "")
         {
-            return this.States.Find(item => item.Step == step && item.InputId == inputId && item.RowId.Length == 0);
+            return this.States.Find(item => item.Step == step && item.InputId == inputId && item.RowId == rowId);
         }
 
         /// <summary>
-        /// Stato dell'episodio in un passo di un input; un passo mai toccato nasce in attesa
+        /// Stato dell'episodio in un passo di un input o di una sua riga; un passo mai toccato nasce in attesa
         /// </summary>
         /// <param name="step">Passo</param>
         /// <param name="inputId">Input del passo</param>
+        /// <param name="rowId">Riga del passo, vuota per i passi dell'input intero</param>
         /// <returns>Stato</returns>
-        public ProjectStepState StateOf(ProjectStepKind step, string inputId)
+        public ProjectStepState StateOf(ProjectStepKind step, string inputId, string rowId = "")
         {
-            ProjectStepState state = this.FindState(step, inputId);
+            ProjectStepState state = this.FindState(step, inputId, rowId);
             if (state == null)
             {
-                state = new ProjectStepState { Step = step, InputId = inputId, Status = ProjectStepStatus.Pending, UpdatedAt = DateTimeOffset.Now };
+                state = new ProjectStepState { Step = step, InputId = inputId, RowId = rowId, Status = ProjectStepStatus.Pending, UpdatedAt = DateTimeOffset.Now };
                 this.States.Add(state);
             }
             return state;
         }
 
         /// <summary>
-        /// Cambia lo stato dell'episodio in un passo di un input
+        /// Cambia lo stato dell'episodio in un passo di un input o di una sua riga
         /// </summary>
         /// <param name="step">Passo</param>
         /// <param name="inputId">Input del passo</param>
         /// <param name="status">Stato</param>
         /// <param name="reason">Motivo di un'attesa o di un errore</param>
-        public void SetState(ProjectStepKind step, string inputId, ProjectStepStatus status, string reason)
+        /// <param name="rowId">Riga del passo, vuota per i passi dell'input intero</param>
+        public void SetState(ProjectStepKind step, string inputId, ProjectStepStatus status, string reason, string rowId = "")
         {
-            ProjectStepState state = this.StateOf(step, inputId);
+            ProjectStepState state = this.StateOf(step, inputId, rowId);
             state.Status = status;
             state.Reason = reason;
             state.UpdatedAt = DateTimeOffset.Now;

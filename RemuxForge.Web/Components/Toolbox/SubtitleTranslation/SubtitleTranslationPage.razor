@@ -5,6 +5,7 @@
 @using System.IO
 @using System.Text.RegularExpressions
 @inherits ToolboxListPageBase<SubtitleTranslationOrchestrator, TranslationFileRecord>
+@inject ProjectOrchestrator ProjectOrchestrator
 
 @{
     TranslationTask task = Orchestrator.CurrentTask;
@@ -812,6 +813,11 @@
     private string _reviewFileId;
 
     /// <summary>
+    /// Ultima richiesta di un Project già mostrata
+    /// </summary>
+    private ProjectTranslationRequest _projectRequest;
+
+    /// <summary>
     /// Filtro della revisione
     /// </summary>
     private int _reviewFilter = FILTER_ALL;
@@ -993,15 +999,17 @@
                 commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.approve"), "", "check", allSurfaces, UiCommandMenuSection.Actions,
                     busy || !this.Orchestrator.CanEditCues, null)
                 {
-                    AsyncCallback = () => this.ExportSubtitlesAsync(true),
+                    // Il lavoro di un Project si approva soltanto: l'export lo fa il Project, che riparte
+                    AsyncCallback = task.Owner != null ? this.ApproveReviewAsync : () => this.ExportSubtitlesAsync(true),
                     ToolbarOrder = 13
                 });
             }
 
             if (this._step == STEP_EXPORT)
             {
+                // I tradotti di un lavoro di un Project li scrive il Project
                 commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportSubtitles"), "F10", "save", allSurfaces, UiCommandMenuSection.Actions,
-                    busy || !this.Orchestrator.CanEditCues, null)
+                    busy || !this.Orchestrator.CanEditCues || task.Owner != null, null)
                 {
                     AsyncCallback = () => this.ExportSubtitlesAsync(false),
                     ToolbarOrder = 10
@@ -1053,6 +1061,25 @@
     #endregion
 
     #region Metodi protetti
+
+    /// <summary>
+    /// Richiesta di un Project di mostrare il file di un suo episodio, null senza
+    /// </summary>
+    [Parameter]
+    public ProjectTranslationRequest ProjectRequest { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        // Aperta da un Project la card va al passo in cui il lavoro aspetta, sul file dell'episodio
+        if (this.ProjectRequest == null || ReferenceEquals(this.ProjectRequest, this._projectRequest) || this.Orchestrator.CurrentTask?.Id != this.ProjectRequest.TaskId)
+            return;
+        this._projectRequest = this.ProjectRequest;
+        this._step = this.TaskStep();
+        if (this.ProjectRequest.FileId.Length > 0)
+            this.SelectReviewFile(this.ProjectRequest.FileId);
+    }
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -1166,6 +1193,23 @@
     {
         this.Orchestrator.ExcludeFile(row.FileId);
         this._step = this.TaskStep();
+    }
+
+    /// <summary>
+    /// Approva la revisione di un lavoro di un Project, senza export: il Project aperto riparte, esporta e prosegue
+    /// </summary>
+    private async Task ApproveReviewAsync()
+    {
+        this.CancelCueEditing();
+        this.Orchestrator.ApproveReview();
+        this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyReviewApproved"), SubtitleTranslationOrchestrator.DisplayName(this.Orchestrator.CurrentTask));
+        if (this.ProjectOrchestrator.OwnsTranslation)
+        {
+            string error = this.ProjectOrchestrator.Proceed();
+            if (error.Length > 0)
+                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.runTitle"), error);
+        }
+        await this.OnStateChanged.InvokeAsync();
     }
 
     /// <summary>

@@ -4,6 +4,7 @@ using RemuxForge.Core.Media;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
 using RemuxForge.Core.Toolbox.Projects;
+using RemuxForge.Core.Toolbox.SubtitleTranslation;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -45,6 +46,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Card Traduzione, che tiene i lavori di traduzione dei Project
         /// </summary>
         private readonly SubtitleTranslationOrchestrator _translation;
+
+        /// <summary>
+        /// Lavori di traduzione del giro nella card Traduzione
+        /// </summary>
+        private readonly ProjectTranslator _translator;
 
         /// <summary>
         /// Project aperto, null con l'elenco
@@ -91,6 +97,11 @@ namespace RemuxForge.Web.Services.Toolbox
         public event Action<EditMapEditorRequest> EditMapRequested;
 
         /// <summary>
+        /// Richiesta di aprire la card Traduzione sul lavoro di una riga «traduci», sul file di un episodio
+        /// </summary>
+        public event Action<ProjectTranslationRequest> TranslationRequested;
+
+        /// <summary>
         /// Fine della lettura di file e tracce: true se tutti i file si sono letti, con il riepilogo o il motivo
         /// </summary>
         public event Action<bool, string> OnRefreshCompleted;
@@ -108,12 +119,14 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             this._store = store;
             this._translation = translation;
+            this._translator = new ProjectTranslator(translation, this.AppendLog);
             this._project = null;
             this._langFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             this._reading = null;
             this._inventory = null;
             this._preparation = null;
             this._editorSessions = new Dictionary<Guid, EditorMediaSession>();
+            this._translation.OnRecordsChanged += this.HandleTranslationChanged;
         }
 
         #endregion
@@ -134,12 +147,15 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         public void NewProject()
         {
+            Project closed;
             lock (this.StateLock)
             {
                 if (this.BusyState)
                     return;
+                closed = this._project;
                 this.ResetOpenState(this._store.Create());
             }
+            this.ReleaseTranslationCard(closed);
 
             this.AppendLog(AppText.T(TEXT_PREFIX + ".created"));
             this.NotifyRecordsChanged();
@@ -164,12 +180,15 @@ namespace RemuxForge.Web.Services.Toolbox
                 return ex.Message;
             }
 
+            Project closed;
             lock (this.StateLock)
             {
                 if (this.BusyState)
                     return AppText.T(TEXT_PREFIX + ".busy");
+                closed = this._project;
                 this.ResetOpenState(project);
             }
+            this.ReleaseTranslationCard(closed);
 
             this.AppendLog(AppText.F(TEXT_PREFIX + ".opened", DisplayName(project)));
             this.NotifyRecordsChanged();
@@ -184,12 +203,15 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         public void CloseProject()
         {
+            Project closed;
             lock (this.StateLock)
             {
                 if (this.BusyState)
                     return;
+                closed = this._project;
                 this.ResetOpenState(null);
             }
+            this.ReleaseTranslationCard(closed);
 
             this.NotifyRecordsChanged();
         }
@@ -421,7 +443,8 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// «Prosegui»: finisce le sincronizzazioni rimaste, oppure scrive i pezzi degli episodi sincronizzati
+        /// «Prosegui»: finisce le sincronizzazioni rimaste, oppure traduce e scrive i pezzi degli episodi sincronizzati; con il glossario
+        /// da approvare non riparte
         /// </summary>
         /// <returns>Motivo per cui il giro non riparte, vuoto se è ripartito</returns>
         public string Proceed()
@@ -429,6 +452,8 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
+            if (this.CurrentPreparation.GlossaryPending)
+                return AppText.T(TEXT_PREFIX + ".glossaryFirst");
             bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Proceed(cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
@@ -445,6 +470,67 @@ namespace RemuxForge.Web.Services.Toolbox
                 return AppText.T(TEXT_PREFIX + ".noProject");
             bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Retry(elementId, cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
+        }
+
+        /// <summary>
+        /// «Riprova estrazione» del sottotitolo di una riga «traduci» su un episodio
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="rowId">Riga «traduci»</param>
+        /// <returns>Motivo per cui non parte, vuoto se è partita</returns>
+        public string RetryExtraction(string elementId, string rowId)
+        {
+            Project project = this.CurrentProject;
+            if (project == null)
+                return AppText.T(TEXT_PREFIX + ".noProject");
+            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.RetryExtraction(elementId, rowId, cancellation)));
+            return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
+        }
+
+        /// <summary>
+        /// «Prosegui senza» il tradotto di una riga «traduci» su un episodio
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="rowId">Riga «traduci»</param>
+        /// <returns>Motivo per cui non parte, vuoto se è partito</returns>
+        public string ProceedWithoutSubtitle(string elementId, string rowId)
+        {
+            Project project = this.CurrentProject;
+            if (project == null)
+                return AppText.T(TEXT_PREFIX + ".noProject");
+            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.ProceedWithoutSubtitle(elementId, rowId, cancellation)));
+            return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
+        }
+
+        /// <summary>
+        /// Apre la card Traduzione sul lavoro di una riga «traduci», sul file di un episodio
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="rowId">Riga «traduci»</param>
+        public void OpenTranslation(string elementId, string rowId)
+        {
+            string taskId;
+            string path;
+            lock (this.StateLock)
+            {
+                ProjectResultRow row = this._project?.Rows.Find(item => item.Id == rowId);
+                ProjectElement element = this._project?.Elements.Find(item => item.Id == elementId);
+                taskId = row?.Translation?.TaskId ?? "";
+                path = element?.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == rowId)?.Path ?? "";
+            }
+            if (taskId.Length == 0 || this.IsBusy)
+                return;
+            this.TranslationRequested?.Invoke(new ProjectTranslationRequest(taskId, path.Length > 0 ? this._translator.FileIdOf(taskId, path) : ""));
+        }
+
+        /// <summary>
+        /// Ferma il giro e la traduzione che la card Traduzione fa per il Project
+        /// </summary>
+        public override void Stop()
+        {
+            base.Stop();
+            if (this._translation.IsBusy && this.OwnsTranslation)
+                this._translation.Stop();
         }
 
         /// <summary>
@@ -737,7 +823,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         this._store.Save(project);
                     }
                     this.NotifyRecordsChanged();
-                });
+                }, this._translator);
                 this._preparation.Notice += (title, detail) => this.RunNotice?.Invoke(title, detail);
             }
             lock (this._editorSessions)
@@ -887,9 +973,55 @@ namespace RemuxForge.Web.Services.Toolbox
             }
         }
 
+        /// <summary>
+        /// Chiude nella card Traduzione il lavoro del Project chiuso: senza il Project quel lavoro non ha più chi lo segue
+        /// </summary>
+        /// <param name="closed">Project chiuso, null se nessuno</param>
+        private void ReleaseTranslationCard(Project closed)
+        {
+            if (closed != null && this._translation.CurrentTask?.Owner?.Id == closed.Id)
+                this._translation.CloseTask();
+        }
+
+        /// <summary>
+        /// Riporta nel Project lo stato del suo lavoro di traduzione aperto nella card Traduzione, anche quando l'utente lavora nella card:
+        /// glossario, revisione, file ricominciati o tolti, pause
+        /// </summary>
+        private void HandleTranslationChanged()
+        {
+            TranslationTask task = this._translation.CurrentTask;
+            ProjectPreparation preparation = this.CurrentPreparation;
+            if (task != null && preparation != null && this.OwnsTranslation)
+                preparation.RefreshTranslation(task.Id);
+        }
+
         #endregion
 
         #region Proprietà
+
+        /// <summary>
+        /// True se la card Traduzione ha aperto un lavoro di traduzione del Project aperto
+        /// </summary>
+        public bool OwnsTranslation
+        {
+            get
+            {
+                string owner = this._translation.CurrentTask?.Owner?.Id;
+                return owner != null && owner == this.CurrentProject?.Id;
+            }
+        }
+
+        /// <summary>
+        /// True se il lavoro di traduzione del Project aperto nella card Traduzione è in pausa o ha l'analisi fermata: «Prosegui» lo riprende
+        /// </summary>
+        public bool TranslationPaused
+        {
+            get
+            {
+                TranslationTask task = this._translation.CurrentTask;
+                return this.OwnsTranslation && (this._translation.Job?.Status == TranslationJobStatus.Paused || task?.Analysis?.Status == TranslationAnalysisStatus.Stopped);
+            }
+        }
 
         /// <summary>
         /// Inventario delle tracce degli episodi inclusi dall'ultimo «Aggiorna», null prima del primo «Aggiorna» del Project aperto

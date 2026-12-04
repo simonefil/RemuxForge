@@ -201,7 +201,7 @@ namespace RemuxForge.Core.Configuration
                 result.AddError(AppText.T("remuxConfiguration.selectionIncomplete"), nameof(Options.ExplicitTrackSelection), "Tracks");
                 return;
             }
-            if (!pairs.Any(pair => pair.HasLangTracks)) result.AddError(AppText.T("remuxConfiguration.noProcessablePairs"), nameof(Options.ExplicitTrackSelection), "Tracks");
+            if (!pairs.Any(pair => pair.IsProcessable)) result.AddError(AppText.T("remuxConfiguration.noProcessablePairs"), nameof(Options.ExplicitTrackSelection), "Tracks");
             if (pairs.Any(pair => pair.SourceAudioIds.Concat(pair.SourceSubIds).Concat(pair.LangAudioIds).Concat(pair.LangSubIds).Any(id => id < 0)))
                 result.AddError(AppText.T("remuxConfiguration.selectionInvalidIds"), nameof(Options.ExplicitTrackSelection), "Tracks");
             try
