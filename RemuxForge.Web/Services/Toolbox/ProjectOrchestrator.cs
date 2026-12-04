@@ -1,16 +1,19 @@
+using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Localization;
+using RemuxForge.Core.Models;
 using RemuxForge.Core.Toolbox.Projects;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace RemuxForge.Web.Services.Toolbox
 {
     /// <summary>
-    /// Orchestratore della card Project: elenco dei Project salvati, Project aperto e suo salvataggio. Ogni modifica del Project
-    /// aperto si salva subito
+    /// Orchestratore della card Project: elenco dei Project salvati, Project aperto e suo salvataggio, lettura di file e tracce della
+    /// Definizione. Ogni modifica del Project aperto si salva subito
     /// </summary>
     public sealed class ProjectOrchestrator : ToolboxOrchestratorBase
     {
@@ -40,6 +43,25 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         private Project _project;
 
+        /// <summary>
+        /// File di ogni Lang fra cui scegliere l'abbinamento a mano, letti alla prima richiesta dopo una modifica
+        /// </summary>
+        private readonly Dictionary<string, List<string>> _langFiles;
+
+        /// <summary>
+        /// Tracce lette dall'ultimo «Aggiorna» del Project aperto, null prima
+        /// </summary>
+        private ProjectTrackReading _reading;
+
+        #endregion
+
+        #region Eventi
+
+        /// <summary>
+        /// Fine della lettura di file e tracce: true se tutti i file si sono letti, con il riepilogo o il motivo
+        /// </summary>
+        public event Action<bool, string> OnRefreshCompleted;
+
         #endregion
 
         #region Costruttore
@@ -54,6 +76,8 @@ namespace RemuxForge.Web.Services.Toolbox
             this._store = store;
             this._translation = translation;
             this._project = null;
+            this._langFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            this._reading = null;
         }
 
         #endregion
@@ -171,10 +195,192 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (this._project == null || this.BusyState)
                     return;
                 change(this._project);
+                // Percorsi e ricorsione cambiano i file fra cui scegliere a mano: si rileggono alla prossima richiesta
+                this._langFiles.Clear();
                 this._store.Save(this._project);
             }
 
             this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// Aggiunge una Lang senza file
+        /// </summary>
+        public void AddLang()
+        {
+            this.Update(project => project.AddLang());
+        }
+
+        /// <summary>
+        /// Toglie una Lang con i suoi abbinamenti e quanto il Project ha di suo
+        /// </summary>
+        /// <param name="langId">Lang</param>
+        public void RemoveLang(string langId)
+        {
+            string label = "";
+            this.Update(project =>
+            {
+                ProjectLang lang = project.Langs.Find(item => item.Id == langId);
+                if (lang == null)
+                    return;
+                label = LangLabel(project, lang);
+                project.RemoveLang(langId);
+            });
+
+            if (label.Length > 0)
+                this.AppendLog(AppText.F(TEXT_PREFIX + ".langRemoved", label));
+        }
+
+        /// <summary>
+        /// Include o esclude un episodio
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="included">True se l'episodio è del Project</param>
+        public void SetIncluded(string elementId, bool included)
+        {
+            this.Update(project =>
+            {
+                ProjectElement element = project.Elements.Find(item => item.Id == elementId);
+                if (element != null)
+                    element.Included = included;
+            });
+        }
+
+        /// <summary>
+        /// Include o esclude tutti gli episodi
+        /// </summary>
+        /// <param name="included">True se gli episodi sono del Project</param>
+        public void SetAllIncluded(bool included)
+        {
+            this.Update(project =>
+            {
+                foreach (ProjectElement element in project.Elements)
+                    element.Included = included;
+            });
+        }
+
+        /// <summary>
+        /// Abbina a mano un file Lang a un episodio; «Aggiorna» conserva la scelta finché il file esiste. Un episodio che con quella Lang
+        /// era senza abbinamento entra nel Project
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="langId">Lang</param>
+        /// <param name="langPath">File Lang scelto</param>
+        public void SetManualMatch(string elementId, string langId, string langPath)
+        {
+            string label = "";
+            this.Update(project =>
+            {
+                ProjectElement element = project.Elements.Find(item => item.Id == elementId);
+                if (element == null || string.IsNullOrEmpty(langPath) || !project.Langs.Exists(lang => lang.Id == langId))
+                    return;
+                ProjectLangMatch match = element.MatchOf(langId);
+                if (match == null)
+                {
+                    match = new ProjectLangMatch { LangId = langId };
+                    element.Matches.Add(match);
+                }
+                if (match.LangPath.Length == 0)
+                    element.Included = true;
+                match.LangPath = langPath;
+                match.Manual = true;
+                label = project.EpisodeLabel(element);
+                if (label.Length == 0)
+                    label = Path.GetFileName(element.SourcePath);
+            });
+
+            if (label.Length > 0)
+                this.AppendLog(AppText.F(TEXT_PREFIX + ".manualMatch", label, Path.GetFileName(langPath)));
+        }
+
+        /// <summary>
+        /// Salva l'abbinamento al catalogo
+        /// </summary>
+        /// <param name="catalog">Titolo con l'abbinamento degli episodi, null per toglierlo</param>
+        public void SaveCatalog(ProjectCatalogMatch catalog)
+        {
+            this.Update(project => project.Catalog = catalog);
+        }
+
+        /// <summary>
+        /// «Aggiorna»: legge i file Source e Lang, li abbina con il pattern conservando gli abbinamenti a mano e legge le tracce di tutti
+        /// gli episodi, da cui vengono l'inventario e la lingua di ogni Lang
+        /// </summary>
+        /// <returns>Motivo per cui la lettura non parte, vuoto se è partita</returns>
+        public string Refresh()
+        {
+            Project project = this.CurrentProject;
+            if (project == null)
+                return AppText.T(TEXT_PREFIX + ".noProject");
+            bool sourceFile = File.Exists(project.SourcePath);
+            if (!sourceFile && !Directory.Exists(project.SourcePath))
+                return AppText.T(TEXT_PREFIX + ".sourceMissing");
+            foreach (ProjectLang lang in project.Langs)
+            {
+                if (!File.Exists(lang.Path) && !Directory.Exists(lang.Path))
+                    return AppText.F(TEXT_PREFIX + ".langMissing", LangLabel(project, lang));
+                if (sourceFile && !File.Exists(lang.Path))
+                    return AppText.F(TEXT_PREFIX + ".langNotFile", LangLabel(project, lang));
+            }
+            if (!sourceFile)
+            {
+                try
+                {
+                    _ = new Regex(project.MatchPattern);
+                }
+                catch (ArgumentException)
+                {
+                    return AppText.T(TEXT_PREFIX + ".patternInvalid");
+                }
+            }
+
+            bool started = this.TryRunExclusive(() => this.RunRefresh(project));
+            return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
+        }
+
+        /// <summary>
+        /// File di una Lang fra cui scegliere l'abbinamento a mano
+        /// </summary>
+        /// <param name="langId">Lang</param>
+        /// <returns>Percorsi per nome, vuoto se la Lang non c'è o non si legge</returns>
+        public List<string> LangFiles(string langId)
+        {
+            lock (this.StateLock)
+            {
+                ProjectLang lang = this._project?.Langs.Find(item => item.Id == langId);
+                if (lang == null)
+                    return new List<string>();
+                if (!this._langFiles.TryGetValue(langId, out List<string> files))
+                {
+                    files = ProjectFileScan.ListLangFiles(lang, this._project.Recursive);
+                    this._langFiles[langId] = files;
+                }
+                return new List<string>(files);
+            }
+        }
+
+        /// <summary>
+        /// Inventario delle tracce degli episodi inclusi, dall'ultimo «Aggiorna»
+        /// </summary>
+        /// <returns>Inventario, null prima del primo «Aggiorna» del Project aperto</returns>
+        public ProjectInventory BuildInventory()
+        {
+            lock (this.StateLock)
+            {
+                return this._project != null && this._reading != null ? ProjectInventory.Build(this._project, this._reading) : null;
+            }
+        }
+
+        /// <summary>
+        /// Nome della Lang con il suo numero e la lingua letta, per esempio «Lang 1 · ita»
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="lang">Lang</param>
+        /// <returns>Nome della Lang</returns>
+        public static string LangLabel(Project project, ProjectLang lang)
+        {
+            string name = AppText.F(TEXT_PREFIX + ".lang", project.Langs.IndexOf(lang) + 1);
+            return string.IsNullOrEmpty(lang.Language) ? name : name + " · " + lang.Language;
         }
 
         /// <summary>
@@ -202,13 +408,80 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Metodi privati
 
         /// <summary>
-        /// Sostituisce il Project aperto; da chiamare sotto StateLock
+        /// Sostituisce il Project aperto e dimentica quanto letto per il precedente; da chiamare sotto StateLock
         /// </summary>
         /// <param name="project">Project da aprire, null per l'elenco</param>
         private void ResetOpenState(Project project)
         {
             this._project = project;
+            this._langFiles.Clear();
+            this._reading = null;
             this.ProgressState.IdleStatus = project != null ? RunStateLabel(project.RunState) : "";
+        }
+
+        /// <summary>
+        /// Corpo di «Aggiorna», nel thread dell'operazione
+        /// </summary>
+        /// <param name="project">Project aperto alla partenza</param>
+        private void RunRefresh(Project project)
+        {
+            this.SetBusy(true, AppText.T(TEXT_PREFIX + ".refreshing"));
+            bool complete = false;
+            string message;
+            try
+            {
+                ProjectFileScan scan = ProjectFileScan.Read(project, this.OperationCancellationToken);
+                List<string> files;
+                lock (this.StateLock)
+                {
+                    scan.MergeInto(project);
+                    this._langFiles.Clear();
+                    foreach (KeyValuePair<string, List<string>> langFiles in scan.LangFiles)
+                        this._langFiles[langFiles.Key] = langFiles.Value;
+                    files = ProjectTrackReading.FilesOf(project.Elements);
+                    this._store.Save(project);
+                }
+                this.NotifyRecordsChanged();
+
+                Progress<RemuxPreviewProgress> progress = new Progress<RemuxPreviewProgress>(value => this.ReportProgress(value.CompletedFiles, value.TotalFiles, ""));
+                ProjectTrackReading reading = ProjectTrackReading.Read(files, AppSettingsService.Instance.Settings.Tools.MkvMergePath, progress, this.OperationCancellationToken);
+                foreach (RemuxPreviewError error in reading.Errors)
+                    this.AppendLog(Path.GetFileName(error.FilePath) + ": " + error.Message);
+
+                int matched;
+                lock (this.StateLock)
+                {
+                    this._reading = reading;
+                    ProjectInventory inventory = ProjectInventory.Build(project, reading);
+                    foreach (ProjectLang lang in project.Langs)
+                    {
+                        string language = inventory.LanguageOf(lang.Id);
+                        if (language.Length > 0)
+                            lang.Language = language;
+                    }
+                    this._store.Save(project);
+                    // Un episodio è abbinato quando ha il file in ogni Lang
+                    matched = project.Elements.Count(element => project.Langs.TrueForAll(lang => element.MatchOf(lang.Id)?.LangPath.Length > 0));
+                }
+
+                message = AppText.F(TEXT_PREFIX + ".refreshDone", project.Elements.Count, matched, project.Elements.Count - matched);
+                this.AppendLog(message);
+                complete = reading.Errors.Count == 0;
+                if (!complete)
+                    message = AppText.Count(TEXT_PREFIX + ".tracksFailed", reading.Errors.Count);
+            }
+            catch (Exception ex)
+            {
+                message = this.IsOperationStopped(ex) ? AppText.T(TEXT_PREFIX + ".refreshStopped") : AppText.F(TEXT_PREFIX + ".refreshFailed", ex.Message);
+                this.AppendLog(message);
+            }
+            finally
+            {
+                this.SetBusy(false, "");
+                this.NotifyRecordsChanged();
+            }
+
+            this.OnRefreshCompleted?.Invoke(complete, message);
         }
 
         #endregion

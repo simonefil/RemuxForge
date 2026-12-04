@@ -8,6 +8,7 @@ using RemuxForge.Web.Components.Shared;
 using RemuxForge.Web.Components.Remux;
 using RemuxForge.Web.Components.Split;
 using RemuxForge.Web.Components.Toolbox;
+using RemuxForge.Web.Components.Toolbox.Projects;
 using RemuxForge.Web.Services;
 using RemuxForge.Web.Services.Toolbox;
 using Microsoft.AspNetCore.Components;
@@ -2212,6 +2213,34 @@ namespace RemuxForge.Web.Components.Pages
                     UiCommandMenuSection.Settings,
                     busy,
                     null) { AsyncCallback = this.ShowMediaCatalogSettingsAsync });
+            }
+            // Il Project aggiunge audio, avanzate e profili di codifica delle librerie globali
+            if (this._toolPageHost?.Instance is ProjectPage)
+            {
+                result.Add(new UiCommandDefinition(
+                    AppText.T("web.menu.audio"),
+                    "",
+                    "",
+                    UiCommandPlacement.Menu,
+                    UiCommandMenuSection.Settings,
+                    busy,
+                    null) { AsyncCallback = this.ShowAudioSettingsAsync });
+                result.Add(new UiCommandDefinition(
+                    AppText.T("web.menu.advancedSettings"),
+                    "",
+                    "",
+                    UiCommandPlacement.Menu,
+                    UiCommandMenuSection.Settings,
+                    busy,
+                    null) { AsyncCallback = this.ShowAdvancedSettingsAsync });
+                result.Add(new UiCommandDefinition(
+                    AppText.T("web.menu.encodingProfiles"),
+                    "",
+                    "",
+                    UiCommandPlacement.Menu,
+                    UiCommandMenuSection.Settings,
+                    busy,
+                    null) { AsyncCallback = this.ShowEncodingProfilesAsync });
             }
 
             result.Add(new UiCommandDefinition(

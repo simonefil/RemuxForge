@@ -1,0 +1,93 @@
+@using System.Linq
+
+<div class="form-stack">
+    <div class="form-row">
+        <RadzenLabel class="form-label" Text="@AppText.T("web.mediaCatalogMatch.seasons")" Component="CatalogMatchSeasons" />
+        <RadzenDropDown TValue="IEnumerable<int>" Name="CatalogMatchSeasons" Data="@State.SeasonOptions" TextProperty="Value" ValueProperty="Key"
+                        Multiple="true" AllowSelectAll="false" AllowClear="true" MaxSelectedLabels="3" SelectedItemsText="@AppText.T("web.mediaCatalogMatch.selectedSeasons")"
+                        Value="@State.Seasons" Change="@ChangeSeasonsAsync" Disabled="@Disabled" />
+    </div>
+    <div class="form-row form-row-offset">
+        <RadzenButton Text="@AppText.T("web.mediaCatalogMatch.loadEpisodes")" Icon="download" Disabled="@(Disabled || !State.Seasons.Any())" Click="@(() => LoadEpisodes.InvokeAsync())" />
+    </div>
+</div>
+@if (State.Episodes.Count > 0)
+{
+    <RadzenDataGrid TItem="MediaCatalogEpisode" Data="@State.Episodes" class="rf-data-grid catalog-match-grid" AllowPaging="false" AllowSorting="false" AllowColumnResize="false"
+                    Density="Density.Compact" GridLines="DataGridGridLines.Horizontal">
+        <Columns>
+            <RadzenDataGridColumn TItem="MediaCatalogEpisode" Width="3rem" Sortable="false">
+                <HeaderTemplate>
+                    <RadzenCheckBox TValue="bool" Value="@(State.SelectedEpisodes.Count == State.Episodes.Count)" Disabled="@Disabled" Change="@(value => SelectAllAsync(value))" aria-label="@AppText.T("web.mediaCatalogMatch.selectAll")" />
+                </HeaderTemplate>
+                <Template Context="episode">
+                    <RadzenCheckBox TValue="bool" Value="@State.SelectedEpisodes.Contains(episode)" Disabled="@Disabled" Change="@(value => ToggleAsync(episode, value))"
+                                    aria-label="@MediaCatalogMatchState.FormatEpisodes(new List<MediaCatalogEpisode> { episode })" />
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="MediaCatalogEpisode" Title="@AppText.T("web.mediaCatalogMatch.episode")">
+                <Template Context="episode"><CellText Text="@MediaCatalogMatchState.FormatEpisodes(new List<MediaCatalogEpisode> { episode })" /></Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+}
+
+@code {
+    /// <summary>
+    /// Stato dell'abbinamento, tenuto dall'ospite
+    /// </summary>
+    [Parameter] public MediaCatalogMatchState State { get; set; }
+
+    /// <summary>
+    /// True mentre l'ospite è al lavoro
+    /// </summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>
+    /// Richiesta di caricare gli episodi delle stagioni scelte
+    /// </summary>
+    [Parameter] public EventCallback LoadEpisodes { get; set; }
+
+    /// <summary>
+    /// Cambio delle stagioni o degli episodi spuntati
+    /// </summary>
+    [Parameter] public EventCallback Changed { get; set; }
+
+    /// <summary>
+    /// Cambia le stagioni scelte: gli episodi caricati non valgono più
+    /// </summary>
+    /// <param name="value">Stagioni scelte</param>
+    private Task ChangeSeasonsAsync(object value)
+    {
+        this.State.Seasons = ((IEnumerable<int>)value)?.ToList() ?? new List<int>();
+        this.State.Episodes = new List<MediaCatalogEpisode>();
+        this.State.SelectedEpisodes.Clear();
+        return this.Changed.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Spunta o toglie la spunta a tutti gli episodi
+    /// </summary>
+    /// <param name="value">True per spuntare</param>
+    private Task SelectAllAsync(bool value)
+    {
+        this.State.SelectedEpisodes.Clear();
+        if (value)
+            this.State.SelectedEpisodes.UnionWith(this.State.Episodes);
+        return this.Changed.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Spunta o toglie la spunta a un episodio
+    /// </summary>
+    /// <param name="episode">Episodio</param>
+    /// <param name="value">True per spuntare</param>
+    private Task ToggleAsync(MediaCatalogEpisode episode, bool value)
+    {
+        if (value)
+            this.State.SelectedEpisodes.Add(episode);
+        else
+            this.State.SelectedEpisodes.Remove(episode);
+        return this.Changed.InvokeAsync();
+    }
+}

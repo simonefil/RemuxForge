@@ -1,6 +1,8 @@
 using RemuxForge.Core.MediaCatalog;
 using RemuxForge.Core.Models;
+using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RemuxForge.Core.Toolbox.Projects
 {
@@ -56,6 +58,73 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Modello del titolo del segmento
         /// </summary>
         public string TitleTemplate { get; set; } = "";
+
+        #endregion
+
+        #region Metodi pubblici
+
+        /// <summary>
+        /// Abbinamento salvabile dall'abbinamento con i percorsi
+        /// </summary>
+        /// <param name="match">Abbinamento con i percorsi</param>
+        /// <param name="language">Lingua dei testi</param>
+        /// <param name="seasons">Stagioni scelte</param>
+        /// <param name="episodes">Episodi scelti e completati</param>
+        /// <param name="titleTemplate">Modello del titolo</param>
+        /// <param name="elementOf">Episodio del Project di un percorso, vuoto se il percorso non è del Project</param>
+        /// <returns>Abbinamento salvabile</returns>
+        public static ProjectCatalogMatch FromMatch(MediaCatalogMatch match, string language, List<int> seasons, List<MediaCatalogEpisode> episodes,
+            string titleTemplate, Func<string, string> elementOf)
+        {
+            ProjectCatalogMatch result = new ProjectCatalogMatch
+            {
+                Provider = match.Provider,
+                Language = language,
+                Series = match.Series,
+                Movie = match.Movie,
+                TitleTemplate = titleTemplate
+            };
+            if (match.Movie != null)
+            {
+                result.MovieElementId = elementOf(match.MovieFile);
+                return result;
+            }
+
+            result.Seasons = new List<int>(seasons);
+            result.Episodes = new List<MediaCatalogEpisode>(episodes);
+            foreach (MediaCatalogMatchRow row in match.Rows)
+            {
+                result.Rows.Add(new ProjectCatalogRow
+                {
+                    ElementId = row.FilePath.Length > 0 ? elementOf(row.FilePath) : "",
+                    Episodes = row.Episodes.Select(episode => episodes.IndexOf(episode)).Where(index => index >= 0).ToList()
+                });
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Abbinamento con i percorsi dati agli episodi del Project
+        /// </summary>
+        /// <param name="pathOf">Percorso di un episodio del Project, vuoto se non c'è più</param>
+        /// <returns>Abbinamento con i percorsi</returns>
+        public MediaCatalogMatch ToMatch(Func<string, string> pathOf)
+        {
+            if (this.Movie != null)
+                return new MediaCatalogMatch(this.Provider, this.Movie, pathOf(this.MovieElementId));
+
+            List<MediaCatalogMatchRow> rows = new List<MediaCatalogMatchRow>();
+            foreach (ProjectCatalogRow row in this.Rows)
+            {
+                string path = row.ElementId.Length > 0 ? pathOf(row.ElementId) : "";
+                List<MediaCatalogEpisode> episodes = row.Episodes.Where(index => index >= 0 && index < this.Episodes.Count).Select(index => this.Episodes[index]).ToList();
+                if (path.Length > 0 || episodes.Count > 0)
+                    rows.Add(new MediaCatalogMatchRow(path, episodes));
+            }
+
+            return new MediaCatalogMatch(this.Provider, this.Series, rows);
+        }
 
         #endregion
     }

@@ -3,6 +3,8 @@ using RemuxForge.Core.Models;
 using RemuxForge.Core.Toolbox.SubtitleTranslation;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text.RegularExpressions;
 
 namespace RemuxForge.Core.Toolbox.Projects
 {
@@ -248,6 +250,74 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Fase della Preparazione in cui è il giro: alla riapertura un giro che era oltre la fermata prosegue da lì
         /// </summary>
         public ProjectRunPhase RunPhase { get; set; }
+
+        #endregion
+
+        #region Metodi pubblici
+
+        /// <summary>
+        /// Aggiunge una Lang senza file
+        /// </summary>
+        /// <returns>Lang aggiunta</returns>
+        public ProjectLang AddLang()
+        {
+            ProjectLang lang = new ProjectLang { Id = Guid.NewGuid().ToString("N") };
+            this.Langs.Add(lang);
+            return lang;
+        }
+
+        /// <summary>
+        /// Toglie una Lang con i suoi abbinamenti, le sue righe, i suoi stati, i suoi pezzi e il lavoro a mano; i capitoli che venivano
+        /// da lei tornano al Source
+        /// </summary>
+        /// <param name="langId">Lang</param>
+        /// <returns>True se la Lang c'era</returns>
+        public bool RemoveLang(string langId)
+        {
+            if (this.Langs.RemoveAll(lang => lang.Id == langId) == 0)
+                return false;
+
+            foreach (ProjectElement element in this.Elements)
+            {
+                element.Matches.RemoveAll(match => match.LangId == langId);
+                element.States.RemoveAll(state => state.InputId == langId);
+                element.StatesBeforeExclusion.RemoveAll(state => state.InputId == langId);
+                element.Pieces.RemoveAll(piece => piece.InputId == langId);
+                element.ManualWork.RemoveAll(work => work.LangId == langId);
+            }
+            this.Rows.RemoveAll(row => row.InputId == langId);
+            if (this.ChaptersInputId == langId)
+                this.ChaptersInputId = SOURCE_INPUT_ID;
+            return true;
+        }
+
+        /// <summary>
+        /// True se in Rifinitura è attivo il Catalogo o la Rinomina: il titolo del catalogo serve e la serie va abbinata agli episodi
+        /// </summary>
+        /// <returns>True se il titolo è richiesto</returns>
+        public bool IsTitleRequired()
+        {
+            return this.CatalogEnabled || this.RenameEnabled;
+        }
+
+        /// <summary>
+        /// Codice dell'episodio letto dal nome del file Source con il pattern
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <returns>Codice, per esempio S01E01; vuoto se il pattern non trova nulla o non è valido</returns>
+        public string EpisodeLabel(ProjectElement element)
+        {
+            if (string.IsNullOrEmpty(this.MatchPattern))
+                return "";
+            try
+            {
+                return Regex.Match(Path.GetFileName(element.SourcePath), this.MatchPattern, RegexOptions.IgnoreCase).Value;
+            }
+            catch (ArgumentException)
+            {
+                return "";
+            }
+        }
 
         #endregion
     }

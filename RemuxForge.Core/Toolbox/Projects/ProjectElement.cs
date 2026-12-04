@@ -156,6 +156,20 @@ namespace RemuxForge.Core.Toolbox.Projects
         public List<ProjectRemuxWork> ManualWork { get; set; } = new List<ProjectRemuxWork>();
 
         #endregion
+
+        #region Metodi pubblici
+
+        /// <summary>
+        /// Abbinamento dell'episodio con una Lang
+        /// </summary>
+        /// <param name="langId">Lang</param>
+        /// <returns>Abbinamento, null se la Lang non è mai stata abbinata</returns>
+        public ProjectLangMatch MatchOf(string langId)
+        {
+            return this.Matches.Find(match => match.LangId == langId);
+        }
+
+        #endregion
     }
 
     /// <summary>

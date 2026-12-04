@@ -1,0 +1,109 @@
+@using RemuxForge.Core.MediaCatalog
+@using System.Linq
+
+<RadzenDataGrid TItem="MediaCatalogMatchRow" Data="@State.Rows.ToList()" class="rf-data-grid catalog-match-grid catalog-match-stacked catalog-match-rows" AllowPaging="false" AllowSorting="false" AllowColumnResize="false"
+                Density="Density.Compact" GridLines="DataGridGridLines.Horizontal" RowRender="@RenderMatchRow">
+    <Columns>
+        <RadzenDataGridColumn TItem="MediaCatalogMatchRow" Title="@AppText.T("web.mediaCatalogMatch.file")" Width="45%">
+            <Template Context="row">
+                @if (row.FilePath.Length > 0)
+                {
+                    <CellText Text="@System.IO.Path.GetFileName(row.FilePath)" />
+                }
+                else
+                {
+                    <span class="catalog-match-missing">@AppText.T("web.mediaCatalogMatch.noFile")</span>
+                }
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="MediaCatalogMatchRow" Title="@AppText.T("web.mediaCatalogMatch.episode")">
+            <Template Context="row">
+                @if (row.Episodes.Count > 0)
+                {
+                    <span class="catalog-match-episode"><RadzenIcon Icon="drag_indicator" class="catalog-match-handle" aria-hidden="true" /><CellText Text="@MediaCatalogMatchState.FormatEpisodes(row.Episodes)" /></span>
+                }
+                else
+                {
+                    <span class="catalog-match-missing catalog-match-no-episode">@AppText.T("web.mediaCatalogMatch.noEpisode")</span>
+                }
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="MediaCatalogMatchRow" Width="10rem" Sortable="false">
+            <Template Context="row">
+                @{
+                    int index = State.Rows.IndexOf(row);
+                }
+                <span class="catalog-match-actions">
+                    <RadzenButton Icon="arrow_upward" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Disabled="@(Disabled || index == 0)"
+                                  title="@AppText.T("web.mediaCatalogMatch.moveUp")" aria-label="@AppText.T("web.mediaCatalogMatch.moveUp")" Click="@(() => ChangeAsync(() => MediaCatalogEpisodeMatcher.SwapEpisodes(State.Rows, index, index - 1)))" />
+                    <RadzenButton Icon="arrow_downward" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Disabled="@(Disabled || index == State.Rows.Count - 1)"
+                                  title="@AppText.T("web.mediaCatalogMatch.moveDown")" aria-label="@AppText.T("web.mediaCatalogMatch.moveDown")" Click="@(() => ChangeAsync(() => MediaCatalogEpisodeMatcher.SwapEpisodes(State.Rows, index, index + 1)))" />
+                    <RadzenButton Icon="vertical_align_top" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Disabled="@(Disabled || !MediaCatalogEpisodeMatcher.CanMergeWithPrevious(State.Rows, index))"
+                                  title="@AppText.T("web.mediaCatalogMatch.merge")" aria-label="@AppText.T("web.mediaCatalogMatch.merge")" Click="@(() => ChangeAsync(() => MediaCatalogEpisodeMatcher.MergeWithPrevious(State.Rows, index)))" />
+                    <RadzenButton Icon="call_split" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Disabled="@(Disabled || row.Episodes.Count < 2)"
+                                  title="@AppText.T("web.mediaCatalogMatch.split")" aria-label="@AppText.T("web.mediaCatalogMatch.split")" Click="@(() => ChangeAsync(() => MediaCatalogEpisodeMatcher.Split(State.Rows, index)))" />
+                </span>
+            </Template>
+        </RadzenDataGridColumn>
+    </Columns>
+</RadzenDataGrid>
+
+@code {
+    /// <summary>
+    /// Stato dell'abbinamento, tenuto dall'ospite: le righe si cambiano sul posto
+    /// </summary>
+    [Parameter] public MediaCatalogMatchState State { get; set; }
+
+    /// <summary>
+    /// True mentre l'ospite è al lavoro
+    /// </summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>
+    /// Cambio delle righe
+    /// </summary>
+    [Parameter] public EventCallback Changed { get; set; }
+
+    /// <summary>
+    /// Riga trascinata
+    /// </summary>
+    private int _dragIndex = -1;
+
+    /// <summary>
+    /// Cambia le righe e avvisa l'ospite
+    /// </summary>
+    /// <param name="change">Cambio delle righe</param>
+    private Task ChangeAsync(Action change)
+    {
+        change();
+        return this.Changed.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Righe trascinabili quando hanno episodi; rilasciate su un'altra riga ne scambiano gli episodi
+    /// </summary>
+    /// <param name="args">Argomenti del rendering della riga</param>
+    private void RenderMatchRow(RowRenderEventArgs<MediaCatalogMatchRow> args)
+    {
+        int index = this.State.Rows.IndexOf(args.Data);
+
+        if (args.Data.FilePath.Length == 0 || args.Data.Episodes.Count == 0)
+            args.Attributes["data-unpaired"] = "true";
+        if (this.Disabled)
+            return;
+
+        args.Attributes["ondragover"] = "event.preventDefault()";
+        args.Attributes["ondrop"] = EventCallback.Factory.Create<DragEventArgs>(this, () =>
+        {
+            int from = this._dragIndex;
+            this._dragIndex = -1;
+            return this.ChangeAsync(() => MediaCatalogEpisodeMatcher.SwapEpisodes(this.State.Rows, from, index));
+        });
+        if (args.Data.Episodes.Count == 0)
+            return;
+
+        args.Attributes["draggable"] = "true";
+        args.Attributes["ondragstart"] = EventCallback.Factory.Create<DragEventArgs>(this, () => this._dragIndex = index);
+        args.Attributes["ondragend"] = EventCallback.Factory.Create<DragEventArgs>(this, () => this._dragIndex = -1);
+    }
+}

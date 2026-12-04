@@ -1,0 +1,332 @@
+@using RemuxForge.Core.MediaCatalog
+@using RemuxForge.Core.Toolbox.Projects
+@using System.Linq
+@implements IDisposable
+@inject ProjectOrchestrator Orchestrator
+@inject MediaCatalogSourceProvider SourceProvider
+@inject MediaCatalogSettingsService SettingsService
+@inject NotificationService NotificationService
+
+@{
+    ProjectCatalogMatch catalog = Project.Catalog;
+    bool series = Project.Kind == ProjectKind.Series;
+    bool locked = Disabled || _loading;
+}
+<div class="rf-project-section">
+    <span>@AppText.T("web.toolbox.project.titleSection")</span>
+    @if (catalog != null && (catalog.Series != null || catalog.Movie != null))
+    {
+        <span class="rf-project-muted rf-project-path">@CatalogSummary(catalog)</span>
+    }
+</div>
+<div class="catalog-match-body rf-project-catalog">
+    <MediaCatalogTitleSearchComponent State="@_state" KindEditable="false" HitSelected="@SelectHitAsync" Changed="@StateHasChanged" />
+    @if (_loading)
+    {
+        <div class="catalog-match-loading">
+            <RadzenProgressBar Value="@(_loadTotal > 0 ? _loadCompleted * 100.0 / _loadTotal : 0)" ShowValue="false"
+                               Mode="@(_loadTotal > 0 ? ProgressBarMode.Determinate : ProgressBarMode.Indeterminate)" />
+            @if (_loadTotal > 0)
+            {
+                <span>@AppText.F("web.mediaCatalogMatch.loadingEpisodes", _loadCompleted, _loadTotal)</span>
+            }
+            <RadzenButton Text="@AppText.T("web.common.cancel")" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small" Click="@CancelLoading" />
+        </div>
+    }
+    @if (series && _state.Series != null)
+    {
+        <MediaCatalogEpisodesComponent State="@_state" Disabled="@locked" LoadEpisodes="@LoadEpisodesAsync" Changed="@StateHasChanged" />
+        <div>
+            <RadzenButton Text="@AppText.T("web.toolbox.project.matchEpisodes")" Icon="link" Variant="Variant.Outlined" Size="ButtonSize.Small"
+                          Disabled="@(locked || _state.SelectedEpisodes.Count == 0 || !Project.Elements.Exists(element => element.Included))" Click="@MatchEpisodesAsync" />
+        </div>
+        @if (_state.Rows.Count > 0)
+        {
+            <MediaCatalogEpisodeMatchComponent State="@_state" Disabled="@locked" Changed="@SaveSeries" />
+        }
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Project aperto
+    /// </summary>
+    [Parameter] public Project Project { get; set; }
+
+    /// <summary>
+    /// True mentre il Project è al lavoro
+    /// </summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>
+    /// Stato di ricerca, episodi e abbinamento, ripreso dall'abbinamento salvato
+    /// </summary>
+    private readonly MediaCatalogMatchState _state = new MediaCatalogMatchState();
+
+    /// <summary>
+    /// True durante il caricamento del titolo o degli episodi
+    /// </summary>
+    private bool _loading;
+
+    /// <summary>
+    /// Episodi caricati
+    /// </summary>
+    private int _loadCompleted;
+
+    /// <summary>
+    /// Episodi da caricare
+    /// </summary>
+    private int _loadTotal;
+
+    /// <summary>
+    /// Annulla il caricamento in corso
+    /// </summary>
+    private CancellationTokenSource _cancellation;
+
+    /// <summary>
+    /// Riprende l'abbinamento salvato: catalogo, lingua e, per una serie, stagioni, episodi e righe sugli episodi del Project
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        ProjectCatalogMatch catalog = this.Project.Catalog;
+        this._state.Language = catalog != null && catalog.Language.Length > 0 ? catalog.Language : this.SettingsService.Load().DefaultLanguage;
+        if (catalog == null)
+            return;
+
+        this._state.Provider = catalog.Provider;
+        this._state.HitsProvider = catalog.Provider;
+        this._state.Source = this.SourceProvider.GetSource(catalog.Provider);
+        if (catalog.Movie != null)
+        {
+            this._state.Movie = catalog.Movie;
+            return;
+        }
+        if (catalog.Series == null)
+            return;
+
+        this._state.SetSeries(catalog.Series);
+        this._state.Seasons = new List<int>(catalog.Seasons);
+        this._state.Episodes = new List<MediaCatalogEpisode>(catalog.Episodes);
+        this._state.SelectedEpisodes = new HashSet<MediaCatalogEpisode>(this._state.Episodes);
+        this._state.CompletedEpisodes = new HashSet<MediaCatalogEpisode>(this._state.Episodes);
+        if (catalog.Rows.Count == 0)
+            return;
+
+        // Gli episodi inclusi senza riga, nuovi dall'ultimo abbinamento, si aggiungono in fondo senza episodi del catalogo
+        this._state.Rows = catalog.ToMatch(id => this.Project.Elements.Find(element => element.Id == id)?.SourcePath ?? "").Rows;
+        foreach (ProjectElement element in this.Project.Elements.Where(element => element.Included && !this._state.Rows.Exists(row => row.FilePath == element.SourcePath)))
+            this._state.Rows.Add(new MediaCatalogMatchRow(element.SourcePath, new List<MediaCatalogEpisode>()));
+    }
+
+    /// <summary>
+    /// Il tipo dei titoli cercati è quello del Project
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        this._state.Kind = this.Project.Kind == ProjectKind.Movie ? MediaCatalogKind.Movie : MediaCatalogKind.Series;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        this._cancellation?.Cancel();
+    }
+
+    /// <summary>
+    /// Titolo abbinato con catalogo, lingua e, per una serie, gli episodi del Project abbinati
+    /// </summary>
+    /// <param name="catalog">Abbinamento salvato</param>
+    /// <returns>Riepilogo</returns>
+    private string CatalogSummary(ProjectCatalogMatch catalog)
+    {
+        List<string> parts = new List<string>
+        {
+            catalog.Movie != null ? MediaCatalogMatchState.FormatTitleWithYear(catalog.Movie.Title, catalog.Movie.Year) : MediaCatalogMatchState.FormatTitleWithYear(catalog.Series.Title, catalog.Series.Year),
+            MediaCatalogProviderNames.GetCatalogName(catalog.Provider),
+            catalog.Language
+        };
+        if (catalog.Series != null && this.Project.Kind == ProjectKind.Series)
+        {
+            List<ProjectElement> included = this.Project.Elements.Where(element => element.Included).ToList();
+            int matched = included.Count(element => catalog.Rows.Exists(row => row.ElementId == element.Id && row.Episodes.Count > 0));
+            parts.Add(AppText.F("web.toolbox.project.catalogMatched", matched, included.Count));
+        }
+        return string.Join(" · ", parts.Where(part => part.Length > 0));
+    }
+
+    /// <summary>
+    /// File Source degli episodi inclusi, nell'ordine del Project
+    /// </summary>
+    /// <returns>Percorsi</returns>
+    private List<string> IncludedFiles()
+    {
+        return this.Project.Elements.Where(element => element.Included).Select(element => element.SourcePath).ToList();
+    }
+
+
+    /// <summary>
+    /// Carica il titolo scelto e lo salva nel Project: il film con il suo episodio, la serie con le stagioni dei file e senza episodi
+    /// </summary>
+    /// <param name="hit">Titolo scelto</param>
+    private async Task SelectHitAsync(MediaCatalogSearchHit hit)
+    {
+        MediaCatalogKind kind = this.Project.Kind == ProjectKind.Movie ? MediaCatalogKind.Movie : MediaCatalogKind.Series;
+        if (this.Disabled)
+        {
+            this.NotificationService.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.busy"), "", 6000);
+            return;
+        }
+        if (hit.Kind != kind)
+        {
+            // L'indirizzo ha portato il tipo del suo titolo: si torna a quello del Project
+            this._state.Kind = kind;
+            this.NotificationService.Notify(NotificationSeverity.Warning, AppText.T("web.mediaCatalogMatch.loadFailed"),
+                AppText.T(hit.Kind == MediaCatalogKind.Movie ? "web.toolbox.project.catalogNotSeries" : "web.toolbox.project.catalogNotMovie"), 8000);
+            return;
+        }
+
+        IMediaCatalogSource source = this.SourceProvider.GetSource(this._state.HitsProvider);
+        string language = this._state.GetLanguage(this.SettingsService);
+        await this.RunLoadAsync(async (progress, cancellationToken) =>
+        {
+            List<string> files = this.IncludedFiles();
+            if (hit.Kind == MediaCatalogKind.Movie)
+            {
+                MediaCatalogMovie movie = await source.GetMovieAsync(hit.Key, language, cancellationToken);
+                this._state.Source = source;
+                this._state.Series = null;
+                this._state.Movie = movie;
+                this._state.Rows = new List<MediaCatalogMatchRow>();
+                MediaCatalogMatch match = new MediaCatalogMatch(source.Provider, movie, files.Count > 0 ? files[0] : "");
+                this.Orchestrator.SaveCatalog(ProjectCatalogMatch.FromMatch(match, language, new List<int>(), new List<MediaCatalogEpisode>(),
+                    this.TitleTemplate(MediaCatalogChangeBuilder.MOVIE_TITLE_TEMPLATE), this.ElementOf));
+                return;
+            }
+
+            MediaCatalogSeries series = await source.GetSeriesAsync(hit.Key, language, cancellationToken);
+            HashSet<int> fileSeasons = MediaCatalogEpisodeMatcher.GetSeasonNumbers(files);
+            this._state.Source = source;
+            this._state.SetSeries(series);
+            this._state.Seasons = series.Seasons.Select(season => season.Number).Where(fileSeasons.Contains).ToList();
+            this._state.CompletedEpisodes = new HashSet<MediaCatalogEpisode>();
+            this._state.Rows = new List<MediaCatalogMatchRow>();
+            this.SaveSeries();
+        });
+    }
+
+    /// <summary>
+    /// Carica l'elenco degli episodi delle stagioni scelte, tutti spuntati
+    /// </summary>
+    private async Task LoadEpisodesAsync()
+    {
+        string language = this._state.GetLanguage(this.SettingsService);
+        await this.RunLoadAsync(async (progress, cancellationToken) =>
+        {
+            this._state.Episodes = await this._state.Source.GetEpisodesAsync(this._state.Series, this._state.Seasons.OrderBy(number => number).ToList(), language, cancellationToken);
+            this._state.SelectedEpisodes = new HashSet<MediaCatalogEpisode>(this._state.Episodes);
+            this._state.CompletedEpisodes = new HashSet<MediaCatalogEpisode>();
+        });
+    }
+
+    /// <summary>
+    /// Completa gli episodi spuntati non ancora completati, abbina i file Source degli episodi inclusi agli episodi spuntati e salva
+    /// </summary>
+    private async Task MatchEpisodesAsync()
+    {
+        List<MediaCatalogEpisode> episodes = this._state.GetSelectedEpisodes();
+        List<MediaCatalogEpisode> pending = episodes.Where(episode => !this._state.CompletedEpisodes.Contains(episode)).ToList();
+        string language = this._state.GetLanguage(this.SettingsService);
+
+        if (pending.Count > 0 && !await this.RunLoadAsync(async (progress, cancellationToken) =>
+            {
+                await this._state.Source.CompleteEpisodesAsync(this._state.Series, pending, language, progress, cancellationToken);
+                this._state.CompletedEpisodes.UnionWith(pending);
+            }))
+            return;
+
+        this._state.Rows = MediaCatalogEpisodeMatcher.BuildRows(this.IncludedFiles(), episodes);
+        this.SaveSeries();
+    }
+
+    /// <summary>
+    /// Esegue un caricamento dal catalogo con avanzamento e Annulla
+    /// </summary>
+    /// <param name="load">Caricamento, con avanzamento e token di annullamento</param>
+    /// <returns>True se il caricamento è finito senza annullamento né errore</returns>
+    private async Task<bool> RunLoadAsync(Func<IProgress<MediaCatalogProgress>, CancellationToken, Task> load)
+    {
+        CancellationTokenSource cancellation = new CancellationTokenSource();
+        Progress<MediaCatalogProgress> progress = new Progress<MediaCatalogProgress>(value =>
+        {
+            this._loadCompleted = value.Completed;
+            this._loadTotal = value.Total;
+            _ = this.InvokeAsync(this.StateHasChanged);
+        });
+
+        this._cancellation = cancellation;
+        this._loadCompleted = 0;
+        this._loadTotal = 0;
+        this._loading = true;
+        try
+        {
+            await load(progress, cancellation.Token);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (MediaCatalogException ex)
+        {
+            this.NotificationService.Notify(NotificationSeverity.Error, AppText.T("web.mediaCatalogMatch.loadFailed"), ex.Message, 8000);
+            return false;
+        }
+        finally
+        {
+            this._cancellation = null;
+            cancellation.Dispose();
+            this._loading = false;
+        }
+    }
+
+    /// <summary>
+    /// Annulla il caricamento in corso
+    /// </summary>
+    private void CancelLoading()
+    {
+        this._cancellation?.Cancel();
+    }
+
+    /// <summary>
+    /// Salva la serie con stagioni, episodi completati e righe dell'abbinamento
+    /// </summary>
+    private void SaveSeries()
+    {
+        MediaCatalogMatch match = new MediaCatalogMatch(this._state.Source.Provider, this._state.Series, this._state.Rows);
+        List<MediaCatalogEpisode> episodes = this._state.Episodes.Where(episode => this._state.SelectedEpisodes.Contains(episode) && this._state.CompletedEpisodes.Contains(episode)).ToList();
+        this.Orchestrator.SaveCatalog(ProjectCatalogMatch.FromMatch(match, this._state.GetLanguage(this.SettingsService), this._state.Seasons.ToList(), episodes,
+            this.TitleTemplate(MediaCatalogChangeBuilder.SERIES_TITLE_TEMPLATE), this.ElementOf));
+    }
+
+    /// <summary>
+    /// Modello del titolo salvato per lo stesso tipo di titolo, altrimenti quello di partenza
+    /// </summary>
+    /// <param name="initial">Modello di partenza del tipo di titolo</param>
+    /// <returns>Modello</returns>
+    private string TitleTemplate(string initial)
+    {
+        ProjectCatalogMatch saved = this.Project.Catalog;
+        bool sameKind = saved != null && (saved.Movie != null) == (this._state.Movie != null);
+        return sameKind && saved.TitleTemplate.Length > 0 ? saved.TitleTemplate : initial;
+    }
+
+    /// <summary>
+    /// Episodio del Project di un file Source
+    /// </summary>
+    /// <param name="path">File Source</param>
+    /// <returns>Identificativo, vuoto se il file non è del Project</returns>
+    private string ElementOf(string path)
+    {
+        return this.Project.Elements.Find(element => element.SourcePath == path)?.Id ?? "";
+    }
+}

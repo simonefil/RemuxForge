@@ -32,7 +32,6 @@ namespace RemuxForge.Core.Pipeline
             List<RemuxPreviewError> errors = new List<RemuxPreviewError>();
             List<RemuxPreviewPair> pairs = new List<RemuxPreviewPair>();
             List<RemuxTrackGroup> groups = new List<RemuxTrackGroup>();
-            Dictionary<string, MkvFileInfo> cache = new Dictionary<string, MkvFileInfo>(StringComparer.Ordinal);
             try
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -60,20 +59,19 @@ namespace RemuxForge.Core.Pipeline
                 cancellation.ThrowIfCancellationRequested();
                 string[] files = pairs.Where(pair => pair.IsMatched).SelectMany(pair => new[] { pair.SourceFilePath, pair.LangFilePath })
                     .Distinct(StringComparer.Ordinal).ToArray();
-                MkvToolsService tools = new MkvToolsService(this._mkvMergePath);
-                progress?.Report(new RemuxPreviewProgress(0, files.Length));
-                for (int index = 0; index < files.Length; index++)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    string message = "";
-                    MkvFileInfo info = tools.GetFileInfoIsolated(files[index], 30000, cancellation, text => message = text);
-                    if (info == null) errors.Add(new RemuxPreviewError(files[index], string.IsNullOrEmpty(message) ? AppText.T("remuxConfiguration.tracksReadFailed") : message));
-                    else cache.Add(files[index], info);
-                    progress?.Report(new RemuxPreviewProgress(index + 1, files.Length));
-                }
+                Dictionary<string, MkvFileInfo> cache = this.ReadTracks(files, errors, progress, cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 // Non pubblicare coperture parziali come inventario definitivo.
-                if (errors.Count == 0) groups.AddRange(BuildGroups(pairs, cache));
+                if (errors.Count == 0)
+                {
+                    List<RemuxTrackMember> members = new List<RemuxTrackMember>();
+                    foreach (RemuxPreviewPair pair in pairs.Where(pair => pair.IsMatched))
+                    {
+                        members.AddRange(cache[pair.SourceFilePath].Tracks.Select(track => new RemuxTrackMember(pair.PairKey, RemuxTrackSide.Source, track)));
+                        members.AddRange(cache[pair.LangFilePath].Tracks.Select(track => new RemuxTrackMember(pair.PairKey, RemuxTrackSide.Lang, track)));
+                    }
+                    groups.AddRange(BuildGroups(members, pairs.Count(pair => pair.IsMatched)));
+                }
                 cancellation.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException) { throw; }
@@ -98,27 +96,39 @@ namespace RemuxForge.Core.Pipeline
             return LanguageValidator.TryNormalizeToIso6392(value, out string normalized) ? normalized : value;
         }
 
-        private static IEnumerable<RemuxTrackGroup> BuildGroups(List<RemuxPreviewPair> pairs, Dictionary<string, MkvFileInfo> cache)
+        /// <summary>Legge in isolamento le tracce dei file, uno per volta con l'avanzamento; un file che non si legge finisce negli
+        /// errori e resta fuori dal risultato.</summary>
+        public Dictionary<string, MkvFileInfo> ReadTracks(IReadOnlyList<string> files, List<RemuxPreviewError> errors,
+            IProgress<RemuxPreviewProgress> progress, CancellationToken cancellation)
         {
-            List<RemuxTrackMember> members = new List<RemuxTrackMember>();
-            foreach (RemuxPreviewPair pair in pairs.Where(pair => pair.IsMatched))
+            Dictionary<string, MkvFileInfo> cache = new Dictionary<string, MkvFileInfo>(StringComparer.Ordinal);
+            MkvToolsService tools = new MkvToolsService(this._mkvMergePath);
+            progress?.Report(new RemuxPreviewProgress(0, files.Count));
+            for (int index = 0; index < files.Count; index++)
             {
-                foreach (RemuxTrackSide side in new[] { RemuxTrackSide.Source, RemuxTrackSide.Lang })
-                {
-                    string file = side == RemuxTrackSide.Source ? pair.SourceFilePath : pair.LangFilePath;
-                    foreach (TrackInfo track in cache[file].Tracks.Where(track =>
-                        string.Equals(track.Type, "audio", StringComparison.OrdinalIgnoreCase) || string.Equals(track.Type, "subtitles", StringComparison.OrdinalIgnoreCase)))
-                        members.Add(new RemuxTrackMember(pair.PairKey, side, track));
-                }
+                cancellation.ThrowIfCancellationRequested();
+                string message = "";
+                MkvFileInfo info = tools.GetFileInfoIsolated(files[index], 30000, cancellation, text => message = text);
+                if (info == null) errors.Add(new RemuxPreviewError(files[index], string.IsNullOrEmpty(message) ? AppText.T("remuxConfiguration.tracksReadFailed") : message));
+                else cache[files[index]] = info;
+                progress?.Report(new RemuxPreviewProgress(index + 1, files.Count));
             }
-            int count = pairs.Count(pair => pair.IsMatched);
-            foreach (var group in members.GroupBy(member => CreateGroupKey(member.Side, member.Track), StringComparer.Ordinal))
+            return cache;
+        }
+
+        /// <summary>Gruppi delle tracce audio e sottotitoli con la chiave di CreateGroupKey; la copertura di un gruppo si conta sulle
+        /// chiavi distinte dei suoi membri.</summary>
+        public static IEnumerable<RemuxTrackGroup> BuildGroups(IReadOnlyList<RemuxTrackMember> members, int totalPairs)
+        {
+            foreach (var group in members.Where(member => string.Equals(member.Track.Type, "audio", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(member.Track.Type, "subtitles", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(member => CreateGroupKey(member.Side, member.Track), StringComparer.Ordinal))
             {
                 RemuxTrackMember first = group.First();
                 TrackInfo track = first.Track;
                 yield return new RemuxTrackGroup(group.Key, first.Side, track.Type, CanonicalLanguage(track.Language), track.Codec,
                     string.Equals(track.Type, "audio", StringComparison.OrdinalIgnoreCase) ? track.Channels : 0,
-                    track.DefaultTrack, track.ForcedTrack, track.Name, group.ToList().AsReadOnly(), count);
+                    track.DefaultTrack, track.ForcedTrack, track.Name, group.ToList().AsReadOnly(), totalPairs);
             }
         }
 
