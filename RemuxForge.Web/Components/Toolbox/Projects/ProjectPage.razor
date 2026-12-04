@@ -1,4 +1,5 @@
 @using RemuxForge.Core.MediaCatalog
+@using RemuxForge.Core.Models
 @using RemuxForge.Core.Toolbox.Projects
 @using System.Globalization
 @using System.IO
@@ -6,6 +7,7 @@
 @inherits ToolboxPageBase
 @implements IDisposable
 @inject ProjectOrchestrator Orchestrator
+@inject ContextMenuService ContextMenuService
 
 <div class="rf-panel rf-tool-page rf-translation rf-project">
     @if (Orchestrator.CurrentProject == null)
@@ -68,7 +70,98 @@
         @* Definizione del Project aperto: cosa è, da dove, abbinamenti, titolo *@
         Project project = Orchestrator.CurrentProject;
         bool busy = Orchestrator.IsBusy;
+        ProjectPreparation preparation = Orchestrator.CurrentPreparation;
         <div class="rf-translation-body">
+            @* Vista d'esecuzione: interruttori AUTO e, a giro avviato, gli episodi con lo stato di ogni input *@
+            <div class="rf-project-section">
+                <span>@AppText.T("web.toolbox.project.runTitle")</span>
+            </div>
+            <div class="rf-tool-options">
+                <div class="rf-tool-options-row rf-project-switches">
+                    <div class="rf-tool-field">
+                        <RadzenSwitch Name="ProjectAutoRemux" Value="@project.AutoRemux" Change="@((bool value) => Orchestrator.SetAutoRemux(value))" />
+                        <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.autoRemux")" Component="ProjectAutoRemux" />
+                    </div>
+                    <div class="rf-tool-field">
+                        <RadzenSwitch Name="ProjectAutoTranslation" Value="@project.AutoTranslation" Disabled="@(!project.Rows.Exists(row => row.Kind == ProjectRowKind.Translation))"
+                                      Change="@((bool value) => Orchestrator.SetAutoTranslation(value))" />
+                        <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.autoTranslation")" Component="ProjectAutoTranslation" />
+                    </div>
+                </div>
+            </div>
+            @if (project.RunState != ProjectRunState.NotStarted && preparation != null)
+            {
+                <RadzenDataGrid TItem="ProjectElement"
+                                Data="@project.Elements.Where(element => element.Included).ToList()"
+                                class="rf-data-grid rf-tool-grid rf-project-grid"
+                                AllowAlternatingRows="false"
+                                AllowPaging="false"
+                                AllowSorting="false"
+                                Density="Density.Compact"
+                                GridLines="DataGridGridLines.Horizontal"
+                                RowRender="@((RowRenderEventArgs<ProjectElement> args) => args.Attributes["class"] = ProjectPreparation.IsExcluded(args.Data) ? "rz-data-row rf-project-excluded" : "rz-data-row")">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="@(project.Langs.Count > 1 ? "24%" : "36%")">
+                            <Template Context="element">
+                                @{ ProjectStepState stuck = ProjectPreparation.StuckState(element); }
+                                <span class="rf-project-episode" title="@element.SourcePath">@preparation.ElementLabel(element)</span>
+                                @if (stuck != null && stuck.Reason.Length > 0)
+                                {
+                                    <span class="@(stuck.Status == ProjectStepStatus.Error ? "rf-project-wait rf-translation-rejected" : "rf-project-wait")">@AppText.F("web.toolbox.project.stepReason", project.InputLabel(stuck.InputId), stuck.Reason)</span>
+                                }
+                            </Template>
+                        </RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="ProjectElement" Title="Source" Width="16%">
+                            <Template Context="element">
+                                @{ ProjectStepState sourceState = element.FindState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID); }
+                                @if (sourceState == null)
+                                {
+                                    <span class="rf-project-muted">—</span>
+                                }
+                                else
+                                {
+                                    @StatusBadge(sourceState.Status)
+                                }
+                            </Template>
+                        </RadzenDataGridColumn>
+                        @foreach (ProjectLang lang in project.Langs)
+                        {
+                            <RadzenDataGridColumn TItem="ProjectElement" Title="@project.LangLabel(lang)" Width="@(44 / project.Langs.Count + "%")">
+                                <Template Context="element">
+                                    @{
+                                        // Una sincronizzazione fatta mostra i suoi pezzi
+                                        ProjectStepState syncState = element.FindState(ProjectStepKind.Synchronization, lang.Id);
+                                        ProjectStepState shownState = syncState?.Status == ProjectStepStatus.Done ? element.FindState(ProjectStepKind.Pieces, lang.Id) ?? syncState : syncState;
+                                    }
+                                    @if (shownState == null)
+                                    {
+                                        <span class="rf-project-muted">—</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="rf-project-you">
+                                            @StatusBadge(shownState.Status)
+                                            @if (shownState.Status == ProjectStepStatus.WaitingForUser && lang.MuxKind != RemuxMuxKind.Simple && Orchestrator.RecordOf(element.Id, lang.Id) != null)
+                                            {
+                                                <RadzenButton Text="EditMap" Icon="edit" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                              Disabled="@busy" Click="@(() => Orchestrator.OpenEditMap(element.Id, lang.Id))" />
+                                            }
+                                        </span>
+                                    }
+                                </Template>
+                            </RadzenDataGridColumn>
+                        }
+                        <RadzenDataGridColumn TItem="ProjectElement" Width="3.5rem" TextAlign="TextAlign.Center">
+                            <Template Context="element">
+                                <RadzenButton Icon="more_vert" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                              title="@AppText.T("web.toolbox.project.rowActions")" aria-label="@AppText.T("web.toolbox.project.rowActions")"
+                                              Click="@((MouseEventArgs args) => OpenRowMenu(args, element))" />
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            }
+
             <div class="rf-tool-options">
                 <div class="rf-tool-options-row">
                     <div class="rf-tool-field">
@@ -140,7 +233,7 @@
                                 GridLines="DataGridGridLines.Horizontal">
                     <Columns>
                         <RadzenDataGridColumn TItem="ProjectLang" Title="@AppText.T("web.toolbox.project.columnLang")" Width="14%">
-                            <Template Context="lang"><CellText Text="@ProjectOrchestrator.LangLabel(project, lang)" /></Template>
+                            <Template Context="lang"><CellText Text="@project.LangLabel(lang)" /></Template>
                         </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ProjectLang" Title="@AppText.T("web.remux.label.lang")" Width="80%">
                             <Template Context="lang">
@@ -217,7 +310,7 @@
                         @foreach (ProjectLang lang in project.Langs)
                         {
                             List<LangChoice> choices = Orchestrator.LangFiles(lang.Id).ConvertAll(path => new LangChoice(path, Path.GetFileName(path)));
-                            <RadzenDataGridColumn TItem="ProjectElement" Title="@ProjectOrchestrator.LangLabel(project, lang)" Width="@(langShare / project.Langs.Count + "%")">
+                            <RadzenDataGridColumn TItem="ProjectElement" Title="@project.LangLabel(lang)" Width="@(langShare / project.Langs.Count + "%")">
                                 <Template Context="element">
                                     @{
                                         ProjectLangMatch match = element.MatchOf(lang.Id);
@@ -396,11 +489,23 @@
             return commands;
         }
 
-        // «Avvia» è sempre spento
-        commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.project.start"), "F10", "play_arrow", allSurfaces, UiCommandMenuSection.Actions, true, null)
+        ProjectRunState runState = this.Orchestrator.CurrentProject.RunState;
+        if (runState == ProjectRunState.NotStarted)
         {
-            ToolbarOrder = 10
-        });
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.project.start"), "F10", "play_arrow", allSurfaces, UiCommandMenuSection.Actions, busy,
+                () => this.NotifyRefusal(this.Orchestrator.StartRun()))
+            {
+                ToolbarOrder = 10
+            });
+        }
+        else if (runState == ProjectRunState.WaitingForUser || runState == ProjectRunState.Stopped)
+        {
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.project.proceed"), "F10", "play_arrow", allSurfaces, UiCommandMenuSection.Actions, busy,
+                () => this.NotifyRefusal(this.Orchestrator.Proceed()))
+            {
+                ToolbarOrder = 10
+            });
+        }
         commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.project.projectsList"), "", "list", allSurfaces, UiCommandMenuSection.File, busy, this.CloseDetail)
         {
             SecondaryToolbar = true,
@@ -421,6 +526,7 @@
     {
         this.Orchestrator.OnRecordsChanged -= this.HandleRecordsChanged;
         this.Orchestrator.OnRefreshCompleted -= this.HandleRefreshCompleted;
+        this.Orchestrator.RunNotice -= this.HandleRunNotice;
     }
 
     #endregion
@@ -432,6 +538,7 @@
     {
         this.Orchestrator.OnRecordsChanged += this.HandleRecordsChanged;
         this.Orchestrator.OnRefreshCompleted += this.HandleRefreshCompleted;
+        this.Orchestrator.RunNotice += this.HandleRunNotice;
         this._panels = new ProjectPanelSet(() => this.Orchestrator.CurrentProject, () => this.Orchestrator.Inventory, this.Orchestrator.Update, () => this.Orchestrator.IsBusy);
         this.ReloadProjects();
     }
@@ -462,11 +569,10 @@
     private static string PanelTitle(Project project, ProjectPanelContext panel)
     {
         if (panel.Kind == ProjectPanelKind.Lang)
-            return AppText.F("web.toolbox.project.panelLang", ProjectOrchestrator.LangLabel(project, panel.Lang));
+            return AppText.F("web.toolbox.project.panelLang", project.LangLabel(panel.Lang));
         if (panel.Kind == ProjectPanelKind.Translation)
         {
-            ProjectLang lang = project.Langs.Find(item => item.Id == panel.TranslationRow.InputId);
-            return AppText.F("web.toolbox.project.panelTranslation", lang != null ? ProjectOrchestrator.LangLabel(project, lang) : "Source", panel.TranslationSourceLanguage,
+            return AppText.F("web.toolbox.project.panelTranslation", project.InputLabel(panel.TranslationRow.InputId), panel.TranslationSourceLanguage,
                 panel.TranslationTargetLanguage);
         }
         return AppText.T("web.toolbox.project.finishing" + panel.Kind);
@@ -481,6 +587,90 @@
     {
         this.InvokeAsync(() => this.Notify(complete ? NotificationSeverity.Success : NotificationSeverity.Error, AppText.T("web.toolbox.project.refresh"), message));
     }
+
+    /// <summary>
+    /// Toast di una fermata o della fine del giro
+    /// </summary>
+    /// <param name="title">Titolo</param>
+    /// <param name="detail">Testo</param>
+    private void HandleRunNotice(string title, string detail)
+    {
+        this.InvokeAsync(() => this.Notify(this.Orchestrator.CurrentProject?.RunState == ProjectRunState.Finished ? NotificationSeverity.Success : NotificationSeverity.Warning,
+            title, detail));
+    }
+
+    /// <summary>
+    /// Toast del motivo per cui un comando del giro non parte
+    /// </summary>
+    /// <param name="error">Motivo, vuoto se il comando è partito</param>
+    private void NotifyRefusal(string error)
+    {
+        if (error.Length > 0)
+            this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.runTitle"), error);
+    }
+
+    /// <summary>
+    /// Menu dell'episodio: EditMap e Delay di ogni Lang secondo la sua sincronizzazione, «Ripeti», inclusione ed esclusione
+    /// </summary>
+    /// <param name="args">Clic sul pulsante</param>
+    /// <param name="element">Episodio</param>
+    private void OpenRowMenu(MouseEventArgs args, ProjectElement element)
+    {
+        Project project = this.Orchestrator.CurrentProject;
+        ProjectPreparation preparation = this.Orchestrator.CurrentPreparation;
+        if (project == null || preparation == null)
+            return;
+        bool busy = this.Orchestrator.IsBusy;
+        bool excluded = ProjectPreparation.IsExcluded(element);
+        List<ContextMenuItem> items = new List<ContextMenuItem>();
+        List<Action> actions = new List<Action>();
+        void Add(string text, string icon, bool disabled, Action action)
+        {
+            items.Add(new ContextMenuItem { Text = text, Icon = icon, Value = actions.Count, Disabled = disabled });
+            actions.Add(action);
+        }
+        List<ProjectLang> langs = preparation.LangsOf(element);
+        foreach (ProjectLang lang in langs)
+        {
+            // Con più Lang ogni voce dice la sua
+            string suffix = langs.Count > 1 ? " · " + project.LangLabel(lang) : "";
+            FileProcessingRecord record = this.Orchestrator.RecordOf(element.Id, lang.Id);
+            // FrameSync apre l'editor per il solo controllo, che chiede una sincronizzazione riuscita
+            if (lang.MuxKind != RemuxMuxKind.Simple)
+                Add("EditMap" + suffix, "edit", busy || excluded || record == null || (lang.MuxKind == RemuxMuxKind.DelayCorrection && record.FrameSyncResult?.Success != true),
+                    () => this.Orchestrator.OpenEditMap(element.Id, lang.Id));
+            if (lang.MuxKind != RemuxMuxKind.DeepAnalysis)
+                Add(AppText.T("web.context.delay") + suffix, "schedule", busy || excluded || record == null, () => _ = this.InvokeAsync(async () =>
+                {
+                    // Il delay corretto rifà i pezzi già scritti
+                    Dictionary<string, object> parameters = new Dictionary<string, object> { { nameof(DelayDialogComponent.Record), record } };
+                    object result = await AppDialogs.OpenAsync<DelayDialogComponent>(this.DialogService, AppText.F("web.delay.title", record.SourceFileName), parameters,
+                        AppDialogs.CreateOptions(AppDialogs.WIDTH_COMPACT, null, this.JsModule), this.JsModule);
+                    if (result is ValueTuple<int, int> delays)
+                        this.NotifyRefusal(this.Orchestrator.UpdateDelay(element.Id, lang.Id, delays.Item1, delays.Item2));
+                }));
+        }
+        Add(AppText.T("web.toolbox.project.repeat"), "replay", busy || excluded, () => this.NotifyRefusal(this.Orchestrator.Retry(element.Id)));
+        if (excluded)
+            Add(AppText.T("web.toolbox.project.include"), "add_circle_outline", busy, () => this.Orchestrator.IncludeElement(element.Id));
+        Add(AppText.T("web.toolbox.project.exclude"), "remove_circle_outline", busy || excluded, () => this.Orchestrator.ExcludeElement(element.Id));
+        this.ContextMenuService.Open(args, items, choice =>
+        {
+            this.ContextMenuService.Close();
+            if (choice.Value is int index)
+                actions[index]();
+        });
+    }
+
+    /// <summary>
+    /// Stato di un passo come badge
+    /// </summary>
+    /// <param name="status">Stato</param>
+    /// <returns>Badge</returns>
+    private static RenderFragment StatusBadge(ProjectStepStatus status) =>
+        @<RadzenBadge IsPill="true" Text="@AppText.T("web.toolbox.project.status." + status)"
+                      BadgeStyle="@(status switch { ProjectStepStatus.Running or ProjectStepStatus.Analyzed => BadgeStyle.Info, ProjectStepStatus.Done => BadgeStyle.Success, ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.WaitingForUser => BadgeStyle.Warning, ProjectStepStatus.Error => BadgeStyle.Danger, ProjectStepStatus.Superseded => BadgeStyle.Secondary, _ => BadgeStyle.Base })"
+                      Variant="@(status is ProjectStepStatus.Analyzed or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded or ProjectStepStatus.Superseded ? Variant.Outlined : Variant.Filled)" />;
 
     /// <summary>
     /// Rilegge i Project salvati
@@ -512,7 +702,7 @@
     private async Task DeleteProjectAsync(Project project)
     {
         string name = ProjectOrchestrator.DisplayName(project);
-        bool confirmed = await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.project.deleteTitle"), AppText.F("web.toolbox.project.deleteMessage", name),
+        bool confirmed = await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.project.deleteTitle"), AppText.F("web.toolbox.project.deleteMessage", name, this.Orchestrator.WorkRoot(project)),
             AppText.T("web.common.delete"), AppText.T("web.common.cancel"));
         if (!confirmed || !this.Orchestrator.DeleteProject(project))
             return;

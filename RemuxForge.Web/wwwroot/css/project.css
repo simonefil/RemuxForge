@@ -138,3 +138,42 @@
     gap: calc(var(--rz-gap) * 0.5);
 }
 
+
+/* Vista d'esecuzione: interruttori AUTO sopra la griglia degli episodi con gli stati di ogni input */
+.rf-project .rf-project-switches {
+    display: flex;
+    gap: calc(var(--rz-gap) * 2);
+    align-items: center;
+}
+
+.rf-project .rf-project-switches .rf-tool-field {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--rz-gap) * 0.5);
+}
+
+.rf-project .rf-project-episode {
+    font-weight: 600;
+}
+
+.rf-project .rf-project-wait {
+    display: block;
+    color: var(--rz-warning);
+    white-space: normal;
+    font-weight: 400;
+}
+
+.rf-project .rf-project-you {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--rz-gap) * 0.25);
+    flex-wrap: wrap;
+}
+
+.rf-project .rf-project-you .rz-button {
+    padding-inline: 0.25rem;
+}
+
+.rf-project .rf-project-open {
+    color: var(--rz-info);
+}

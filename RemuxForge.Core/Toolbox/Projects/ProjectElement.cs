@@ -169,6 +169,49 @@ namespace RemuxForge.Core.Toolbox.Projects
             return this.Matches.Find(match => match.LangId == langId);
         }
 
+        /// <summary>
+        /// Stato dell'episodio in un passo di un input, se il giro lo ha già toccato
+        /// </summary>
+        /// <param name="step">Passo</param>
+        /// <param name="inputId">Input del passo</param>
+        /// <returns>Stato, null per un passo mai toccato</returns>
+        public ProjectStepState FindState(ProjectStepKind step, string inputId)
+        {
+            return this.States.Find(item => item.Step == step && item.InputId == inputId && item.RowId.Length == 0);
+        }
+
+        /// <summary>
+        /// Stato dell'episodio in un passo di un input; un passo mai toccato nasce in attesa
+        /// </summary>
+        /// <param name="step">Passo</param>
+        /// <param name="inputId">Input del passo</param>
+        /// <returns>Stato</returns>
+        public ProjectStepState StateOf(ProjectStepKind step, string inputId)
+        {
+            ProjectStepState state = this.FindState(step, inputId);
+            if (state == null)
+            {
+                state = new ProjectStepState { Step = step, InputId = inputId, Status = ProjectStepStatus.Pending, UpdatedAt = DateTimeOffset.Now };
+                this.States.Add(state);
+            }
+            return state;
+        }
+
+        /// <summary>
+        /// Cambia lo stato dell'episodio in un passo di un input
+        /// </summary>
+        /// <param name="step">Passo</param>
+        /// <param name="inputId">Input del passo</param>
+        /// <param name="status">Stato</param>
+        /// <param name="reason">Motivo di un'attesa o di un errore</param>
+        public void SetState(ProjectStepKind step, string inputId, ProjectStepStatus status, string reason)
+        {
+            ProjectStepState state = this.StateOf(step, inputId);
+            state.Status = status;
+            state.Reason = reason;
+            state.UpdatedAt = DateTimeOffset.Now;
+        }
+
         #endregion
     }
 

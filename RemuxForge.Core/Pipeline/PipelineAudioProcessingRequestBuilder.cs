@@ -19,7 +19,8 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="record">Record elaborazione corrente</param>
         /// <param name="media">Matroska letti per il record: quelli dell'elaborazione, oppure gli originali per l'anteprima</param>
         /// <param name="options">Opzioni correnti</param>
-        /// <param name="conversion">Conversione associata a ogni traccia della richiesta</param>
+        /// <param name="conversion">Conversione associata a ogni traccia della richiesta; quelle Lang della selezione della coppia,
+        /// quando la selezione le porta, valgono al loro posto per le tracce Lang</param>
         /// <param name="sourceInfo">Metadata source</param>
         /// <param name="langInfo">Metadata language</param>
         /// <param name="sourceTracks">Tracce source</param>
@@ -50,13 +51,13 @@ namespace RemuxForge.Core.Pipeline
             if (options.AudioProcessingScope == "all")
             {
                 this.AddSourceGenericTracks(request, finalSourceAudioTracks, conversion);
-                this.AddLangGenericTracks(request, audioTracks, conversion);
+                this.AddLangGenericTracks(request, record, audioTracks, conversion);
             }
             else if (options.AudioProcessingScope == "lang")
             {
                 if (needsMerge)
                 {
-                    this.AddLangGenericTracks(request, audioTracks, conversion);
+                    this.AddLangGenericTracks(request, record, audioTracks, conversion);
                 }
                 else
                 {
@@ -66,7 +67,7 @@ namespace RemuxForge.Core.Pipeline
 
             if (mandatoryLangProcessing || deepAudioRequired || sourceFillRequired)
             {
-                this.AddMissingLangTracks(request, audioTracks, conversion);
+                this.AddMissingLangTracks(request, record, audioTracks, conversion);
             }
 
             return request;
@@ -90,23 +91,29 @@ namespace RemuxForge.Core.Pipeline
         }
 
         /// <summary>
-        /// Aggiunge tracce language allo scope generico, con la loro conversione
+        /// Aggiunge tracce language allo scope generico, con la loro conversione; con le conversioni per traccia della selezione entrano
+        /// solo le tracce che ne hanno una
         /// </summary>
-        private void AddLangGenericTracks(AudioProcessingRequest request, List<TrackInfo> tracks, AudioConversion conversion)
+        private void AddLangGenericTracks(AudioProcessingRequest request, FileProcessingRecord record, List<TrackInfo> tracks, AudioConversion conversion)
         {
+            Dictionary<int, AudioConversion> conversions = record.ExplicitTrackSelection?.LangAudioConversions;
             for (int i = 0; i < tracks.Count; i++)
             {
+                AudioConversion trackConversion = conversion;
+                if (conversions != null && !conversions.TryGetValue(tracks[i].Id, out trackConversion))
+                    continue;
                 request.LangTracksToProcess.Add(tracks[i]);
                 request.GenericLangTrackIds.Add(tracks[i].Id);
-                request.LangConversions[tracks[i].Id] = conversion;
+                request.LangConversions[tracks[i].Id] = trackConversion;
             }
         }
 
         /// <summary>
         /// Aggiunge tracce language richieste da deep/source-fill senza marcarle come generiche, con la loro conversione
         /// </summary>
-        private void AddMissingLangTracks(AudioProcessingRequest request, List<TrackInfo> tracks, AudioConversion conversion)
+        private void AddMissingLangTracks(AudioProcessingRequest request, FileProcessingRecord record, List<TrackInfo> tracks, AudioConversion conversion)
         {
+            Dictionary<int, AudioConversion> conversions = record.ExplicitTrackSelection?.LangAudioConversions;
             for (int i = 0; i < tracks.Count; i++)
             {
                 bool containsTrack = false;
@@ -122,7 +129,7 @@ namespace RemuxForge.Core.Pipeline
                 if (!containsTrack)
                 {
                     request.LangTracksToProcess.Add(tracks[i]);
-                    request.LangConversions[tracks[i].Id] = conversion;
+                    request.LangConversions[tracks[i].Id] = conversions != null ? conversions.GetValueOrDefault(tracks[i].Id) : conversion;
                 }
             }
         }

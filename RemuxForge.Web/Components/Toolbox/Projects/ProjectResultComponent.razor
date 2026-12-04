@@ -15,7 +15,7 @@
     }
     lines.Add(new ResultLine(null, null));
     List<InputChoice> inputs = new List<InputChoice> { new InputChoice(Project.SOURCE_INPUT_ID, "Source") };
-    inputs.AddRange(Project.Langs.Select(lang => new InputChoice(lang.Id, ProjectOrchestrator.LangLabel(Project, lang))));
+    inputs.AddRange(Project.Langs.Select(lang => new InputChoice(lang.Id, Project.LangLabel(lang))));
 }
 <div class="rf-project-section">
     <span>@AppText.T("web.toolbox.project.resultTitle")</span>

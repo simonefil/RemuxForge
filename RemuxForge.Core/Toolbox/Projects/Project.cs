@@ -1,4 +1,5 @@
 using RemuxForge.Core.Audio;
+using RemuxForge.Core.Localization;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Toolbox.SubtitleTranslation;
 using System;
@@ -428,6 +429,30 @@ namespace RemuxForge.Core.Toolbox.Projects
         public bool IsTitleRequired()
         {
             return this.CatalogEnabled || this.RenameEnabled;
+        }
+
+        /// <summary>
+        /// Nome della Lang con il suo numero e la lingua letta, per esempio «Lang 1 · ita»
+        /// </summary>
+        /// <param name="lang">Lang</param>
+        /// <returns>Nome della Lang</returns>
+        public string LangLabel(ProjectLang lang)
+        {
+            string name = AppText.F("web.toolbox.project.lang", this.Langs.IndexOf(lang) + 1);
+            return string.IsNullOrEmpty(lang.Language) ? name : name + " · " + lang.Language;
+        }
+
+        /// <summary>
+        /// Nome di un input: «Source» o il nome della Lang
+        /// </summary>
+        /// <param name="inputId">Input</param>
+        /// <returns>Nome dell'input, vuoto per una Lang tolta</returns>
+        public string InputLabel(string inputId)
+        {
+            if (inputId == SOURCE_INPUT_ID)
+                return "Source";
+            ProjectLang lang = this.Langs.Find(item => item.Id == inputId);
+            return lang != null ? this.LangLabel(lang) : "";
         }
 
         /// <summary>

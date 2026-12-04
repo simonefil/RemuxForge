@@ -1029,6 +1029,85 @@ namespace RemuxForge.Core.Pipeline
         }
 
         /// <summary>
+        /// Scrive i pezzi del Lang di un record analizzato: l'audio e i sottotitoli scelti in un file a sé, allineati al Source come
+        /// nel mux (tracce, audio convertito, sottotitoli elaborati, ritardi e stretch, senza video né capitoli), e i capitoli Lang
+        /// ricalcolati quando le opzioni li copiano. I file intermedi si cancellano; il record finisce fatto, oppure con il mux
+        /// fallito e l'analisi conservata
+        /// </summary>
+        /// <param name="record">Record analizzato</param>
+        /// <param name="mediaFile">File audio e sottotitoli da scrivere, nella cartella dei pezzi; non scritto senza tracce scelte</param>
+        /// <param name="chaptersFile">File XML dei capitoli da scrivere, nella stessa cartella; non scritto senza capitoli</param>
+        /// <param name="cancellationToken">Annullamento: un'elaborazione interrotta torna analizzata</param>
+        /// <returns>True se i pezzi sono scritti</returns>
+        public bool WriteLangPieces(FileProcessingRecord record, string mediaFile, string chaptersFile, System.Threading.CancellationToken cancellationToken)
+        {
+            PipelineRecordMedia media = null;
+            RemuxPreparedPieces pieces = new RemuxPreparedPieces(Path.GetDirectoryName(mediaFile));
+            bool written = false;
+            this.SetupLogRedirect(record);
+            record.Status = FileStatus.Processing;
+            record.ErrorMessage = "";
+            this.OnFileUpdated?.Invoke(record);
+            try
+            {
+                ConsoleHelper.Write(LogSection.Merge, LogLevel.Header, "Lang: " + record.SourceFileName);
+                this.RecalculateDelays(record);
+                media = PipelineRecordMedia.Open(record, this._opts, this._needsMerge, out string normalizeError);
+                if (normalizeError.Length > 0)
+                    record.Fail(LogSection.Merge, normalizeError);
+                else if (this.PrepareRemuxPieces(record, media, pieces))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    written = true;
+                    if (pieces.LangAudioTracks.Count > 0 || pieces.LangSubTracks.Count > 0)
+                    {
+                        MergeRequest mergeReq = this.CreateMergeRequest(record, media, pieces, mediaFile);
+                        List<string> mergeArgs = this._mkvService.BuildLanguageMediaArguments(mergeReq);
+                        record.MergeCommand = this._mkvService.FormatMergeCommand(mergeArgs);
+                        this._outputManager.RunMergeAndRecord(record, mergeArgs, this._opts, this._mkvService);
+                        written = record.Status == FileStatus.Done;
+                    }
+                    if (written && !string.IsNullOrEmpty(pieces.ChaptersFile))
+                    {
+                        File.Move(pieces.ChaptersFile, chaptersFile, true);
+                        pieces.ChaptersFile = "";
+                    }
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                record.Fail(LogSection.Merge, ex.Message);
+                written = false;
+            }
+            finally
+            {
+                pieces.DeleteFiles();
+                if (media != null)
+                {
+                    lock (this._fileInfoCacheLock)
+                    {
+                        foreach (string temporary in media.TemporaryPaths)
+                            this._fileInfoCache.Remove(temporary);
+                    }
+                    media.Dispose();
+                }
+                if (cancellationToken.IsCancellationRequested)
+                    record.RestoreAfterCancelledProcessing();
+                else if (written)
+                {
+                    record.Status = FileStatus.Done;
+                    record.Success = true;
+                }
+                else
+                    record.FailProcessing();
+                this.OnFileUpdated?.Invoke(record);
+                this.ClearLogRedirect();
+            }
+
+            return written && !cancellationToken.IsCancellationRequested;
+        }
+
+        /// <summary>
         /// Assembla il risultato di un record dai pezzi preparati: costruisce il comando mkvmerge, aggiorna il record e scrive il
         /// mux nel temporaneo dell'uscita, che il chiamante pubblica o scarta
         /// </summary>
@@ -1047,37 +1126,7 @@ namespace RemuxForge.Core.Pipeline
             if (!this._opts.DryRun)
                 output = new StagedOutputFile(finalOutput);
 
-            MergeRequest mergeReq = new MergeRequest();
-            mergeReq.SourceFile = media.SourcePath;
-            mergeReq.LanguageFile = this._needsMerge ? media.LangCommandPath : "";
-            mergeReq.OutputFile = output != null ? output.TempPath : finalOutput;
-            mergeReq.SourceAudioIds = pieces.SourceAudioIds;
-            if (pieces.SourceAudioIds.Count > 0)
-            {
-                mergeReq.SourceAudioTracks = this._trackMapper.FilterTracksByIds(sourceTracks, pieces.SourceAudioIds);
-            }
-            mergeReq.SourceSubIds = pieces.SourceSubIds;
-            mergeReq.LangAudioTracks = pieces.LangAudioTracks;
-            mergeReq.LangSubTracks = pieces.LangSubTracks;
-            mergeReq.AudioDelayMs = pieces.AudioDelayMs;
-            mergeReq.SubDelayMs = pieces.SubDelayMs;
-            mergeReq.FilterSourceAudio = this._filterSourceAudio || pieces.ConvertedSourceTracks.Count > 0;
-            mergeReq.FilterSourceSubs = this._filterSourceSubs;
-            mergeReq.SubtitleStretchFactor = stretchFactor;
-            mergeReq.SourceTitle = (sourceInfo != null) ? sourceInfo.ContainerTitle : "";
-            mergeReq.ConvertedSourceTracks = pieces.ConvertedSourceTracks;
-            mergeReq.ConvertedLangTracks = pieces.ConvertedLangTracks;
-            if (record.AudioProcessingPreview != null)
-            {
-                record.AudioProcessingPreview.AddRequiredLangTrackIds(mergeReq.RequiredProcessedLangTrackIds);
-            }
-            mergeReq.AudioDelayBypassedLangIds = pieces.AudioDelayBypassedLangIds;
-            mergeReq.ProcessedSourceAudioInfo = pieces.ProcessedSourceAudioInfo;
-            mergeReq.ProcessedLangAudioInfo = pieces.ProcessedLangAudioInfo;
-            mergeReq.ProcessedLangSubTracks = pieces.ProcessedLangSubTracks;
-            mergeReq.ReplaceSourceChapters = this._opts.CopyLangChapters && this._needsMerge;
-            mergeReq.ChaptersFile = pieces.ChaptersFile;
-            mergeReq.ExternalSubtitles = pieces.ExternalSubtitles;
+            MergeRequest mergeReq = this.CreateMergeRequest(record, media, pieces, output != null ? output.TempPath : finalOutput);
             List<string> mergeArgs = this._mkvService.BuildMergeArguments(mergeReq);
 
             // Aggiorna comando nel record dai mergeArgs effettivi
@@ -1113,6 +1162,52 @@ namespace RemuxForge.Core.Pipeline
         #endregion
 
         #region Metodi privati
+
+        /// <summary>
+        /// Richiesta di mux di un record dai pezzi preparati
+        /// </summary>
+        /// <param name="record">Record preparato</param>
+        /// <param name="media">Matroska da leggere e Lang da scrivere nel comando</param>
+        /// <param name="pieces">Pezzi preparati con PrepareRemuxPieces</param>
+        /// <param name="outputFile">File scritto da mkvmerge</param>
+        /// <returns>Richiesta di mux</returns>
+        private MergeRequest CreateMergeRequest(FileProcessingRecord record, PipelineRecordMedia media, RemuxPreparedPieces pieces, string outputFile)
+        {
+            MkvFileInfo sourceInfo = this.GetCachedFileInfo(media.SourcePath);
+            List<TrackInfo> sourceTracks = (sourceInfo != null) ? sourceInfo.Tracks : null;
+            MergeRequest mergeReq = new MergeRequest();
+            mergeReq.SourceFile = media.SourcePath;
+            mergeReq.LanguageFile = this._needsMerge ? media.LangCommandPath : "";
+            mergeReq.OutputFile = outputFile;
+            mergeReq.SourceAudioIds = pieces.SourceAudioIds;
+            if (pieces.SourceAudioIds.Count > 0)
+            {
+                mergeReq.SourceAudioTracks = this._trackMapper.FilterTracksByIds(sourceTracks, pieces.SourceAudioIds);
+            }
+            mergeReq.SourceSubIds = pieces.SourceSubIds;
+            mergeReq.LangAudioTracks = pieces.LangAudioTracks;
+            mergeReq.LangSubTracks = pieces.LangSubTracks;
+            mergeReq.AudioDelayMs = pieces.AudioDelayMs;
+            mergeReq.SubDelayMs = pieces.SubDelayMs;
+            mergeReq.FilterSourceAudio = this._filterSourceAudio || pieces.ConvertedSourceTracks.Count > 0;
+            mergeReq.FilterSourceSubs = this._filterSourceSubs;
+            mergeReq.SubtitleStretchFactor = record.StretchFactor;
+            mergeReq.SourceTitle = (sourceInfo != null) ? sourceInfo.ContainerTitle : "";
+            mergeReq.ConvertedSourceTracks = pieces.ConvertedSourceTracks;
+            mergeReq.ConvertedLangTracks = pieces.ConvertedLangTracks;
+            if (record.AudioProcessingPreview != null)
+            {
+                record.AudioProcessingPreview.AddRequiredLangTrackIds(mergeReq.RequiredProcessedLangTrackIds);
+            }
+            mergeReq.AudioDelayBypassedLangIds = pieces.AudioDelayBypassedLangIds;
+            mergeReq.ProcessedSourceAudioInfo = pieces.ProcessedSourceAudioInfo;
+            mergeReq.ProcessedLangAudioInfo = pieces.ProcessedLangAudioInfo;
+            mergeReq.ProcessedLangSubTracks = pieces.ProcessedLangSubTracks;
+            mergeReq.ReplaceSourceChapters = this._opts.CopyLangChapters && this._needsMerge;
+            mergeReq.ChaptersFile = pieces.ChaptersFile;
+            mergeReq.ExternalSubtitles = pieces.ExternalSubtitles;
+            return mergeReq;
+        }
 
         /// <summary>
         /// Popola le lingue risultato nel record

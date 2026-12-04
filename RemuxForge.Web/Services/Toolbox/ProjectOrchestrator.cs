@@ -1,6 +1,8 @@
 using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Localization;
+using RemuxForge.Core.Media;
 using RemuxForge.Core.Models;
+using RemuxForge.Core.Pipeline;
 using RemuxForge.Core.Toolbox.Projects;
 using System;
 using System.Collections.Generic;
@@ -8,14 +10,15 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace RemuxForge.Web.Services.Toolbox
 {
     /// <summary>
     /// Orchestratore della card Project: elenco dei Project salvati, Project aperto e suo salvataggio, lettura di file e tracce della
-    /// Definizione. Ogni modifica del Project aperto si salva subito
+    /// Definizione, giro della Preparazione e ospite dell'editor EditMap sui suoi record. Ogni modifica del Project aperto si salva subito
     /// </summary>
-    public sealed class ProjectOrchestrator : ToolboxOrchestratorBase
+    public sealed class ProjectOrchestrator : ToolboxOrchestratorBase, IEditMapEditorHost, IMediaSourceResolver
     {
         #region Costanti
 
@@ -23,6 +26,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Prefisso delle chiavi di testo della card
         /// </summary>
         private const string TEXT_PREFIX = "web.toolbox.project";
+
+        /// <summary>
+        /// Chiave del Project nel percorso delle rotte media dell'editor EditMap
+        /// </summary>
+        private const string EDITOR_HOST_KEY = "project";
 
         #endregion
 
@@ -58,9 +66,29 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         private ProjectInventory _inventory;
 
+        /// <summary>
+        /// Preparazione del Project aperto, con i record di sincronizzazione; null con l'elenco
+        /// </summary>
+        private ProjectPreparation _preparation;
+
+        /// <summary>
+        /// Sessioni aperte dall'editor EditMap sui record del Project
+        /// </summary>
+        private readonly Dictionary<Guid, EditorMediaSession> _editorSessions;
+
         #endregion
 
         #region Eventi
+
+        /// <summary>
+        /// Fermata o fine del giro da mostrare all'utente: titolo e dettaglio
+        /// </summary>
+        public event Action<string, string> RunNotice;
+
+        /// <summary>
+        /// Richiesta di aprire l'editor EditMap su un episodio del Project
+        /// </summary>
+        public event Action<EditMapEditorRequest> EditMapRequested;
 
         /// <summary>
         /// Fine della lettura di file e tracce: true se tutti i file si sono letti, con il riepilogo o il motivo
@@ -84,6 +112,8 @@ namespace RemuxForge.Web.Services.Toolbox
             this._langFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             this._reading = null;
             this._inventory = null;
+            this._preparation = null;
+            this._editorSessions = new Dictionary<Guid, EditorMediaSession>();
         }
 
         #endregion
@@ -143,6 +173,9 @@ namespace RemuxForge.Web.Services.Toolbox
 
             this.AppendLog(AppText.F(TEXT_PREFIX + ".opened", DisplayName(project)));
             this.NotifyRecordsChanged();
+            // Un giro avviato riprende alla riapertura: le sincronizzazioni perse con la chiusura si rifanno
+            if (project.RunState != ProjectRunState.NotStarted)
+                this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Resume(cancellation)));
             return "";
         }
 
@@ -232,7 +265,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 ProjectLang lang = project.Langs.Find(item => item.Id == langId);
                 if (lang == null)
                     return;
-                label = LangLabel(project, lang);
+                label = project.LangLabel(lang);
                 project.RemoveLang(langId);
             });
 
@@ -327,9 +360,9 @@ namespace RemuxForge.Web.Services.Toolbox
             foreach (ProjectLang lang in project.Langs)
             {
                 if (!File.Exists(lang.Path) && !Directory.Exists(lang.Path))
-                    return AppText.F(TEXT_PREFIX + ".langMissing", LangLabel(project, lang));
+                    return AppText.F(TEXT_PREFIX + ".langMissing", project.LangLabel(lang));
                 if (sourceFile && !File.Exists(lang.Path))
-                    return AppText.F(TEXT_PREFIX + ".langNotFile", LangLabel(project, lang));
+                    return AppText.F(TEXT_PREFIX + ".langNotFile", project.LangLabel(lang));
             }
             if (!sourceFile)
             {
@@ -369,15 +402,176 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Nome della Lang con il suo numero e la lingua letta, per esempio «Lang 1 · ita»
+        /// «Avvia»: sincronizza tutti gli episodi inclusi, poi si ferma prima dei pezzi o li scrive con AUTO remux
+        /// </summary>
+        /// <returns>Motivo per cui il giro non parte, vuoto se è partito</returns>
+        public string StartRun()
+        {
+            Project project;
+            string error;
+            lock (this.StateLock)
+            {
+                project = this._project;
+                error = project == null ? AppText.T(TEXT_PREFIX + ".noProject") : ProjectPreparation.StartError(project, this._inventory);
+            }
+            if (error.Length > 0)
+                return error;
+            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Start(cancellation)));
+            return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
+        }
+
+        /// <summary>
+        /// «Prosegui»: finisce le sincronizzazioni rimaste, oppure scrive i pezzi degli episodi sincronizzati
+        /// </summary>
+        /// <returns>Motivo per cui il giro non riparte, vuoto se è ripartito</returns>
+        public string Proceed()
+        {
+            Project project = this.CurrentProject;
+            if (project == null)
+                return AppText.T(TEXT_PREFIX + ".noProject");
+            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Proceed(cancellation)));
+            return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
+        }
+
+        /// <summary>
+        /// «Ripeti» su un episodio
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <returns>Motivo per cui non parte, vuoto se è partito</returns>
+        public string Retry(string elementId)
+        {
+            Project project = this.CurrentProject;
+            if (project == null)
+                return AppText.T(TEXT_PREFIX + ".noProject");
+            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Retry(elementId, cancellation)));
+            return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
+        }
+
+        /// <summary>
+        /// Esclude un episodio dal giro, conservando lo stato dei suoi passi
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        public void ExcludeElement(string elementId)
+        {
+            if (!this.IsBusy)
+                this.CurrentPreparation?.Exclude(elementId);
+        }
+
+        /// <summary>
+        /// Riporta nel giro un episodio escluso dal punto in cui era
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        public void IncludeElement(string elementId)
+        {
+            if (!this.IsBusy)
+                this.CurrentPreparation?.Include(elementId);
+        }
+
+        /// <summary>
+        /// Accende o spegne AUTO remux, anche a giro avviato: vale dalla fermata successiva
+        /// </summary>
+        /// <param name="value">True per scrivere i pezzi senza fermarsi quando nessuna sincronizzazione è ferma</param>
+        public void SetAutoRemux(bool value)
+        {
+            lock (this.StateLock)
+            {
+                if (this._project == null)
+                    return;
+                this._project.AutoRemux = value;
+                this._store.Save(this._project);
+            }
+
+            this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// Accende o spegne AUTO traduzione, anche a giro avviato: vale dalla fermata successiva
+        /// </summary>
+        /// <param name="value">True per approvare glossario e revisione senza fermarsi</param>
+        public void SetAutoTranslation(bool value)
+        {
+            lock (this.StateLock)
+            {
+                if (this._project == null)
+                    return;
+                this._project.AutoTranslation = value;
+                this._store.Save(this._project);
+            }
+
+            this.NotifyRecordsChanged();
+        }
+
+        /// <summary>
+        /// Corregge i ritardi manuali di un episodio in una Lang; i pezzi già scritti si riscrivono
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="langId">Lang</param>
+        /// <param name="audioDelayMs">Ritardo manuale dell'audio</param>
+        /// <param name="subDelayMs">Ritardo manuale dei sottotitoli</param>
+        /// <returns>Motivo per cui la correzione non vale, vuoto se applicata</returns>
+        public string UpdateDelay(string elementId, string langId, int audioDelayMs, int subDelayMs)
+        {
+            Project project = this.CurrentProject;
+            ProjectPreparation preparation = this.CurrentPreparation;
+            if (project == null || preparation == null)
+                return AppText.T(TEXT_PREFIX + ".noProject");
+            if (this.IsBusy)
+                return AppText.T(TEXT_PREFIX + ".busy");
+            if (preparation.UpdateDelay(elementId, langId, audioDelayMs, subDelayMs))
+                this.TryRunExclusive(() => this.RunPreparation(project, (current, cancellation) => current.RedoPieces(elementId, langId, cancellation)));
+            return "";
+        }
+
+        /// <summary>
+        /// Apre l'editor EditMap sulla sincronizzazione di un episodio con una Lang: con FrameSync per il solo controllo
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="langId">Lang</param>
+        public void OpenEditMap(string elementId, string langId)
+        {
+            ProjectPreparation preparation = this.CurrentPreparation;
+            int index = preparation != null ? preparation.IndexOf(elementId, langId) : -1;
+            FileProcessingRecord record = preparation?.RecordAt(index);
+            Options options = preparation?.OptionsOf(langId);
+            if (record == null || options == null || this.IsBusy)
+                return;
+            bool verificationOnly = options.FrameSync && !options.DeepAnalysis;
+            // «Applica» salva la mappa nel Project e riscrive i pezzi già scritti
+            this.EditMapRequested?.Invoke(new EditMapEditorRequest(this, index, record, options, verificationOnly, request =>
+            {
+                Project project = this.CurrentProject;
+                ProjectPreparation current = this.CurrentPreparation;
+                if (project == null || current != preparation)
+                    return AppText.T("web.editMap.recordChanged");
+                if (this.IsBusy)
+                    return AppText.T("web.editMap.busyPendingNotEditable");
+                string error = preparation.UpdateEditMap(elementId, langId, request.Map, request.SourceDurationMs, request.LanguageDurationMs, request.SourceTailToleranceMs,
+                    out bool redo);
+                if (error.Length == 0 && redo)
+                    this.TryRunExclusive(() => this.RunPreparation(project, (running, cancellation) => running.RedoPieces(elementId, langId, cancellation)));
+                return error;
+            }));
+        }
+
+        /// <summary>
+        /// Record della sincronizzazione di un episodio con una Lang
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="langId">Lang</param>
+        /// <returns>Record, null se la Lang non è stata sincronizzata da quando il Project è aperto</returns>
+        public FileProcessingRecord RecordOf(string elementId, string langId)
+        {
+            return this.CurrentPreparation?.RecordOf(elementId, langId);
+        }
+
+        /// <summary>
+        /// Cartella con i pezzi di un Project
         /// </summary>
         /// <param name="project">Project</param>
-        /// <param name="lang">Lang</param>
-        /// <returns>Nome della Lang</returns>
-        public static string LangLabel(Project project, ProjectLang lang)
+        /// <returns>Percorso completo</returns>
+        public string WorkRoot(Project project)
         {
-            string name = AppText.F(TEXT_PREFIX + ".lang", project.Langs.IndexOf(lang) + 1);
-            return string.IsNullOrEmpty(lang.Language) ? name : name + " · " + lang.Language;
+            return ProjectPreparation.WorkRoot(this._store.GetFolder(project.Id));
         }
 
         /// <summary>
@@ -400,6 +594,121 @@ namespace RemuxForge.Web.Services.Toolbox
             return state == ProjectRunState.NotStarted ? "" : AppText.T(TEXT_PREFIX + ".run." + state);
         }
 
+        /// <summary>
+        /// Record di un indice dell'editor EditMap
+        /// </summary>
+        /// <param name="index">Indice stabile finché il Project resta aperto</param>
+        /// <returns>Record, null se l'indice non esiste</returns>
+        public FileProcessingRecord GetRecord(int index)
+        {
+            return this.CurrentPreparation?.RecordAt(index);
+        }
+
+        /// <summary>
+        /// Firma dell'anteprima dell'editor EditMap su un record, con le opzioni con cui la sua Lang è stata sincronizzata
+        /// </summary>
+        /// <param name="record">Record dell'editor</param>
+        /// <returns>Firma di valore</returns>
+        public string GetEditorPreviewSignature(FileProcessingRecord record)
+        {
+            // Le opzioni sono quelle della Lang del record
+            ProjectPreparation preparation = this.CurrentPreparation;
+            string langId = "";
+            for (int index = 0; preparation != null && preparation.KeyAt(index, out _, out string key); index++)
+            {
+                if (object.ReferenceEquals(preparation.RecordAt(index), record))
+                    langId = key;
+            }
+            return MergeOrchestrator.GetEditMapPreviewSignature(record, preparation?.OptionsOf(langId));
+        }
+
+        /// <summary>
+        /// Apre la sessione dei Matroska letti dall'editor EditMap di un record
+        /// </summary>
+        /// <param name="recordIndex">Indice del record</param>
+        /// <param name="cancellation">Annullamento dell'apertura</param>
+        /// <param name="sessionId">Identificativo della sessione aperta, Guid.Empty senza sessione</param>
+        /// <returns>Con errore il messaggio, altrimenti stringa vuota</returns>
+        public string OpenEditorMedia(int recordIndex, CancellationToken cancellation, out Guid sessionId)
+        {
+            FileProcessingRecord record = this.GetRecord(recordIndex);
+            sessionId = Guid.Empty;
+            if (record == null)
+                return "";
+            EditorMediaSession session = new EditorMediaSession(NormalizedMediaStore.Instance.AcquirePair(record.SourceFilePath, record.LangFilePath, false), "source", "language");
+            Guid opened = Guid.NewGuid();
+            lock (this._editorSessions)
+                this._editorSessions[opened] = session;
+            string error = session.Open(cancellation);
+            if (error.Length > 0 || cancellation.IsCancellationRequested)
+            {
+                this.CloseEditorMedia(opened);
+                return error;
+            }
+            sessionId = opened;
+            return "";
+        }
+
+        /// <summary>
+        /// Chiude una sessione dell'editor EditMap
+        /// </summary>
+        /// <param name="sessionId">Identificativo della sessione</param>
+        public void CloseEditorMedia(Guid sessionId)
+        {
+            EditorMediaSession session;
+            lock (this._editorSessions)
+            {
+                if (!this._editorSessions.Remove(sessionId, out session))
+                    return;
+            }
+            session.Dispose();
+        }
+
+        /// <summary>
+        /// Risolutore per una richiesta di anteprima o audio vincolata a una sessione dell'editor EditMap
+        /// </summary>
+        /// <param name="sessionId">Identificativo della sessione</param>
+        /// <param name="recordIndex">Indice del record della richiesta</param>
+        /// <returns>Risolutore della sessione; l'orchestratore, che legge i Matroska originali, se la sessione è chiusa o su altri file;
+        /// null se il record non esiste</returns>
+        public IMediaSourceResolver ResolveEditorMedia(Guid sessionId, int recordIndex)
+        {
+            FileProcessingRecord record = this.GetRecord(recordIndex);
+            EditorMediaSession session;
+            if (record == null)
+                return null;
+            lock (this._editorSessions)
+                this._editorSessions.TryGetValue(sessionId, out session);
+            if (session == null || session.GetOriginalPath("source") != record.SourceFilePath || session.GetOriginalPath("language") != record.LangFilePath)
+                return this;
+            return new EditorMediaSessionResolver(session, (index, side) => PipelineTrackSelectionResolver.ResolveDisplayAudio(record, string.Equals(side, "source", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        /// <summary>
+        /// Indica se lo scope espone il lato richiesto: il Source o la Lang di un record
+        /// </summary>
+        /// <param name="side">Nome del lato</param>
+        /// <returns>True per source e language</returns>
+        public bool SupportsSide(string side)
+        {
+            return string.Equals(side, "source", StringComparison.OrdinalIgnoreCase) || string.Equals(side, "language", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Risolve il file Source o Lang di un record
+        /// </summary>
+        /// <param name="recordIndex">Indice del record</param>
+        /// <param name="side">Nome del lato</param>
+        /// <returns>Sorgente multimediale, null se il record non esiste</returns>
+        public MediaSource ResolveMediaSource(int recordIndex, string side)
+        {
+            FileProcessingRecord record = this.GetRecord(recordIndex);
+            if (record == null || !this.SupportsSide(side))
+                return null;
+            bool source = string.Equals(side, "source", StringComparison.OrdinalIgnoreCase);
+            return new MediaSource(EditorMediaSession.RequireMatroska(source ? record.SourceFilePath : record.LangFilePath), PipelineTrackSelectionResolver.ResolveDisplayAudio(record, source));
+        }
+
         #endregion
 
         #region Metodi privati
@@ -414,6 +723,29 @@ namespace RemuxForge.Web.Services.Toolbox
             this._langFiles.Clear();
             this._reading = null;
             this._inventory = null;
+            this._preparation = null;
+            if (project != null)
+            {
+                // Ogni cambio della Preparazione si salva e aggiorna la vista
+                this._preparation = new ProjectPreparation(project, this._store.GetFolder(project.Id), this.StateLock, this.AppendLog, () =>
+                {
+                    lock (this.StateLock)
+                    {
+                        if (this._project != project)
+                            return;
+                        this.ProgressState.IdleStatus = RunStateLabel(project.RunState);
+                        this._store.Save(project);
+                    }
+                    this.NotifyRecordsChanged();
+                });
+                this._preparation.Notice += (title, detail) => this.RunNotice?.Invoke(title, detail);
+            }
+            lock (this._editorSessions)
+            {
+                foreach (EditorMediaSession session in this._editorSessions.Values)
+                    session.Dispose();
+                this._editorSessions.Clear();
+            }
             this.ProgressState.IdleStatus = project != null ? RunStateLabel(project.RunState) : "";
         }
 
@@ -425,6 +757,7 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             this._inventory = this._reading != null ? ProjectInventory.Build(this._project, this._reading) : null;
             this._project.SyncRows(this._inventory);
+            this._preparation.Inventory = this._inventory;
         }
 
         /// <summary>
@@ -492,6 +825,68 @@ namespace RemuxForge.Web.Services.Toolbox
             this.OnRefreshCompleted?.Invoke(complete, message);
         }
 
+        /// <summary>
+        /// Corpo di un'operazione del giro, nel thread dell'operazione: rilegge le tracce se il Project è stato appena aperto, poi lascia
+        /// lavorare la Preparazione
+        /// </summary>
+        /// <param name="project">Project aperto alla partenza</param>
+        /// <param name="body">Lavoro della Preparazione</param>
+        private void RunPreparation(Project project, Action<ProjectPreparation, CancellationToken> body)
+        {
+            this.SetBusy(true, AppText.T(TEXT_PREFIX + ".running"));
+            try
+            {
+                ProjectPreparation preparation;
+                List<string> files = null;
+                lock (this.StateLock)
+                {
+                    if (this._project != project)
+                        return;
+                    preparation = this._preparation;
+                    if (this._reading == null)
+                        files = ProjectTrackReading.FilesOf(project.Elements);
+                }
+                // Dopo la riapertura le tracce non sono lette: il giro le legge come «Aggiorna», senza toccare gli abbinamenti
+                if (files != null)
+                {
+                    Progress<RemuxPreviewProgress> progress = new Progress<RemuxPreviewProgress>(value => this.ReportProgress(value.CompletedFiles, value.TotalFiles, ""));
+                    ProjectTrackReading reading = ProjectTrackReading.Read(files, AppSettingsService.Instance.Settings.Tools.MkvMergePath, progress, this.OperationCancellationToken);
+                    foreach (RemuxPreviewError error in reading.Errors)
+                        this.AppendLog(Path.GetFileName(error.FilePath) + ": " + error.Message);
+                    lock (this.StateLock)
+                    {
+                        this._reading = reading;
+                        this.RebuildInventory();
+                        this._store.Save(project);
+                    }
+                    this.NotifyRecordsChanged();
+                }
+                body(preparation, this.OperationCancellationToken);
+            }
+            catch (Exception ex)
+            {
+                this.AppendLog(this.IsOperationStopped(ex) ? AppText.T("toolbox.project.runStopped") : AppText.F(TEXT_PREFIX + ".runFailed", ex.Message));
+                lock (this.StateLock)
+                {
+                    if (this._project == project)
+                    {
+                        project.RunState = ProjectRunState.Stopped;
+                        this._store.Save(project);
+                    }
+                }
+            }
+            finally
+            {
+                lock (this.StateLock)
+                {
+                    if (this._project == project)
+                        this.ProgressState.IdleStatus = RunStateLabel(project.RunState);
+                }
+                this.SetBusy(false, "");
+                this.NotifyRecordsChanged();
+            }
+        }
+
         #endregion
 
         #region Proprietà
@@ -507,6 +902,31 @@ namespace RemuxForge.Web.Services.Toolbox
                 {
                     return this._inventory;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Preparazione del Project aperto, null con l'elenco
+        /// </summary>
+        public ProjectPreparation CurrentPreparation
+        {
+            get
+            {
+                lock (this.StateLock)
+                {
+                    return this._preparation;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Chiave del Project nel percorso delle rotte media dell'editor EditMap
+        /// </summary>
+        public string EditorHostKey
+        {
+            get
+            {
+                return EDITOR_HOST_KEY;
             }
         }
 

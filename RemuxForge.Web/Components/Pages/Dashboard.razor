@@ -1,5 +1,6 @@
 @page "/"
 @inject MergeOrchestrator Orchestrator
+@inject ProjectOrchestrator ProjectOrchestrator
 @inject SplitOrchestrator SplitOrchestrator
 @inject MetadataOrchestrator MetadataOrchestrator
 @inject RemuxForge.Core.Ai.AiCredentialService AiCredentialService
@@ -14,13 +15,13 @@
                               Record="@_splitEditorRecord"
                               OnClose="CloseSplitEditor" />
 }
-else if (_showEditMapEditor && _editMapRecord != null)
+else if (_editMapRequest != null)
 {
-    <EditMapEditorPageComponent Host="@Orchestrator"
-                                 RecordIndex="@_editMapRecordIndex"
-                                 Record="@_editMapRecord"
-                                 CurrentOptions="@Orchestrator.CurrentOptions"
-                                 VerificationOnly="@(Orchestrator.CurrentOptions != null && Orchestrator.CurrentOptions.FrameSync && !Orchestrator.CurrentOptions.DeepAnalysis)"
+    <EditMapEditorPageComponent Host="@_editMapRequest.Host"
+                                 RecordIndex="@_editMapRequest.RecordIndex"
+                                 Record="@_editMapRequest.Record"
+                                 CurrentOptions="@_editMapRequest.Options"
+                                 VerificationOnly="@_editMapRequest.VerificationOnly"
                                  OnClose="CloseEditMapEditor"
                                  OnApply="ApplyEditMap" />
 }

@@ -231,19 +231,9 @@ namespace RemuxForge.Web.Components.Pages
         private bool _showSplitJoin;
 
         /// <summary>
-        /// Flag: mostra editor visuale EditMap
+        /// Record aperto nell'editor visuale EditMap con il suo ospite, null a editor chiuso
         /// </summary>
-        private bool _showEditMapEditor;
-
-        /// <summary>
-        /// Snapshot del record aperto nell'editor EditMap
-        /// </summary>
-        private FileProcessingRecord _editMapRecord;
-
-        /// <summary>
-        /// Indice originale del record aperto nell'editor EditMap
-        /// </summary>
-        private int _editMapRecordIndex;
+        private EditMapEditorRequest _editMapRequest;
 
         /// <summary>
         /// Flag: mostra dialog profili encoding
@@ -315,9 +305,7 @@ namespace RemuxForge.Web.Components.Pages
             this._showAudioSettings = false;
             this._showAdvancedSettings = false;
             this._showDelay = false;
-            this._showEditMapEditor = false;
-            this._editMapRecord = null;
-            this._editMapRecordIndex = -1;
+            this._editMapRequest = null;
             this._showEncodingProfiles = false;
             this._showInfo = false;
             this._showLicenses = false;
@@ -346,6 +334,7 @@ namespace RemuxForge.Web.Components.Pages
                 orchestrator.OnProgressChanged += this.HandleProgressChanged;
             }
             this.Orchestrator.OnRecordsChanged += this.HandleRecordsChanged;
+            this.ProjectOrchestrator.EditMapRequested += this.HandleProjectEditMapRequested;
             this.SplitOrchestrator.OnRecordsChanged += this.HandleSplitRecordsChanged;
             this.SplitOrchestrator.OnAnalysisCompleted += this.HandleSplitAnalysisCompleted;
             this.SplitOrchestrator.OnSplitCompleted += this.HandleSplitCompleted;
@@ -410,6 +399,7 @@ namespace RemuxForge.Web.Components.Pages
                     orchestrator.OnProgressChanged -= this.HandleProgressChanged;
                 }
                 this.Orchestrator.OnRecordsChanged -= this.HandleRecordsChanged;
+                this.ProjectOrchestrator.EditMapRequested -= this.HandleProjectEditMapRequested;
                 this.SplitOrchestrator.OnRecordsChanged -= this.HandleSplitRecordsChanged;
                 this.SplitOrchestrator.OnAnalysisCompleted -= this.HandleSplitAnalysisCompleted;
                 this.SplitOrchestrator.OnSplitCompleted -= this.HandleSplitCompleted;
@@ -1244,7 +1234,7 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private bool IsBlockingOverlayOpen()
         {
-            return this._showConfig || this._showSplitEditor || this._showMetadataPathBrowse || this._showMetadataPreset || this._showMetadataMappedInfo || this._showMetadataManualEdit || this._showToolPaths || this._showAiSettings || this._showMediaCatalogSettings || this._showMediaCatalogMatch || this._showMetadataAiWizard || this._showAudioSettings || this._showAdvancedSettings || this._showDelay || this._showEditMapEditor || this._showEncodingProfiles || this._showInfo || this._showLicenses || this._showMediaInfo || this._showSplitJoin;
+            return this._showConfig || this._showSplitEditor || this._showMetadataPathBrowse || this._showMetadataPreset || this._showMetadataMappedInfo || this._showMetadataManualEdit || this._showToolPaths || this._showAiSettings || this._showMediaCatalogSettings || this._showMediaCatalogMatch || this._showMetadataAiWizard || this._showAudioSettings || this._showAdvancedSettings || this._showDelay || this._editMapRequest != null || this._showEncodingProfiles || this._showInfo || this._showLicenses || this._showMediaInfo || this._showSplitJoin;
         }
 
         /// <summary>
@@ -3097,9 +3087,23 @@ namespace RemuxForge.Web.Components.Pages
                 return;
             }
 
-            this._editMapRecordIndex = index;
-            this._editMapRecord = record;
-            this._showEditMapEditor = true;
+            this._editMapRequest = new EditMapEditorRequest(this.Orchestrator, index, record, this.Orchestrator.CurrentOptions,
+                this.Orchestrator.CurrentOptions != null && this.Orchestrator.CurrentOptions.FrameSync && !this.Orchestrator.CurrentOptions.DeepAnalysis,
+                request => this.Orchestrator.UpdateEditMap(index, record.EpisodeId, record.SourceFilePath, record.LangFilePath, request.Map, request.SourceDurationMs,
+                    request.LanguageDurationMs, request.SourceTailToleranceMs, out string errorMessage) ? "" : errorMessage);
+        }
+
+        /// <summary>
+        /// Apre l'editor EditMap chiesto da un Project
+        /// </summary>
+        /// <param name="request">Record del Project da correggere</param>
+        private void HandleProjectEditMapRequested(EditMapEditorRequest request)
+        {
+            this.InvokeAsync(() =>
+            {
+                this._editMapRequest = request;
+                this.StateHasChanged();
+            });
         }
 
         /// <summary>
@@ -3278,9 +3282,7 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private void CloseEditMapEditor()
         {
-            this._showEditMapEditor = false;
-            this._editMapRecord = null;
-            this._editMapRecordIndex = -1;
+            this._editMapRequest = null;
         }
 
         /// <summary>
@@ -3289,11 +3291,11 @@ namespace RemuxForge.Web.Components.Pages
         /// <param name="request">Mappa e durate indicizzate</param>
         private void ApplyEditMap((EditMap Map, double SourceDurationMs, double LanguageDurationMs, double SourceTailToleranceMs) request)
         {
-            if (this._editMapRecord == null)
+            if (this._editMapRequest == null)
                 return;
 
-            bool applied = this.Orchestrator.UpdateEditMap(this._editMapRecordIndex, this._editMapRecord.EpisodeId, this._editMapRecord.SourceFilePath, this._editMapRecord.LangFilePath, request.Map, request.SourceDurationMs, request.LanguageDurationMs, request.SourceTailToleranceMs, out string errorMessage);
-            if (applied)
+            string errorMessage = this._editMapRequest.Apply(request);
+            if (errorMessage.Length == 0)
             {
                 this.CloseEditMapEditor();
             }
@@ -3344,9 +3346,7 @@ namespace RemuxForge.Web.Components.Pages
         private void CloseAllDialogs()
         {
             this._showConfig = false;
-            this._showEditMapEditor = false;
-            this._editMapRecord = null;
-            this._editMapRecordIndex = -1;
+            this._editMapRequest = null;
             this.CloseContextMenu();
         }
 

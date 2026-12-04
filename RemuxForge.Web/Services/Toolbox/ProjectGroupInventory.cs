@@ -69,7 +69,7 @@ namespace RemuxForge.Web.Services.Toolbox
         public string OriginOf(RemuxTrackGroup group)
         {
             ProjectLang lang = this._project.Langs.Find(item => item.Id == this.ItemOf(group)?.InputId);
-            return lang != null ? ProjectOrchestrator.LangLabel(this._project, lang) : group.Side.ToString();
+            return lang != null ? this._project.LangLabel(lang) : group.Side.ToString();
         }
 
         /// <inheritdoc />

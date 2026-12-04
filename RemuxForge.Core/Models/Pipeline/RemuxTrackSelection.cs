@@ -1,3 +1,4 @@
+using RemuxForge.Core.Audio;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -25,6 +26,8 @@ namespace RemuxForge.Core.Models
         public HashSet<int> SourceSubIds { get; set; } = new HashSet<int>();
         public HashSet<int> LangAudioIds { get; set; } = new HashSet<int>();
         public HashSet<int> LangSubIds { get; set; } = new HashSet<int>();
+        /// <summary>Conversione di ogni traccia audio Lang, per ID: una traccia senza voce resta com'è. Null: la conversione delle opzioni vale per tutte</summary>
+        public Dictionary<int, AudioConversion> LangAudioConversions { get; set; }
         public string PairKey => CreatePairKey(this.SourceFilePath, this.LangFilePath);
         public bool HasLangTracks => this.LangAudioIds.Count > 0 || this.LangSubIds.Count > 0;
 
@@ -42,7 +45,8 @@ namespace RemuxForge.Core.Models
             {
                 SourceFilePath = this.SourceFilePath, LangFilePath = this.LangFilePath,
                 SourceAudioIds = new HashSet<int>(this.SourceAudioIds), SourceSubIds = new HashSet<int>(this.SourceSubIds),
-                LangAudioIds = new HashSet<int>(this.LangAudioIds), LangSubIds = new HashSet<int>(this.LangSubIds)
+                LangAudioIds = new HashSet<int>(this.LangAudioIds), LangSubIds = new HashSet<int>(this.LangSubIds),
+                LangAudioConversions = this.LangAudioConversions != null ? new Dictionary<int, AudioConversion>(this.LangAudioConversions) : null
             };
         }
     }

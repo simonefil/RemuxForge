@@ -192,6 +192,7 @@ namespace RemuxForge.Web
             builder.Services.AddSingleton<SubtitleTranslationOrchestrator>();
             builder.Services.AddSingleton(new ProjectStore(AppSettingsService.Instance.ConfigFolder));
             builder.Services.AddSingleton<ProjectOrchestrator>();
+            builder.Services.AddSingleton<IEditMapEditorHost>(provider => provider.GetRequiredService<ProjectOrchestrator>());
             builder.Services.AddHostedService(provider => provider.GetRequiredService<UpdateCheckService>());
             builder.Services.AddSingleton<CircuitHandler, MemoryReleaseScheduler>();
             builder.Services.AddRadzenComponents();

@@ -36,32 +36,32 @@ namespace RemuxForge.Core.Audio
         /// <summary>
         /// Formato di uscita: flac, lpcm, aac, opus, ac3
         /// </summary>
-        public string Format { get; }
+        public string Format { get; init; }
 
         /// <summary>
         /// True per ridurre a 16 bit con soxr e dither
         /// </summary>
-        public bool Downsample24To16 { get; }
+        public bool Downsample24To16 { get; init; }
 
         /// <summary>
         /// True per normalizzare il picco
         /// </summary>
-        public bool PeakNormalize { get; }
+        public bool PeakNormalize { get; init; }
 
         /// <summary>
         /// Picco massimo in dB della normalizzazione
         /// </summary>
-        public double PeakTargetDb { get; }
+        public double PeakTargetDb { get; init; }
 
         /// <summary>
         /// True per applicare un gain fisso
         /// </summary>
-        public bool FixedGain { get; }
+        public bool FixedGain { get; init; }
 
         /// <summary>
         /// Gain fisso in dB
         /// </summary>
-        public double FixedGainDb { get; }
+        public double FixedGainDb { get; init; }
 
         #endregion
 
