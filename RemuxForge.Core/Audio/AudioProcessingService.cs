@@ -112,7 +112,7 @@ namespace RemuxForge.Core.Audio
                 return result;
             }
 
-            if (string.IsNullOrEmpty(request.Options.AudioFormat))
+            if (!request.HasFormatForEveryTrack())
             {
                 errorMessage = AppText.T("remux.pipeline.audioFormatMissing");
                 request.Record.Fail(LogSection.Conv, errorMessage);
@@ -148,7 +148,7 @@ namespace RemuxForge.Core.Audio
                 return result;
             }
 
-            this.LogAudioProcessingPlan(request, jobs);
+            this.LogAudioProcessingPlan(jobs);
 
             maxParallel = ParallelismHelper.ResolveDefaultMaxDegree();
 
@@ -240,6 +240,7 @@ namespace RemuxForge.Core.Audio
             AudioTrackProcessingPlan trackPlan = job.Plan;
             AudioSourceFillPlan fillPlan = trackPlan != null ? trackPlan.SourceFillPlan : null;
             TrackInfo sourceFillTrack = trackPlan != null ? trackPlan.SourceFillTrack : null;
+            AudioConversion conversion = trackPlan != null ? trackPlan.Conversion : null;
             string outputFile;
 
             if (job.Track == null)
@@ -260,7 +261,7 @@ namespace RemuxForge.Core.Audio
                 return result;
             }
 
-            outputFile = this.CreateOutputPath(request.Record, job.Track, request.Options.AudioFormat, job.IsSource ? "src" : "lang");
+            outputFile = this.CreateOutputPath(request.Record, job.Track, conversion.Format, job.IsSource ? "src" : "lang");
 
             // Priorità: source fill modifica la timeline completa, poi EditMap deep-analysis, infine conversione semplice
             if (trackPlan != null && trackPlan.SourceFillHasWork)
@@ -270,14 +271,14 @@ namespace RemuxForge.Core.Audio
                     result.ErrorMessage = AppText.F("remux.audio.sourceFillInvalidTracks", job.Track.Id);
                     return result;
                 }
-                if (!this.ProcessSourceFill(request, sourceFillTrack, job.Track, fillPlan, outputFile, result))
+                if (!this.ProcessSourceFill(request, sourceFillTrack, job.Track, fillPlan, conversion, outputFile, result))
                 {
                     return result;
                 }
             }
             else if (trackPlan != null && trackPlan.DeepEditRender)
             {
-                if (!this.ProcessEditMap(request, job.Track, outputFile, result))
+                if (!this.ProcessEditMap(request, job.Track, trackPlan, outputFile, result))
                 {
                     return result;
                 }
@@ -297,9 +298,9 @@ namespace RemuxForge.Core.Audio
             }
 
             result.OutputFile = outputFile;
-            result.OutputInfo = this.ResolveOutputInfo(outputFile, job.Track, request.Options);
+            result.OutputInfo = this.ResolveOutputInfo(outputFile, job.Track, conversion);
             result.Success = true;
-            ConsoleHelper.Write(LogSection.Conv, LogLevel.Success, "  " + this.FormatAudioTrackLabel(job.IsSource, job.Track) + " -> " + Utils.FormatAudioFormat(request.Options.AudioFormat) + " (" + Path.GetFileName(outputFile) + ")");
+            ConsoleHelper.Write(LogSection.Conv, LogLevel.Success, "  " + this.FormatAudioTrackLabel(job.IsSource, job.Track) + " -> " + Utils.FormatAudioFormat(conversion.Format) + " (" + Path.GetFileName(outputFile) + ")");
             return result;
         }
 
@@ -322,7 +323,7 @@ namespace RemuxForge.Core.Audio
 
             ConsoleHelper.Write(LogSection.Conv, LogLevel.Notice, "  Processing " + trackLabel);
 
-            if (request.Options.AudioPeakNormalize)
+            if (trackPlan.Conversion.PeakNormalize)
             {
                 // La normalizzazione peak richiede un render temporaneo completo per misurare il picco reale
                 tempFile = this.RenderSimpleTemp(request, inputFile, track, trackPlan);
@@ -331,12 +332,12 @@ namespace RemuxForge.Core.Audio
                     result.ErrorMessage = AppText.F("remux.audio.peakTempFailed", track.Id, this.FormatLastFfmpegError());
                     return false;
                 }
-                if (!this.MeasurePeakGain(tempFile, request.Options.AudioPeakTargetDb, out gainDb))
+                if (!this.MeasurePeakGain(tempFile, trackPlan.Conversion.PeakTargetDb, out gainDb))
                 {
                     result.ErrorMessage = AppText.F("remux.audio.peakNotDetected", track.Id);
                     return false;
                 }
-                args = this.BuildEncodeFromTempArgs(tempFile, track, request.Options, outputFile, gainDb);
+                args = this.BuildEncodeFromTempArgs(tempFile, track, trackPlan.Conversion, outputFile, gainDb);
             }
             else
             {
@@ -349,8 +350,8 @@ namespace RemuxForge.Core.Audio
                 args.Add("-map");
                 args.Add("0:" + track.Id);
                 args.Add("-af");
-                args.Add(this.BuildSimpleFilter(track, request.Options, trackPlan, false));
-                this.AddCodecArgs(args, track, request.Options);
+                args.Add(this.BuildSimpleFilter(track, trackPlan, false));
+                this.AddCodecArgs(args, track, trackPlan.Conversion);
                 args.Add(outputFile);
             }
 
@@ -362,10 +363,11 @@ namespace RemuxForge.Core.Audio
         /// </summary>
         /// <param name="request">Richiesta audio corrente</param>
         /// <param name="track">Traccia lang da processare</param>
+        /// <param name="trackPlan">Piano di elaborazione della traccia</param>
         /// <param name="outputFile">File audio temporaneo finale</param>
         /// <param name="result">Risultato della traccia</param>
         /// <returns>True se il render e l'eventuale normalizzazione sono riusciti</returns>
-        private bool ProcessEditMap(AudioProcessingRequest request, TrackInfo track, string outputFile, AudioTrackProcessResult result)
+        private bool ProcessEditMap(AudioProcessingRequest request, TrackInfo track, AudioTrackProcessingPlan trackPlan, string outputFile, AudioTrackProcessResult result)
         {
             List<string> args;
             string tempFile;
@@ -373,11 +375,11 @@ namespace RemuxForge.Core.Audio
 
             ConsoleHelper.Write(LogSection.Deep, LogLevel.Notice, AppText.F("deep.temporal.audio.render", this.FormatAudioTrackLabel(false, track), request.LangEditMap.Operations.Count));
 
-            if (request.Options.AudioPeakNormalize)
+            if (trackPlan.Conversion.PeakNormalize)
             {
                 // L'EditMap viene renderizzata prima in PCM temporaneo: solo dopo si misura il peak
                 tempFile = this.CreatePeakTempPath(request.Record, track);
-                args = this.BuildEditMapArgs(request.LanguageFilePath, track, request.LangEditMap, request.Options, request.Plan.FindLangTrack(track.Id), tempFile, true);
+                args = this.BuildEditMapArgs(request.LanguageFilePath, track, request.LangEditMap, trackPlan, tempFile, true);
                 this.AddPeakTempCodecArgsBeforeOutput(args);
                 tempFile = this.RunFfmpegToTemp(args, tempFile) ? tempFile : "";
                 if (string.IsNullOrEmpty(tempFile))
@@ -385,16 +387,16 @@ namespace RemuxForge.Core.Audio
                     result.ErrorMessage = AppText.F("remux.audio.deepRenderFailed", track.Id, this.FormatLastFfmpegError());
                     return false;
                 }
-                if (!this.MeasurePeakGain(tempFile, request.Options.AudioPeakTargetDb, out gainDb))
+                if (!this.MeasurePeakGain(tempFile, trackPlan.Conversion.PeakTargetDb, out gainDb))
                 {
                     result.ErrorMessage = AppText.F("remux.audio.peakNotDetected", track.Id);
                     return false;
                 }
-                args = this.BuildEncodeFromTempArgs(tempFile, track, request.Options, outputFile, gainDb);
+                args = this.BuildEncodeFromTempArgs(tempFile, track, trackPlan.Conversion, outputFile, gainDb);
             }
             else
             {
-                args = this.BuildEditMapArgs(request.LanguageFilePath, track, request.LangEditMap, request.Options, request.Plan.FindLangTrack(track.Id), outputFile, false);
+                args = this.BuildEditMapArgs(request.LanguageFilePath, track, request.LangEditMap, trackPlan, outputFile, false);
             }
 
             return this.RunFfmpeg(args, outputFile, result);
@@ -407,10 +409,11 @@ namespace RemuxForge.Core.Audio
         /// <param name="sourceTrack">Traccia source usata per riempire i gap</param>
         /// <param name="langTrack">Traccia lang da processare</param>
         /// <param name="plan">Piano source fill calcolato</param>
+        /// <param name="conversion">Conversione della traccia lang</param>
         /// <param name="outputFile">File audio temporaneo finale</param>
         /// <param name="result">Risultato della traccia</param>
         /// <returns>True se il render e l'eventuale normalizzazione sono riusciti</returns>
-        private bool ProcessSourceFill(AudioProcessingRequest request, TrackInfo sourceTrack, TrackInfo langTrack, AudioSourceFillPlan plan, string outputFile, AudioTrackProcessResult result)
+        private bool ProcessSourceFill(AudioProcessingRequest request, TrackInfo sourceTrack, TrackInfo langTrack, AudioSourceFillPlan plan, AudioConversion conversion, string outputFile, AudioTrackProcessResult result)
         {
             List<string> args;
             string tempFile;
@@ -418,11 +421,11 @@ namespace RemuxForge.Core.Audio
 
             ConsoleHelper.Write(LogSection.Conv, LogLevel.Notice, AppText.F("remux.audio.sourceFillFrom", this.FormatAudioTrackLabel(false, langTrack), this.FormatAudioTrackLabel(true, sourceTrack)));
 
-            if (request.Options.AudioPeakNormalize)
+            if (conversion.PeakNormalize)
             {
                 // Anche il source fill va misurato dopo il concat, altrimenti il target peak sarebbe parziale
                 tempFile = this.CreatePeakTempPath(request.Record, langTrack);
-                args = this.BuildSourceFillArgs(request, sourceTrack, langTrack, plan, tempFile, true);
+                args = this.BuildSourceFillArgs(request, sourceTrack, langTrack, plan, conversion, tempFile, true);
                 this.AddPeakTempCodecArgsBeforeOutput(args);
                 tempFile = this.RunFfmpegToTemp(args, tempFile) ? tempFile : "";
                 if (string.IsNullOrEmpty(tempFile))
@@ -430,16 +433,16 @@ namespace RemuxForge.Core.Audio
                     result.ErrorMessage = AppText.F("remux.audio.sourceFillTempFailed", langTrack.Id, this.FormatLastFfmpegError());
                     return false;
                 }
-                if (!this.MeasurePeakGain(tempFile, request.Options.AudioPeakTargetDb, out gainDb))
+                if (!this.MeasurePeakGain(tempFile, conversion.PeakTargetDb, out gainDb))
                 {
                     result.ErrorMessage = AppText.F("remux.audio.peakNotDetected", langTrack.Id);
                     return false;
                 }
-                args = this.BuildEncodeFromTempArgs(tempFile, langTrack, request.Options, outputFile, gainDb);
+                args = this.BuildEncodeFromTempArgs(tempFile, langTrack, conversion, outputFile, gainDb);
             }
             else
             {
-                args = this.BuildSourceFillArgs(request, sourceTrack, langTrack, plan, outputFile, false);
+                args = this.BuildSourceFillArgs(request, sourceTrack, langTrack, plan, conversion, outputFile, false);
             }
 
             if (plan.StartFillMs > 0 || plan.MaterializesExternalSync)
@@ -471,7 +474,7 @@ namespace RemuxForge.Core.Audio
             args.Add("-map");
             args.Add("0:" + track.Id);
             args.Add("-af");
-            args.Add(this.BuildSimpleFilter(track, request.Options, trackPlan, true));
+            args.Add(this.BuildSimpleFilter(track, trackPlan, true));
             this.AddPeakTempCodecArgs(args);
             args.Add(tempFile);
 
@@ -484,15 +487,14 @@ namespace RemuxForge.Core.Audio
         /// <param name="inputFile">File lang di input</param>
         /// <param name="track">Traccia lang da renderizzare</param>
         /// <param name="editMap">Mappa operazioni deep-analysis</param>
-        /// <param name="options">Opzioni correnti</param>
-        /// <param name="trackPlan">Piano di elaborazione della traccia</param>
+        /// <param name="trackPlan">Piano di elaborazione della traccia, con la sua conversione</param>
         /// <param name="outputFile">File di output</param>
         /// <param name="forPeakTemp">True se l'output è un PCM temporaneo per peak</param>
         /// <returns>Lista argomenti ffmpeg</returns>
-        private List<string> BuildEditMapArgs(string inputFile, TrackInfo track, EditMap editMap, Options options, AudioTrackProcessingPlan trackPlan, string outputFile, bool forPeakTemp)
+        private List<string> BuildEditMapArgs(string inputFile, TrackInfo track, EditMap editMap, AudioTrackProcessingPlan trackPlan, string outputFile, bool forPeakTemp)
         {
             List<string> args = new List<string>();
-            string filter = this.BuildEditMapFilter(track, editMap, options, trackPlan, forPeakTemp);
+            string filter = this.BuildEditMapFilter(track, editMap, trackPlan, forPeakTemp);
 
             args.Add("-nostdin");
             args.Add("-hide_banner");
@@ -505,7 +507,7 @@ namespace RemuxForge.Core.Audio
             args.Add("[outa]");
             if (!forPeakTemp)
             {
-                this.AddCodecArgs(args, track, options);
+                this.AddCodecArgs(args, track, trackPlan.Conversion);
             }
             args.Add(outputFile);
 
@@ -519,13 +521,14 @@ namespace RemuxForge.Core.Audio
         /// <param name="sourceTrack">Traccia source usata per riempire i gap</param>
         /// <param name="langTrack">Traccia lang da renderizzare</param>
         /// <param name="plan">Piano source fill calcolato</param>
+        /// <param name="conversion">Conversione della traccia lang</param>
         /// <param name="outputFile">File di output</param>
         /// <param name="forPeakTemp">True se l'output è un PCM temporaneo per peak</param>
         /// <returns>Lista argomenti ffmpeg</returns>
-        private List<string> BuildSourceFillArgs(AudioProcessingRequest request, TrackInfo sourceTrack, TrackInfo langTrack, AudioSourceFillPlan plan, string outputFile, bool forPeakTemp)
+        private List<string> BuildSourceFillArgs(AudioProcessingRequest request, TrackInfo sourceTrack, TrackInfo langTrack, AudioSourceFillPlan plan, AudioConversion conversion, string outputFile, bool forPeakTemp)
         {
             List<string> args = new List<string>();
-            string filter = this.BuildSourceFillFilter(sourceTrack, langTrack, plan, request.Options, forPeakTemp);
+            string filter = this.BuildSourceFillFilter(sourceTrack, langTrack, plan, request.Options.AudioSourceFillGainDb, conversion, forPeakTemp);
 
             args.Add("-nostdin");
             args.Add("-hide_banner");
@@ -540,7 +543,7 @@ namespace RemuxForge.Core.Audio
             args.Add("[outa]");
             if (!forPeakTemp)
             {
-                this.AddCodecArgs(args, langTrack, request.Options);
+                this.AddCodecArgs(args, langTrack, conversion);
             }
             args.Add(outputFile);
 
@@ -552,11 +555,10 @@ namespace RemuxForge.Core.Audio
         /// </summary>
         /// <param name="track">Traccia lang da filtrare</param>
         /// <param name="editMap">Mappa operazioni deep-analysis</param>
-        /// <param name="options">Opzioni correnti</param>
-        /// <param name="trackPlan">Piano di elaborazione della traccia</param>
+        /// <param name="trackPlan">Piano di elaborazione della traccia, con la sua conversione</param>
         /// <param name="forPeakTemp">True se il filtro produce PCM temporaneo per peak</param>
         /// <returns>Filtro ffmpeg completo con output [outa]</returns>
-        private string BuildEditMapFilter(TrackInfo track, EditMap editMap, Options options, AudioTrackProcessingPlan trackPlan, bool forPeakTemp)
+        private string BuildEditMapFilter(TrackInfo track, EditMap editMap, AudioTrackProcessingPlan trackPlan, bool forPeakTemp)
         {
             List<AudioFilterSegment> segments = new List<AudioFilterSegment>();
             int currentLangMs = 0;
@@ -590,7 +592,7 @@ namespace RemuxForge.Core.Audio
             // Aggiunge la coda lang non coperta da operazioni esplicite
             this.AddTimelineIntervalSegments(segments, 0, track, trackPlan.InitialTimelineOffsetMs, currentLangMs, -1, 1.0, 1.0);
 
-            return this.BuildConcatFilter(segments, track, options, forPeakTemp, 0, trackPlan != null ? trackPlan.AudioTempoFilter : "");
+            return this.BuildConcatFilter(segments, track, trackPlan.Conversion, forPeakTemp, 0, trackPlan.AudioTempoFilter);
         }
 
         /// <summary>
@@ -599,10 +601,11 @@ namespace RemuxForge.Core.Audio
         /// <param name="sourceTrack">Traccia source nell'input</param>
         /// <param name="langTrack">Traccia language da usare per il filtro</param>
         /// <param name="plan">Piano source fill calcolato</param>
-        /// <param name="options">Opzioni correnti</param>
+        /// <param name="fillGainDb">Gain in decibel dell'audio source che riempie inizio e fine</param>
+        /// <param name="conversion">Conversione della traccia lang</param>
         /// <param name="forPeakTemp">True se il filtro produce PCM temporaneo per peak</param>
         /// <returns>Filtro ffmpeg completo con output [outa]</returns>
-        private string BuildSourceFillFilter(TrackInfo sourceTrack, TrackInfo langTrack, AudioSourceFillPlan plan, Options options, bool forPeakTemp)
+        private string BuildSourceFillFilter(TrackInfo sourceTrack, TrackInfo langTrack, AudioSourceFillPlan plan, double fillGainDb, AudioConversion conversion, bool forPeakTemp)
         {
             List<AudioFilterSegment> segments = new List<AudioFilterSegment>();
             int currentLangMs = 0;
@@ -610,7 +613,7 @@ namespace RemuxForge.Core.Audio
             if (plan.StartFillMs > 0)
             {
                 // Delay positivo: l'inizio mancante viene preso dalla traccia source
-                this.AddTimelineIntervalSegments(segments, 0, sourceTrack, plan.SourceInitialTimelineOffsetMs, 0, plan.StartFillMs, 1.0, 1.0, options.AudioSourceFillGainDb);
+                this.AddTimelineIntervalSegments(segments, 0, sourceTrack, plan.SourceInitialTimelineOffsetMs, 0, plan.StartFillMs, 1.0, 1.0, fillGainDb);
             }
             else if (plan.InitialSilenceMs > 0)
             {
@@ -654,10 +657,10 @@ namespace RemuxForge.Core.Audio
             if (plan.EndFillMs > 0 && plan.SourceDurationMs > plan.EndFillMs)
             {
                 // Se lang finisce prima della source, completa la coda usando gli ultimi ms source
-                this.AddTimelineIntervalSegments(segments, 0, sourceTrack, plan.SourceInitialTimelineOffsetMs, plan.SourceDurationMs - plan.EndFillMs, plan.SourceDurationMs, 1.0, 1.0, options.AudioSourceFillGainDb);
+                this.AddTimelineIntervalSegments(segments, 0, sourceTrack, plan.SourceInitialTimelineOffsetMs, plan.SourceDurationMs - plan.EndFillMs, plan.SourceDurationMs, 1.0, 1.0, fillGainDb);
             }
 
-            return this.BuildConcatFilter(segments, langTrack, options, forPeakTemp, plan.InitialTrimMs, "");
+            return this.BuildConcatFilter(segments, langTrack, conversion, forPeakTemp, plan.InitialTrimMs, "");
         }
 
         /// <summary>
@@ -716,16 +719,16 @@ namespace RemuxForge.Core.Audio
         /// </summary>
         /// <param name="segments">Segmenti audio da concatenare</param>
         /// <param name="track">Traccia audio usata per risolvere formato e layout</param>
-        /// <param name="options">Opzioni correnti</param>
+        /// <param name="conversion">Conversione della traccia</param>
         /// <param name="forPeakTemp">True se il filtro produce PCM temporaneo per peak</param>
         /// <param name="initialTrimMs">Durata del trim iniziale in millisecondi</param>
         /// <param name="globalTempoFilter">Filtro atempo globale, vuoto se non richiesto</param>
         /// <returns>Filtro ffmpeg completo con output [outa]</returns>
-        private string BuildConcatFilter(List<AudioFilterSegment> segments, TrackInfo track, Options options, bool forPeakTemp, int initialTrimMs, string globalTempoFilter)
+        private string BuildConcatFilter(List<AudioFilterSegment> segments, TrackInfo track, AudioConversion conversion, bool forPeakTemp, int initialTrimMs, string globalTempoFilter)
         {
             string filter = "";
             string concatInputs = "";
-            string layout = options.AudioFormat == "ac3" ? AudioChannelHelper.GetAc3ChannelLayout(track.Channels) : AudioChannelHelper.GetChannelLayout(track.Channels);
+            string layout = conversion.Format == "ac3" ? AudioChannelHelper.GetAc3ChannelLayout(track.Channels) : AudioChannelHelper.GetChannelLayout(track.Channels);
             string sampleRate = (track.SamplingFrequency > 0 ? track.SamplingFrequency : 48000).ToString(CultureInfo.InvariantCulture);
 
             for (int i = 0; i < segments.Count; i++)
@@ -771,7 +774,7 @@ namespace RemuxForge.Core.Audio
             {
                 filter += ",atrim=start=" + (initialTrimMs / 1000.0).ToString("F3", CultureInfo.InvariantCulture) + ",asetpts=PTS-STARTPTS";
             }
-            string post = this.BuildPostFilter(track, options, forPeakTemp);
+            string post = this.BuildPostFilter(track, conversion, forPeakTemp);
             if (!string.IsNullOrEmpty(post))
             {
                 filter += "," + post;
@@ -784,15 +787,14 @@ namespace RemuxForge.Core.Audio
         /// Costruisce il filtro semplice combinando stretch materializzato e post-processing
         /// </summary>
         /// <param name="track">Traccia audio da filtrare</param>
-        /// <param name="options">Opzioni correnti</param>
-        /// <param name="trackPlan">Piano di elaborazione della traccia</param>
+        /// <param name="trackPlan">Piano di elaborazione della traccia, con la sua conversione</param>
         /// <param name="forPeakTemp">True se il filtro produce PCM temporaneo per peak</param>
         /// <returns>Filtro audio completo, vuoto se non sono necessarie trasformazioni</returns>
-        private string BuildSimpleFilter(TrackInfo track, Options options, AudioTrackProcessingPlan trackPlan, bool forPeakTemp)
+        private string BuildSimpleFilter(TrackInfo track, AudioTrackProcessingPlan trackPlan, bool forPeakTemp)
         {
-            string filter = trackPlan != null ? trackPlan.AudioTempoFilter : "";
-            int renderedTimelineOffsetMs = trackPlan != null ? (int)Math.Round(trackPlan.InitialTimelineOffsetMs * trackPlan.StretchRatio, MidpointRounding.AwayFromZero) : 0;
-            string postFilter = this.BuildPostFilter(track, options, forPeakTemp);
+            string filter = trackPlan.AudioTempoFilter;
+            int renderedTimelineOffsetMs = (int)Math.Round(trackPlan.InitialTimelineOffsetMs * trackPlan.StretchRatio, MidpointRounding.AwayFromZero);
+            string postFilter = this.BuildPostFilter(track, trackPlan.Conversion, forPeakTemp);
 
             if (renderedTimelineOffsetMs > 0)
             {
@@ -819,25 +821,25 @@ namespace RemuxForge.Core.Audio
         /// Costruisce il post-filtro audio comune per formato interno, gain fisso, dither e blocchi dell'uscita FLAC
         /// </summary>
         /// <param name="track">Traccia audio usata per risolvere layout e sample rate target</param>
-        /// <param name="options">Opzioni correnti</param>
+        /// <param name="conversion">Conversione della traccia</param>
         /// <param name="forPeakTemp">True se il filtro produce PCM temporaneo per peak</param>
         /// <returns>Filtro audio da appendere alla catena ffmpeg</returns>
-        private string BuildPostFilter(TrackInfo track, Options options, bool forPeakTemp)
+        private string BuildPostFilter(TrackInfo track, AudioConversion conversion, bool forPeakTemp)
         {
             string filter = "aformat=sample_fmts=flt";
             int channels = track != null ? track.Channels : 0;
 
-            if (options.AudioFormat == "ac3")
+            if (conversion.Format == "ac3")
             {
                 filter += ":sample_rates=" + this.ResolveAc3SampleRate(track).ToString(CultureInfo.InvariantCulture) + ":channel_layouts=" + AudioChannelHelper.GetAc3ChannelLayout(channels);
             }
 
-            if (options.AudioFixedGain)
+            if (conversion.FixedGain)
             {
-                filter += ",volume=" + options.AudioFixedGainDb.ToString("F6", CultureInfo.InvariantCulture) + "dB";
+                filter += ",volume=" + conversion.FixedGainDb.ToString("F6", CultureInfo.InvariantCulture) + "dB";
             }
 
-            if (options.AudioDownsample24To16 && !forPeakTemp)
+            if (conversion.Downsample24To16 && !forPeakTemp)
             {
                 // Il dither deve essere l'ultima trasformazione PCM, dopo l'eventuale gain di normalizzazione
                 filter += ",aresample=resampler=soxr:precision=28:dither_method=shibata:osf=s16";
@@ -845,7 +847,7 @@ namespace RemuxForge.Core.Audio
 
             // L'encoder FLAC usa come blocco il primo frame che riceve: dopo l'atrim di un offset o di un taglio può restare di pochi
             // campioni, sotto il minimo di 16, e l'encoder non si apre. Blocchi fissi da 4096 campioni, l'ultimo resta quello che avanza
-            if (options.AudioFormat == "flac" && !forPeakTemp)
+            if (conversion.Format == "flac" && !forPeakTemp)
                 filter += ",asetnsamples=n=4096:p=0";
 
             return filter;
@@ -856,11 +858,11 @@ namespace RemuxForge.Core.Audio
         /// </summary>
         /// <param name="args">Lista argomenti ffmpeg da modificare</param>
         /// <param name="track">Traccia da codificare</param>
-        /// <param name="options">Opzioni correnti</param>
-        private void AddCodecArgs(List<string> args, TrackInfo track, Options options)
+        /// <param name="conversion">Conversione della traccia</param>
+        private void AddCodecArgs(List<string> args, TrackInfo track, AudioConversion conversion)
         {
-            string format = options.AudioFormat;
-            int bits = this.ResolveOutputBits(track, options);
+            string format = conversion.Format;
+            int bits = this.ResolveOutputBits(track, conversion);
 
             if (format == "flac")
             {
@@ -961,16 +963,16 @@ namespace RemuxForge.Core.Audio
         /// </summary>
         /// <param name="tempFile">File PCM temporaneo</param>
         /// <param name="track">Traccia originale usata per metadati codec</param>
-        /// <param name="options">Opzioni correnti</param>
+        /// <param name="conversion">Conversione della traccia</param>
         /// <param name="outputFile">File audio temporaneo finale</param>
         /// <param name="gainDb">Gain da applicare in dB</param>
         /// <returns>Lista argomenti ffmpeg</returns>
-        private List<string> BuildEncodeFromTempArgs(string tempFile, TrackInfo track, Options options, string outputFile, double gainDb)
+        private List<string> BuildEncodeFromTempArgs(string tempFile, TrackInfo track, AudioConversion conversion, string outputFile, double gainDb)
         {
             List<string> args = new List<string>();
             string filter = "volume=" + gainDb.ToString("F6", CultureInfo.InvariantCulture) + "dB";
 
-            if (options.AudioDownsample24To16)
+            if (conversion.Downsample24To16)
             {
                 filter += ",aresample=resampler=soxr:precision=28:dither_method=shibata:osf=s16";
             }
@@ -982,7 +984,7 @@ namespace RemuxForge.Core.Audio
             args.Add(tempFile);
             args.Add("-af");
             args.Add(filter);
-            this.AddCodecArgs(args, track, options);
+            this.AddCodecArgs(args, track, conversion);
             args.Add(outputFile);
 
             return args;
@@ -1155,9 +1157,9 @@ namespace RemuxForge.Core.Audio
         /// </summary>
         /// <param name="outputFile">File audio prodotto</param>
         /// <param name="fallback">Traccia originale usata come fallback</param>
-        /// <param name="options">Opzioni correnti</param>
+        /// <param name="conversion">Conversione della traccia</param>
         /// <returns>Metadati traccia da passare al merge finale</returns>
-        private TrackInfo ResolveOutputInfo(string outputFile, TrackInfo fallback, Options options)
+        private TrackInfo ResolveOutputInfo(string outputFile, TrackInfo fallback, AudioConversion conversion)
         {
             TrackInfo result = this.CloneTrack(fallback);
             MkvFileInfo info = this._mkvToolsService.GetFileInfo(outputFile);
@@ -1178,9 +1180,9 @@ namespace RemuxForge.Core.Audio
 
             if (string.IsNullOrEmpty(result.Codec))
             {
-                result.Codec = options.AudioFormat;
+                result.Codec = conversion.Format;
             }
-            if (options.AudioFormat == "ac3")
+            if (conversion.Format == "ac3")
             {
                 result.Codec = "AC-3";
                 if (!outputInfoFound)
@@ -1190,7 +1192,7 @@ namespace RemuxForge.Core.Audio
                     result.Bitrate = AppSettingsService.Instance.GetAc3BitrateForChannels(fallback.Channels) * 1000;
                 }
             }
-            if (options.AudioDownsample24To16)
+            if (conversion.Downsample24To16)
             {
                 result.BitsPerSample = 16;
             }
@@ -1236,12 +1238,12 @@ namespace RemuxForge.Core.Audio
         /// Risolve la bit depth finale compatibile con formato e opzioni audio
         /// </summary>
         /// <param name="track">Traccia da codificare</param>
-        /// <param name="options">Opzioni correnti</param>
+        /// <param name="conversion">Conversione della traccia</param>
         /// <returns>Bit depth finale da usare per l'encoder</returns>
-        private int ResolveOutputBits(TrackInfo track, Options options)
+        private int ResolveOutputBits(TrackInfo track, AudioConversion conversion)
         {
             int bits = track.BitsPerSample;
-            if (options.AudioDownsample24To16)
+            if (conversion.Downsample24To16)
             {
                 return 16;
             }
@@ -1249,7 +1251,7 @@ namespace RemuxForge.Core.Audio
             {
                 bits = 16;
             }
-            if (bits > 24 && options.AudioFormat == "flac")
+            if (bits > 24 && conversion.Format == "flac")
             {
                 bits = 24;
             }
@@ -1259,38 +1261,27 @@ namespace RemuxForge.Core.Audio
         /// <summary>
         /// Scrive nel log il piano audio effettivo prima del render parallelo
         /// </summary>
-        /// <param name="request">Richiesta audio corrente</param>
         /// <param name="jobs">Job audio generati dalla richiesta</param>
-        private void LogAudioProcessingPlan(AudioProcessingRequest request, List<AudioTrackJob> jobs)
+        private void LogAudioProcessingPlan(List<AudioTrackJob> jobs)
         {
-            string target;
-            string downsample;
-            string normalize;
-            string gain;
-            bool generic;
-            bool render;
-            string reason;
-
-            target = Utils.FormatAudioFormat(request.Options.AudioFormat);
-            downsample = AppText.T(request.Options.AudioDownsample24To16 ? "remux.audio.logYes" : "remux.audio.logNo");
-            normalize = request.Options.AudioPeakNormalize ? request.Options.AudioPeakTargetDb.ToString("F2", CultureInfo.InvariantCulture) + " dB" : AppText.T("remux.audio.logNo");
-            gain = request.Options.AudioFixedGain ? request.Options.AudioFixedGainDb.ToString("F2", CultureInfo.InvariantCulture) + " dB" : AppText.T("remux.audio.logNo");
-
-            ConsoleHelper.Write(LogSection.Conv, LogLevel.Debug, AppText.F("remux.audio.requestLog", target, request.Options.AudioProcessingScope, normalize, gain, downsample, jobs.Count));
+            ConsoleHelper.Write(LogSection.Conv, LogLevel.Debug, AppText.F("remux.audio.requestLog", jobs.Count));
             for (int i = 0; i < jobs.Count; i++)
             {
-                generic = jobs[i].GenericProcessing;
-                render = jobs[i].Plan != null && jobs[i].Plan.RenderRequired;
-                reason = this.FormatAudioPlanReason(jobs[i].Plan);
+                AudioTrackProcessingPlan plan = jobs[i].Plan;
+                AudioConversion conversion = plan.Conversion;
                 ConsoleHelper.Write(
                     LogSection.Conv,
                     LogLevel.Debug,
                     AppText.F("remux.audio.planLog", this.FormatAudioTrackLabel(jobs[i].IsSource, jobs[i].Track),
-                        AppText.T(generic ? "remux.audio.logYes" : "remux.audio.logNo"),
-                        AppText.T(render ? "remux.audio.logYes" : "remux.audio.logNo"),
-                        reason,
-                        jobs[i].Plan != null ? jobs[i].Plan.InitialTimelineOffsetMs.ToString(CultureInfo.InvariantCulture) : "0",
-                        this.FormatAudioTempoLog(jobs[i].Plan)));
+                        Utils.FormatAudioFormat(conversion.Format),
+                        conversion.PeakNormalize ? conversion.PeakTargetDb.ToString("F2", CultureInfo.InvariantCulture) + " dB" : AppText.T("remux.audio.logNo"),
+                        conversion.FixedGain ? conversion.FixedGainDb.ToString("F2", CultureInfo.InvariantCulture) + " dB" : AppText.T("remux.audio.logNo"),
+                        AppText.T(conversion.Downsample24To16 ? "remux.audio.logYes" : "remux.audio.logNo"),
+                        AppText.T(jobs[i].GenericProcessing ? "remux.audio.logYes" : "remux.audio.logNo"),
+                        AppText.T(plan.RenderRequired ? "remux.audio.logYes" : "remux.audio.logNo"),
+                        this.FormatAudioPlanReason(plan),
+                        plan.InitialTimelineOffsetMs.ToString(CultureInfo.InvariantCulture),
+                        this.FormatAudioTempoLog(plan)));
             }
         }
 
@@ -1682,6 +1673,8 @@ namespace RemuxForge.Core.Audio
             this.LangTracksToProcess = new List<TrackInfo>();
             this.GenericSourceTrackIds = new HashSet<int>();
             this.GenericLangTrackIds = new HashSet<int>();
+            this.SourceConversions = new Dictionary<int, AudioConversion>();
+            this.LangConversions = new Dictionary<int, AudioConversion>();
             this.MandatoryLangProcessing = false;
             this.Plan = null;
         }
@@ -1692,7 +1685,7 @@ namespace RemuxForge.Core.Audio
         public FileProcessingRecord Record { get; set; }
 
         /// <summary>
-        /// Opzioni operative correnti
+        /// Opzioni dell'elaborazione: riempimento dal Source e selezione esplicita delle tracce
         /// </summary>
         public Options Options { get; set; }
 
@@ -1727,6 +1720,16 @@ namespace RemuxForge.Core.Audio
         public HashSet<int> GenericLangTrackIds { get; set; }
 
         /// <summary>
+        /// Conversione di ogni traccia source da processare, per ID
+        /// </summary>
+        public Dictionary<int, AudioConversion> SourceConversions { get; set; }
+
+        /// <summary>
+        /// Conversione di ogni traccia language da processare, per ID
+        /// </summary>
+        public Dictionary<int, AudioConversion> LangConversions { get; set; }
+
+        /// <summary>
         /// True se Speed Correction o DeepAnalysis impongono il render di tutte le tracce Language
         /// </summary>
         public bool MandatoryLangProcessing { get; set; }
@@ -1755,6 +1758,39 @@ namespace RemuxForge.Core.Audio
         /// Piano audio pre-calcolato da pipeline o dry-run
         /// </summary>
         public AudioProcessingPlan Plan { get; set; }
+
+        /// <summary>
+        /// Conversione associata a una traccia della richiesta
+        /// </summary>
+        /// <param name="track">Traccia da processare</param>
+        /// <param name="isSource">True se la traccia arriva dal file source</param>
+        /// <returns>Conversione della traccia, null se la traccia non ne ha una</returns>
+        public AudioConversion ConversionOf(TrackInfo track, bool isSource)
+        {
+            Dictionary<int, AudioConversion> conversions = isSource ? this.SourceConversions : this.LangConversions;
+            return track != null && conversions.TryGetValue(track.Id, out AudioConversion conversion) ? conversion : null;
+        }
+
+        /// <summary>
+        /// Indica se ogni traccia da processare ha una conversione con il formato di uscita
+        /// </summary>
+        /// <returns>True se nessuna traccia è priva di formato</returns>
+        public bool HasFormatForEveryTrack()
+        {
+            foreach (TrackInfo track in this.SourceTracksToProcess)
+            {
+                AudioConversion conversion = this.ConversionOf(track, true);
+                if (conversion == null || string.IsNullOrEmpty(conversion.Format))
+                    return false;
+            }
+            foreach (TrackInfo track in this.LangTracksToProcess)
+            {
+                AudioConversion conversion = this.ConversionOf(track, false);
+                if (conversion == null || string.IsNullOrEmpty(conversion.Format))
+                    return false;
+            }
+            return true;
+        }
     }
 
     /// <summary>

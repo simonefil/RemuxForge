@@ -19,6 +19,7 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="record">Record elaborazione corrente</param>
         /// <param name="media">Matroska letti per il record: quelli dell'elaborazione, oppure gli originali per l'anteprima</param>
         /// <param name="options">Opzioni correnti</param>
+        /// <param name="conversion">Conversione associata a ogni traccia della richiesta</param>
         /// <param name="sourceInfo">Metadata source</param>
         /// <param name="langInfo">Metadata language</param>
         /// <param name="sourceTracks">Tracce source</param>
@@ -28,7 +29,7 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="filterSourceAudio">True se filtro source audio attivo</param>
         /// <param name="effectiveAudioDelay">Delay audio effettivo</param>
         /// <returns>Richiesta audio per planner/render</returns>
-        public AudioProcessingRequest Build(FileProcessingRecord record, PipelineRecordMedia media, Options options, MkvFileInfo sourceInfo, MkvFileInfo langInfo, List<TrackInfo> sourceTracks, List<int> sourceAudioIds, List<TrackInfo> audioTracks, bool needsMerge, bool filterSourceAudio, int effectiveAudioDelay)
+        public AudioProcessingRequest Build(FileProcessingRecord record, PipelineRecordMedia media, Options options, AudioConversion conversion, MkvFileInfo sourceInfo, MkvFileInfo langInfo, List<TrackInfo> sourceTracks, List<int> sourceAudioIds, List<TrackInfo> audioTracks, bool needsMerge, bool filterSourceAudio, int effectiveAudioDelay)
         {
             AudioProcessingRequest request = new AudioProcessingRequest();
             List<TrackInfo> finalSourceAudioTracks = this.ResolveFinalSourceAudioTracks(sourceTracks, sourceAudioIds, filterSourceAudio);
@@ -48,24 +49,24 @@ namespace RemuxForge.Core.Pipeline
 
             if (options.AudioProcessingScope == "all")
             {
-                this.AddSourceGenericTracks(request, finalSourceAudioTracks);
-                this.AddLangGenericTracks(request, audioTracks);
+                this.AddSourceGenericTracks(request, finalSourceAudioTracks, conversion);
+                this.AddLangGenericTracks(request, audioTracks, conversion);
             }
             else if (options.AudioProcessingScope == "lang")
             {
                 if (needsMerge)
                 {
-                    this.AddLangGenericTracks(request, audioTracks);
+                    this.AddLangGenericTracks(request, audioTracks, conversion);
                 }
                 else
                 {
-                    this.AddSourceGenericTracks(request, finalSourceAudioTracks);
+                    this.AddSourceGenericTracks(request, finalSourceAudioTracks, conversion);
                 }
             }
 
             if (mandatoryLangProcessing || deepAudioRequired || sourceFillRequired)
             {
-                this.AddMissingLangTracks(request, audioTracks);
+                this.AddMissingLangTracks(request, audioTracks, conversion);
             }
 
             return request;
@@ -76,33 +77,35 @@ namespace RemuxForge.Core.Pipeline
         #region Metodi privati
 
         /// <summary>
-        /// Aggiunge tracce source allo scope generico
+        /// Aggiunge tracce source allo scope generico, con la loro conversione
         /// </summary>
-        private void AddSourceGenericTracks(AudioProcessingRequest request, List<TrackInfo> tracks)
+        private void AddSourceGenericTracks(AudioProcessingRequest request, List<TrackInfo> tracks, AudioConversion conversion)
         {
             for (int i = 0; i < tracks.Count; i++)
             {
                 request.SourceTracksToProcess.Add(tracks[i]);
                 request.GenericSourceTrackIds.Add(tracks[i].Id);
+                request.SourceConversions[tracks[i].Id] = conversion;
             }
         }
 
         /// <summary>
-        /// Aggiunge tracce language allo scope generico
+        /// Aggiunge tracce language allo scope generico, con la loro conversione
         /// </summary>
-        private void AddLangGenericTracks(AudioProcessingRequest request, List<TrackInfo> tracks)
+        private void AddLangGenericTracks(AudioProcessingRequest request, List<TrackInfo> tracks, AudioConversion conversion)
         {
             for (int i = 0; i < tracks.Count; i++)
             {
                 request.LangTracksToProcess.Add(tracks[i]);
                 request.GenericLangTrackIds.Add(tracks[i].Id);
+                request.LangConversions[tracks[i].Id] = conversion;
             }
         }
 
         /// <summary>
-        /// Aggiunge tracce language richieste da deep/source-fill senza marcarle come generiche
+        /// Aggiunge tracce language richieste da deep/source-fill senza marcarle come generiche, con la loro conversione
         /// </summary>
-        private void AddMissingLangTracks(AudioProcessingRequest request, List<TrackInfo> tracks)
+        private void AddMissingLangTracks(AudioProcessingRequest request, List<TrackInfo> tracks, AudioConversion conversion)
         {
             for (int i = 0; i < tracks.Count; i++)
             {
@@ -119,6 +122,7 @@ namespace RemuxForge.Core.Pipeline
                 if (!containsTrack)
                 {
                     request.LangTracksToProcess.Add(tracks[i]);
+                    request.LangConversions[tracks[i].Id] = conversion;
                 }
             }
         }

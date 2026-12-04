@@ -15,22 +15,21 @@ namespace RemuxForge.Core.Audio
         /// <summary>
         /// Aggiunge placeholder dei soli render previsti dal piano
         /// </summary>
-        /// <param name="plan">Piano audio calcolato</param>
-        /// <param name="options">Opzioni correnti</param>
+        /// <param name="plan">Piano audio calcolato, con la conversione di ogni traccia</param>
         /// <param name="convertedSourceTracks">Output placeholder source</param>
         /// <param name="convertedLangTracks">Output placeholder language</param>
         /// <param name="processedSourceAudioInfo">Metadata stimati source</param>
         /// <param name="processedLangAudioInfo">Metadata stimati language</param>
         /// <param name="audioDelayBypassedLangIds">Tracce language che materializzano il delay nel render</param>
-        public static void AddPlaceholders(AudioProcessingPlan plan, Options options, Dictionary<int, string> convertedSourceTracks, Dictionary<int, string> convertedLangTracks, Dictionary<int, TrackInfo> processedSourceAudioInfo, Dictionary<int, TrackInfo> processedLangAudioInfo, HashSet<int> audioDelayBypassedLangIds)
+        public static void AddPlaceholders(AudioProcessingPlan plan, Dictionary<int, string> convertedSourceTracks, Dictionary<int, string> convertedLangTracks, Dictionary<int, TrackInfo> processedSourceAudioInfo, Dictionary<int, TrackInfo> processedLangAudioInfo, HashSet<int> audioDelayBypassedLangIds)
         {
-            if (plan == null || options == null)
+            if (plan == null)
             {
                 return;
             }
 
-            AddSourcePlaceholders(plan, options, convertedSourceTracks, processedSourceAudioInfo);
-            AddLangPlaceholders(plan, options, convertedLangTracks, processedLangAudioInfo, audioDelayBypassedLangIds);
+            AddSourcePlaceholders(plan, convertedSourceTracks, processedSourceAudioInfo);
+            AddLangPlaceholders(plan, convertedLangTracks, processedLangAudioInfo, audioDelayBypassedLangIds);
         }
 
         #endregion
@@ -40,7 +39,7 @@ namespace RemuxForge.Core.Audio
         /// <summary>
         /// Aggiunge placeholder source per i render previsti
         /// </summary>
-        private static void AddSourcePlaceholders(AudioProcessingPlan plan, Options options, Dictionary<int, string> convertedSourceTracks, Dictionary<int, TrackInfo> processedSourceAudioInfo)
+        private static void AddSourcePlaceholders(AudioProcessingPlan plan, Dictionary<int, string> convertedSourceTracks, Dictionary<int, TrackInfo> processedSourceAudioInfo)
         {
             for (int i = 0; i < plan.SourceTracks.Count; i++)
             {
@@ -51,14 +50,14 @@ namespace RemuxForge.Core.Audio
                 }
 
                 convertedSourceTracks[trackPlan.Track.Id] = "<processed-audio:source-track-" + trackPlan.Track.Id + ">";
-                processedSourceAudioInfo[trackPlan.Track.Id] = CloneAudioInfoForDryRun(trackPlan.Track, trackPlan, options);
+                processedSourceAudioInfo[trackPlan.Track.Id] = CloneAudioInfoForDryRun(trackPlan.Track, trackPlan);
             }
         }
 
         /// <summary>
         /// Aggiunge placeholder language per i render previsti
         /// </summary>
-        private static void AddLangPlaceholders(AudioProcessingPlan plan, Options options, Dictionary<int, string> convertedLangTracks, Dictionary<int, TrackInfo> processedLangAudioInfo, HashSet<int> audioDelayBypassedLangIds)
+        private static void AddLangPlaceholders(AudioProcessingPlan plan, Dictionary<int, string> convertedLangTracks, Dictionary<int, TrackInfo> processedLangAudioInfo, HashSet<int> audioDelayBypassedLangIds)
         {
             for (int i = 0; i < plan.LangTracks.Count; i++)
             {
@@ -69,7 +68,7 @@ namespace RemuxForge.Core.Audio
                 }
 
                 convertedLangTracks[trackPlan.Track.Id] = "<processed-audio:lang-track-" + trackPlan.Track.Id + ">";
-                processedLangAudioInfo[trackPlan.Track.Id] = CloneAudioInfoForDryRun(trackPlan.Track, trackPlan, options);
+                processedLangAudioInfo[trackPlan.Track.Id] = CloneAudioInfoForDryRun(trackPlan.Track, trackPlan);
                 if (trackPlan.BypassAudioDelay)
                 {
                     audioDelayBypassedLangIds.Add(trackPlan.Track.Id);
@@ -81,17 +80,17 @@ namespace RemuxForge.Core.Audio
         /// Crea metadati audio stimati per preview dry-run
         /// </summary>
         /// <param name="source">Traccia sorgente</param>
-        /// <param name="trackPlan">Piano operativo della traccia</param>
-        /// <param name="options">Opzioni audio correnti</param>
+        /// <param name="trackPlan">Piano operativo della traccia, con la sua conversione</param>
         /// <returns>Metadata stimati del file processato</returns>
-        private static TrackInfo CloneAudioInfoForDryRun(TrackInfo source, AudioTrackProcessingPlan trackPlan, Options options)
+        private static TrackInfo CloneAudioInfoForDryRun(TrackInfo source, AudioTrackProcessingPlan trackPlan)
         {
             TrackInfo result = new TrackInfo();
+            AudioConversion conversion = trackPlan.Conversion;
             int ac3SampleRate;
 
             result.Id = source.Id;
             result.Type = source.Type;
-            result.Codec = Utils.FormatAudioFormat(options.AudioFormat);
+            result.Codec = Utils.FormatAudioFormat(conversion.Format);
             result.Language = source.Language;
             result.LanguageIetf = source.LanguageIetf;
             result.Name = source.Name;
@@ -100,11 +99,11 @@ namespace RemuxForge.Core.Audio
             result.DefaultDurationNs = source.DefaultDurationNs;
             result.VideoFrameCount = source.VideoFrameCount;
             result.TrackDurationNs = source.TrackDurationNs;
-            if (trackPlan != null && trackPlan.StretchRender && result.TrackDurationNs > 0)
+            if (trackPlan.StretchRender && result.TrackDurationNs > 0)
             {
                 result.TrackDurationNs = (long)System.Math.Round(result.TrackDurationNs * trackPlan.StretchRatio);
             }
-            if (trackPlan != null && trackPlan.RenderRequired)
+            if (trackPlan.RenderRequired)
             {
                 if (result.TrackDurationNs > 0)
                 {
@@ -114,10 +113,10 @@ namespace RemuxForge.Core.Audio
                 result.MinimumTimestampNs = 0;
             }
             result.Channels = source.Channels;
-            result.BitsPerSample = options.AudioDownsample24To16 ? 16 : source.BitsPerSample;
+            result.BitsPerSample = conversion.Downsample24To16 ? 16 : source.BitsPerSample;
             result.SamplingFrequency = source.SamplingFrequency;
             result.Bitrate = source.Bitrate;
-            if (options.AudioFormat == "ac3")
+            if (conversion.Format == "ac3")
             {
                 ac3SampleRate = source.SamplingFrequency;
                 if (ac3SampleRate != 32000 && ac3SampleRate != 44100 && ac3SampleRate != 48000)

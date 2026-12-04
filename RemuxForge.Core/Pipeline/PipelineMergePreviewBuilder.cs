@@ -218,7 +218,7 @@ namespace RemuxForge.Core.Pipeline
                 return true;
             }
 
-            request = this._audioRequestBuilder.Build(record, PipelineRecordMedia.Originals(record), options, sourceInfo, langInfo, sourceTracks, sourceAudioIds, audioTracks, needsMerge, filterSourceAudio, effectiveAudioDelay);
+            request = this._audioRequestBuilder.Build(record, PipelineRecordMedia.Originals(record), options, AudioConversion.FromOptions(options), sourceInfo, langInfo, sourceTracks, sourceAudioIds, audioTracks, needsMerge, filterSourceAudio, effectiveAudioDelay);
             if (request.SourceTracksToProcess.Count == 0 && request.LangTracksToProcess.Count == 0)
             {
                 record.AudioProcessingPreview = null;
@@ -240,7 +240,7 @@ namespace RemuxForge.Core.Pipeline
                 }
             }
             record.ClearPreviewError();
-            AudioProcessingDryRunHelper.AddPlaceholders(plan, options, convertedSourceTracks, convertedLangTracks, processedSourceAudioInfo, processedLangAudioInfo, audioDelayBypassedLangIds);
+            AudioProcessingDryRunHelper.AddPlaceholders(plan, convertedSourceTracks, convertedLangTracks, processedSourceAudioInfo, processedLangAudioInfo, audioDelayBypassedLangIds);
 
             this.EnsureSourceAudioIdsForProcessedTracks(sourceTracks, sourceAudioIds, convertedSourceTracks, filterSourceAudio);
 

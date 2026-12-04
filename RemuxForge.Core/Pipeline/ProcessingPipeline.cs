@@ -968,8 +968,8 @@ namespace RemuxForge.Core.Pipeline
                 this._opts.AudioSourceFillThresholdMs > 0 ||
                 (record.DeepAnalysisApplied && record.DeepAnalysisMap != null && (record.DeepAnalysisMap.Operations.Count > 0 || record.DeepAnalysisMap.LanguageAudioOffsetMs != 0) && pieces.LangAudioTracks.Count > 0)))
             {
-                AudioProcessingRequest audioRequest = this._audioRequestBuilder.Build(record, media, this._opts, sourceInfo, langInfo, sourceTracks, pieces.SourceAudioIds, pieces.LangAudioTracks, this._needsMerge, this._filterSourceAudio, pieces.AudioDelayMs);
-                if (string.IsNullOrEmpty(this._opts.AudioFormat) && (audioRequest.SourceTracksToProcess.Count > 0 || audioRequest.LangTracksToProcess.Count > 0))
+                AudioProcessingRequest audioRequest = this._audioRequestBuilder.Build(record, media, this._opts, AudioConversion.FromOptions(this._opts), sourceInfo, langInfo, sourceTracks, pieces.SourceAudioIds, pieces.LangAudioTracks, this._needsMerge, this._filterSourceAudio, pieces.AudioDelayMs);
+                if (!audioRequest.HasFormatForEveryTrack())
                 {
                     record.Fail(LogSection.Conv, AppText.T("remux.pipeline.audioFormatMissing"));
                     done = true;
@@ -977,7 +977,7 @@ namespace RemuxForge.Core.Pipeline
                 else if (this._opts.DryRun)
                 {
                     AudioProcessingPlan audioPlan = this.BuildAudioProcessingPlan(audioRequest, true);
-                    AudioProcessingDryRunHelper.AddPlaceholders(audioPlan, this._opts, pieces.ConvertedSourceTracks, pieces.ConvertedLangTracks, pieces.ProcessedSourceAudioInfo, pieces.ProcessedLangAudioInfo, pieces.AudioDelayBypassedLangIds);
+                    AudioProcessingDryRunHelper.AddPlaceholders(audioPlan, pieces.ConvertedSourceTracks, pieces.ConvertedLangTracks, pieces.ProcessedSourceAudioInfo, pieces.ProcessedLangAudioInfo, pieces.AudioDelayBypassedLangIds);
                     if (pieces.ConvertedSourceTracks.Count > 0)
                     {
                         this.EnsureSourceAudioIdsForProcessedTracks(sourceTracks, pieces.SourceAudioIds, pieces.ConvertedSourceTracks);
