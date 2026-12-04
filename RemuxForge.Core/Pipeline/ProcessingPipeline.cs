@@ -1037,9 +1037,11 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="record">Record analizzato</param>
         /// <param name="mediaFile">File audio e sottotitoli da scrivere, nella cartella dei pezzi; non scritto senza tracce scelte né sottotitoli esterni</param>
         /// <param name="chaptersFile">File XML dei capitoli da scrivere, nella stessa cartella; non scritto senza capitoli</param>
+        /// <param name="mediaTracks">Riempita con la traccia d'origine di ogni traccia del file scritto, per posizione: una traccia del file
+        /// Lang con il suo ID, un sottotitolo esterno con l'ID negativo del record</param>
         /// <param name="cancellationToken">Annullamento: un'elaborazione interrotta torna analizzata</param>
         /// <returns>True se i pezzi sono scritti</returns>
-        public bool WriteLangPieces(FileProcessingRecord record, string mediaFile, string chaptersFile, System.Threading.CancellationToken cancellationToken)
+        public bool WriteLangPieces(FileProcessingRecord record, string mediaFile, string chaptersFile, List<TrackInfo> mediaTracks, System.Threading.CancellationToken cancellationToken)
         {
             PipelineRecordMedia media = null;
             RemuxPreparedPieces pieces = new RemuxPreparedPieces(Path.GetDirectoryName(mediaFile));
@@ -1066,6 +1068,18 @@ namespace RemuxForge.Core.Pipeline
                         record.MergeCommand = this._mkvService.FormatMergeCommand(mergeArgs);
                         this._outputManager.RunMergeAndRecord(record, mergeArgs, this._opts, this._mkvService);
                         written = record.Status == FileStatus.Done;
+                        if (written)
+                        {
+                            // Il file scritto deve avere le tracce d'origine nell'ordine atteso: l'Assemblaggio le colloca per posizione
+                            List<TrackInfo> origins = MkvToolsService.LanguageMediaTracks(mergeReq);
+                            MkvFileInfo writtenInfo = this._mkvService.GetFileInfo(mediaFile);
+                            written = writtenInfo != null && writtenInfo.Tracks.Count == origins.Count &&
+                                origins.Select((track, index) => writtenInfo.Tracks[index].Type == track.Type).All(same => same);
+                            if (written)
+                                mediaTracks.AddRange(origins);
+                            else
+                                record.Fail(LogSection.Merge, AppText.T("remux.pipeline.langPiecesMismatch"));
+                        }
                     }
                     if (written && !string.IsNullOrEmpty(pieces.ChaptersFile))
                     {

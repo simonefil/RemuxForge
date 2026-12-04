@@ -1,7 +1,9 @@
 using RemuxForge.Core.Audio;
 using RemuxForge.Core.Configuration;
+using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media.Mkv;
+using RemuxForge.Core.MediaCatalog;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
 using RemuxForge.Core.Toolbox.Common;
@@ -17,12 +19,12 @@ using System.Threading;
 namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
-    /// Preparazione del Project: estrazione dei sottotitoli delle righe «traduci», sincronizzazione di ogni Lang con il Source per
-    /// tutti gli episodi, analisi delle traduzioni, fermata, poi traduzione e scrittura dei pezzi di ogni input nella cartella di
-    /// lavoro, con il tradotto di una Lang allineato insieme ai suoi sottotitoli. Tiene in memoria un record per episodio e Lang, con
-    /// un indice stabile finché il Project resta aperto
+    /// Giro del Project: estrazione dei sottotitoli delle righe «traduci», sincronizzazione di ogni Lang con il Source per tutti gli
+    /// episodi, analisi delle traduzioni, fermata, poi traduzione e scrittura dei pezzi di ogni input nella cartella di lavoro, con il
+    /// tradotto di una Lang allineato insieme ai suoi sottotitoli; ogni episodio con i pezzi pronti si assembla nella destinazione e
+    /// si rifinisce sul posto. Tiene in memoria un record per episodio e Lang, con un indice stabile finché il Project resta aperto
     /// </summary>
-    public sealed class ProjectPreparation
+    public sealed class ProjectRun
     {
         #region Costanti
 
@@ -95,6 +97,16 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         private readonly Dictionary<string, FileProcessingRecord> _records;
 
+        /// <summary>
+        /// Mux del file di ogni episodio
+        /// </summary>
+        private readonly ProjectAssembler _assembler;
+
+        /// <summary>
+        /// Scaricamento della copertina del catalogo per la rifinitura
+        /// </summary>
+        private readonly MediaCatalogImageDownloader _downloader;
+
         #endregion
 
         #region Costruttore
@@ -108,7 +120,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <param name="log">Righe di log per l'utente</param>
         /// <param name="changed">Avviso di Project cambiato, chiamato fuori dal lock</param>
         /// <param name="translator">Lavori di traduzione delle righe «traduci»</param>
-        public ProjectPreparation(Project project, string projectFolder, object stateLock, Action<string> log, Action changed, IProjectTranslator translator)
+        /// <param name="downloader">Scaricamento della copertina del catalogo</param>
+        public ProjectRun(Project project, string projectFolder, object stateLock, Action<string> log, Action changed, IProjectTranslator translator,
+            MediaCatalogImageDownloader downloader)
         {
             this._project = project;
             this._projectFolder = projectFolder;
@@ -120,6 +134,8 @@ namespace RemuxForge.Core.Toolbox.Projects
             this._langs = new Dictionary<string, (Options, ProcessingPipeline)>(StringComparer.Ordinal);
             this._recordKeys = new List<string>();
             this._records = new Dictionary<string, FileProcessingRecord>(StringComparer.Ordinal);
+            this._assembler = new ProjectAssembler(project, stateLock);
+            this._downloader = downloader;
             this.Inventory = null;
         }
 
@@ -200,8 +216,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
-        /// Primo avvio: gli episodi inclusi in attesa per ogni Lang preparata e per ogni riga «traduci» il cui gruppo è nei loro file,
-        /// quelli senza file Lang fermi con il motivo; estrae e sincronizza tutti, poi si ferma o traduce e scrive i pezzi
+        /// Primo avvio: gli episodi inclusi in attesa per ogni Lang preparata, per ogni riga «traduci» il cui gruppo è nei loro file,
+        /// per l'Assemblaggio e per ogni rifinitura attiva, quelli senza file Lang fermi con il motivo; estrae e sincronizza tutti, poi
+        /// si ferma o traduce, scrive i pezzi, assembla e rifinisce
         /// </summary>
         /// <param name="cancellationToken">Stop dell'utente</param>
         public void Start(CancellationToken cancellationToken)
@@ -211,10 +228,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                 foreach (ProjectElement element in this._project.Elements.Where(item => item.Included && !IsExcluded(item)))
                 {
                     element.ManualWork.Clear();
-                    element.Pieces.RemoveAll(piece => piece.Kind is ProjectPieceKind.LangMedia or ProjectPieceKind.Chapters or ProjectPieceKind.SourceAudio or
-                        ProjectPieceKind.Extracted or ProjectPieceKind.Translated);
-                    element.States.RemoveAll(state => state.Step is ProjectStepKind.Synchronization or ProjectStepKind.Pieces or ProjectStepKind.Extraction or
-                        ProjectStepKind.Translation);
+                    element.Pieces.Clear();
+                    element.States.Clear();
                     foreach (ProjectResultRow row in this.TranslationRows().Where(item => this.TranslationTrackOf(element, item) != null))
                     {
                         element.SetState(ProjectStepKind.Extraction, row.InputId, ProjectStepStatus.Pending, "", row.Id);
@@ -228,6 +243,9 @@ namespace RemuxForge.Core.Toolbox.Projects
                     }
                     if (this.SourceTracksOf(element).Count > 0)
                         element.SetState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID, ProjectStepStatus.Pending, "");
+                    element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Pending, "");
+                    foreach (ProjectStepKind step in this.FinishingSteps())
+                        element.SetState(step, "", ProjectStepStatus.Pending, "");
                 }
                 this._project.RunPhase = ProjectRunPhase.Synchronization;
                 this._project.RunState = ProjectRunState.Working;
@@ -256,8 +274,9 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Riapertura di un giro avviato: i passi interrotti tornano in attesa, le sincronizzazioni fatte e non ancora diventate pezzi si
-        /// rifanno con il lavoro a mano salvato. Un giro chiuso mentre lavorava riprende da dove era; uno fermo resta alla sua fermata. I
-        /// lavori di traduzione non ripartono: se ne rilegge lo stato, e li riprende «Prosegui»
+        /// rifanno con il lavoro a mano salvato, un file risultato sparito o cambiato si riassembla. Un giro chiuso mentre lavorava
+        /// riprende da dove era; uno fermo resta alla sua fermata. I lavori di traduzione non ripartono: se ne rilegge lo stato, e li
+        /// riprende «Prosegui»
         /// </summary>
         /// <param name="cancellationToken">Stop dell'utente</param>
         public void Resume(CancellationToken cancellationToken)
@@ -271,16 +290,14 @@ namespace RemuxForge.Core.Toolbox.Projects
                 {
                     foreach (ProjectStepState state in element.States.Where(item => item.Status == ProjectStepStatus.Running))
                         state.Status = ProjectStepStatus.Pending;
+                    if (element.FindState(ProjectStepKind.Assembly, "")?.Status == ProjectStepStatus.Done &&
+                        !IsIntact(element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Result)))
+                        SupersedeResult(element);
                     foreach (ProjectLang lang in this.LangsOf(element))
                     {
                         ProjectStepStatus sync = element.StateOf(ProjectStepKind.Synchronization, lang.Id).Status;
-                        // Pezzi intatti: stessi file, dimensione e data di quando sono stati scritti
                         bool piecesDone = element.StateOf(ProjectStepKind.Pieces, lang.Id).Status == ProjectStepStatus.Done &&
-                            element.Pieces.Where(piece => piece.InputId == lang.Id).All(piece =>
-                            {
-                                FileInfo file = new FileInfo(piece.Path);
-                                return file.Exists && file.Length == piece.Size && new DateTimeOffset(file.LastWriteTimeUtc) == piece.ModifiedAt;
-                            });
+                            element.Pieces.Where(piece => piece.InputId == lang.Id).All(IsIntact);
                         if (sync == ProjectStepStatus.Done && !piecesDone)
                         {
                             element.SetState(ProjectStepKind.Synchronization, lang.Id, ProjectStepStatus.Pending, "");
@@ -320,7 +337,8 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Ripete un episodio: le Lang con la sincronizzazione valida riscrivono i pezzi, se non aspettano un loro tradotto, le altre si
-        /// sincronizzano di nuovo e aspettano la fermata; i pezzi del Source in errore si riscrivono
+        /// sincronizzano di nuovo e aspettano la fermata; i pezzi del Source in errore si riscrivono. Con i pezzi pronti il file si
+        /// riassembla e si rifinisce
         /// </summary>
         /// <param name="elementId">Episodio</param>
         /// <param name="cancellationToken">Stop dell'utente</param>
@@ -331,6 +349,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 return;
             lock (this._lock)
             {
+                SupersedeResult(element);
                 this._project.RunState = ProjectRunState.Working;
             }
             this._changed();
@@ -353,6 +372,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 if (this.SourceTracksOf(element).Count > 0 &&
                     element.StateOf(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID).Status is ProjectStepStatus.Error or ProjectStepStatus.Pending)
                     this.WriteSourcePieces(element, cancellationToken);
+                this.AssembleAndFinish(cancellationToken);
                 this.Finish(this.IdleRunState(), false);
             }
             catch (OperationCanceledException)
@@ -384,6 +404,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             {
                 this.PrepareLangs();
                 this.WriteLangPieces(lang, element, cancellationToken);
+                this.AssembleAndFinish(cancellationToken);
                 this.Finish(this.IdleRunState(), false);
             }
             catch (OperationCanceledException)
@@ -464,6 +485,41 @@ namespace RemuxForge.Core.Toolbox.Projects
                     this.PrepareLangs();
                     this.WriteLangPieces(lang, element, cancellationToken);
                 }
+                if (pieces)
+                    this.AssembleAndFinish(cancellationToken);
+                this.Finish(this.IdleRunState(), false);
+            }
+            catch (OperationCanceledException)
+            {
+                this.Finish(ProjectRunState.Stopped, false);
+                this._log(AppText.T("toolbox.project.runStopped"));
+            }
+        }
+
+        /// <summary>
+        /// Riprova una rifinitura ferma di un episodio dopo l'intervento dell'utente: il passo e quelli che lo seguono tornano in attesa
+        /// e si rifanno sul file risultato
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="step">Rifinitura ferma</param>
+        /// <param name="cancellationToken">Stop dell'utente</param>
+        public void RetryFinishing(string elementId, ProjectStepKind step, CancellationToken cancellationToken)
+        {
+            ProjectElement element = this._project.Elements.Find(item => item.Id == elementId);
+            if (element == null)
+                return;
+            lock (this._lock)
+            {
+                List<ProjectStepKind> steps = this.FinishingSteps();
+                foreach (ProjectStepKind later in steps.Skip(steps.IndexOf(step)))
+                    element.SetState(later, "", ProjectStepStatus.Pending, "");
+                this._project.RunState = ProjectRunState.Working;
+            }
+            this._changed();
+            this._log(AppText.F("toolbox.project.retryStep", AppText.T("web.toolbox.project.stepName." + step), this.ElementLabel(element)));
+            try
+            {
+                this.AssembleAndFinish(cancellationToken);
                 this.Finish(this.IdleRunState(), false);
             }
             catch (OperationCanceledException)
@@ -753,9 +809,10 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Stato del giro a riposo dagli stati degli episodi: attende l'utente finché resta da estrarre, sincronizzare, tradurre o
-        /// scrivere e alla fermata dopo la sincronizzazione, poi finito, con episodi fermi se ne restano. Una traduzione che attende
-        /// glossario, revisione o ripresa è lavoro da fare. Da chiamare sotto il lock
+        /// Stato del giro a riposo dagli stati degli episodi: attende l'utente finché resta da estrarre, sincronizzare, tradurre,
+        /// scrivere, assemblare o rifinire e alla fermata dopo la sincronizzazione, poi finito, con episodi fermi se ne restano. Una
+        /// traduzione che attende glossario, revisione o ripresa è lavoro da fare; Assemblaggio e rifiniture di un episodio fermo no.
+        /// Da chiamare sotto il lock
         /// </summary>
         /// <returns>Stato del giro</returns>
         private ProjectRunState IdleRunState()
@@ -774,7 +831,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                 foreach (ProjectStepState state in element.States.Where(item => item.Step is ProjectStepKind.Extraction or ProjectStepKind.Translation))
                     work |= state.Status is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded ||
                         (state.Step == ProjectStepKind.Translation && state.Status == ProjectStepStatus.WaitingForUser);
-                stuck |= StuckState(element) != null;
+                bool elementStuck = StuckState(element) != null;
+                work |= !elementStuck && element.States.Exists(state => IsResultStep(state.Step) &&
+                    state.Status is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded);
+                stuck |= elementStuck;
             }
 
             // Prima dei pezzi la fermata dopo la sincronizzazione attende sempre «Prosegui», anche con tutti gli episodi fermi
@@ -784,7 +844,8 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Passo fermo di un episodio: una sincronizzazione o dei pezzi in errore o in attesa dell'utente, poi un tradotto che non arriva,
-        /// con il motivo dell'estrazione fallita o della traduzione, finché l'episodio non è lasciato senza
+        /// con il motivo dell'estrazione fallita o della traduzione, finché l'episodio non è lasciato senza, poi l'Assemblaggio o una
+        /// rifinitura in errore o in attesa dell'utente
         /// </summary>
         /// <param name="element">Episodio</param>
         /// <returns>Primo passo fermo, null se nessuno</returns>
@@ -794,7 +855,18 @@ namespace RemuxForge.Core.Toolbox.Projects
                 state.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser) ??
                 element.States.Find(state => state.Step == ProjectStepKind.Extraction && state.Status == ProjectStepStatus.Error &&
                     element.FindState(ProjectStepKind.Translation, state.InputId, state.RowId)?.Status != ProjectStepStatus.Excluded) ??
-                element.States.Find(state => state.Step == ProjectStepKind.Translation && state.Status == ProjectStepStatus.Error);
+                element.States.Find(state => state.Step == ProjectStepKind.Translation && state.Status == ProjectStepStatus.Error) ??
+                element.States.Find(state => IsResultStep(state.Step) && state.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser);
+        }
+
+        /// <summary>
+        /// True per i passi del file risultato: Assemblaggio e rifiniture
+        /// </summary>
+        /// <param name="step">Passo</param>
+        /// <returns>True per Assemblaggio, Catalogo, Preset e Rinomina</returns>
+        public static bool IsResultStep(ProjectStepKind step)
+        {
+            return step is ProjectStepKind.Assembly or ProjectStepKind.Catalog or ProjectStepKind.Preset or ProjectStepKind.Rename;
         }
 
         /// <summary>
@@ -824,7 +896,8 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Corpo di avvio, prosecuzione e ripresa: estrae i sottotitoli da tradurre, sincronizza gli episodi in attesa, crea e analizza i
-        /// lavori di traduzione, poi si ferma, oppure traduce e scrive i pezzi. Il pezzo di una Lang aspetta i tradotti che allinea
+        /// lavori di traduzione, poi si ferma, oppure traduce, scrive i pezzi, assembla e rifinisce gli episodi pronti. Il pezzo di una
+        /// Lang aspetta i tradotti che allinea
         /// </summary>
         /// <param name="approved">True se la fermata è già stata passata</param>
         /// <param name="proceeding">True per «Prosegui»: un lavoro di traduzione nasce anche senza i sottotitoli che l'estrazione non ha dato</param>
@@ -888,6 +961,12 @@ namespace RemuxForge.Core.Toolbox.Projects
                     else
                         rewrite.AddRange(this.TranslateAndExport(row, cancellationToken));
                 }
+                // Un tradotto del Source corretto entra nel file risultato con un nuovo Assemblaggio
+                lock (this._lock)
+                {
+                    foreach ((ProjectElement element, string _) in rewrite.Where(item => item.InputId == Project.SOURCE_INPUT_ID))
+                        SupersedeResult(element);
+                }
                 foreach (ProjectLang lang in this.PreparedLangs())
                 {
                     List<ProjectElement> ready;
@@ -912,6 +991,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 foreach (ProjectElement element in this._project.Elements.Where(item => item.Included && !IsExcluded(item) && this.SourceTracksOf(item).Count > 0 &&
                     item.StateOf(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID).Status == ProjectStepStatus.Pending).ToList())
                     this.WriteSourcePieces(element, cancellationToken);
+                this.AssembleAndFinish(cancellationToken);
 
                 this.Finish(this.IdleRunState(), true);
             }
@@ -1547,24 +1627,25 @@ namespace RemuxForge.Core.Toolbox.Projects
 
             string folder = this.WorkFolder(element.Id, lang.Id);
             record.ReopenForRemux();
+            List<ProjectPiece> translated;
             lock (this._lock)
             {
                 // Il tradotto entra senza nome né flag di default, che sono dell'Assemblaggio, e con il flag forced dell'origine
-                record.ExternalSubtitles = element.Pieces.Where(piece => piece.Kind == ProjectPieceKind.Translated && piece.InputId == lang.Id &&
-                    element.FindState(ProjectStepKind.Translation, lang.Id, piece.RowId)?.Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings)
-                    .Select(piece =>
+                translated = element.Pieces.Where(piece => piece.Kind == ProjectPieceKind.Translated && piece.InputId == lang.Id &&
+                    element.FindState(ProjectStepKind.Translation, lang.Id, piece.RowId)?.Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings).ToList();
+                record.ExternalSubtitles = translated.Select(piece =>
+                {
+                    ProjectResultRow row = this._project.Rows.Find(item => item.Id == piece.RowId);
+                    return new ExternalSubtitle
                     {
-                        ProjectResultRow row = this._project.Rows.Find(item => item.Id == piece.RowId);
-                        return new ExternalSubtitle
-                        {
-                            FilePath = piece.Path,
-                            Language = row.Language,
-                            ForcedTrack = this.TranslationTrackOf(element, row)?.ForcedTrack ?? false,
-                            TimeBase = Options.EXTERNAL_SUBTITLE_BASE_LANG,
-                            Codec = ExternalSubtitle.CodecForExtension(Path.GetExtension(piece.Path)),
-                            Charset = piece.Encoding.Length > 0 ? piece.Encoding : ExternalSubtitle.DEFAULT_CHARSET
-                        };
-                    }).ToList();
+                        FilePath = piece.Path,
+                        Language = row.Language,
+                        ForcedTrack = this.TranslationTrackOf(element, row)?.ForcedTrack ?? false,
+                        TimeBase = Options.EXTERNAL_SUBTITLE_BASE_LANG,
+                        Codec = ExternalSubtitle.CodecForExtension(Path.GetExtension(piece.Path)),
+                        Charset = piece.Encoding.Length > 0 ? piece.Encoding : ExternalSubtitle.DEFAULT_CHARSET
+                    };
+                }).ToList();
                 element.Pieces.RemoveAll(piece => piece.InputId == lang.Id && piece.Kind is ProjectPieceKind.LangMedia or ProjectPieceKind.Chapters);
                 element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Running, "");
             }
@@ -1572,7 +1653,8 @@ namespace RemuxForge.Core.Toolbox.Projects
             ResetFolder(folder);
             string mediaFile = Path.Combine(folder, LANG_MEDIA_FILE);
             string chaptersFile = Path.Combine(folder, CHAPTERS_FILE);
-            bool written = run.Pipeline.WriteLangPieces(record, mediaFile, chaptersFile, cancellationToken);
+            List<TrackInfo> mediaTracks = new List<TrackInfo>();
+            bool written = run.Pipeline.WriteLangPieces(record, mediaFile, chaptersFile, mediaTracks, cancellationToken);
             if (!written)
                 ResetFolder(folder);
             lock (this._lock)
@@ -1583,10 +1665,14 @@ namespace RemuxForge.Core.Toolbox.Projects
                     element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Error, record.ErrorMessage ?? "");
                 else
                 {
-                    AddPiece(element, ProjectPieceKind.LangMedia, lang.Id, "", mediaFile);
+                    // Un sottotitolo esterno ha l'ID negativo del record: -(i+1) per l'i-esimo tradotto
+                    ProjectPiece media = AddPiece(element, ProjectPieceKind.LangMedia, lang.Id, "", mediaFile);
+                    media?.Tracks.AddRange(mediaTracks.Select(track => track.Id >= 0 ? new ProjectPieceTrack { TrackId = track.Id } :
+                        new ProjectPieceTrack { TrackId = -1, RowId = translated[-track.Id - 1].RowId }));
                     AddPiece(element, ProjectPieceKind.Chapters, lang.Id, "", chaptersFile);
                     element.SetState(ProjectStepKind.Synchronization, lang.Id, ProjectStepStatus.Done, "");
                     element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Done, "");
+                    SupersedeResult(element);
                 }
             }
             this._changed();
@@ -1693,10 +1779,245 @@ namespace RemuxForge.Core.Toolbox.Projects
                     foreach ((string rowId, string path) in written)
                         AddPiece(element, ProjectPieceKind.SourceAudio, Project.SOURCE_INPUT_ID, rowId, path);
                     element.SetState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID, ProjectStepStatus.Done, "");
+                    SupersedeResult(element);
                 }
             }
             this._changed();
             cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        /// <summary>
+        /// Assembla e rifinisce gli episodi pronti: tutti i pezzi delle loro Lang e del Source scritti e nessun tradotto del Source
+        /// atteso. Ogni file si scrive nella destinazione e prende il posto del risultato precedente, che si cancella se stava altrove;
+        /// poi, per episodio e nell'ordine fisso, Catalogo e Preset fino al primo passo non riuscito, e in fondo la Rinomina, in una volta
+        /// sola per tutti gli episodi arrivati lì
+        /// </summary>
+        /// <param name="cancellationToken">Stop dell'utente</param>
+        private void AssembleAndFinish(CancellationToken cancellationToken)
+        {
+            List<ProjectExpectedFile> files;
+            List<ProjectElement> ready;
+            lock (this._lock)
+            {
+                files = ProjectExpectedFile.Build(this._project, this.Inventory);
+                ready = this._project.Elements.Where(element => element.Included && !IsExcluded(element) &&
+                    element.FindState(ProjectStepKind.Assembly, "")?.Status is ProjectStepStatus.Pending or ProjectStepStatus.Superseded &&
+                    this.LangsOf(element).All(lang => element.FindState(ProjectStepKind.Pieces, lang.Id)?.Status == ProjectStepStatus.Done) &&
+                    (this.SourceTracksOf(element).Count == 0 || element.FindState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID)?.Status == ProjectStepStatus.Done) &&
+                    !HeldForTranslation(element, Project.SOURCE_INPUT_ID)).ToList();
+            }
+
+            int failed = 0;
+            foreach (ProjectElement element in ready)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ProjectExpectedFile file = files.Find(item => item.Element == element);
+                lock (this._lock)
+                {
+                    element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Running, "");
+                }
+                this._changed();
+                string error;
+                try
+                {
+                    error = file == null ? AppText.T("toolbox.project.tracksNotRead") : this._assembler.Assemble(element, file, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    lock (this._lock)
+                    {
+                        element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Pending, "");
+                    }
+                    this._changed();
+                    throw;
+                }
+
+                string superseded = "";
+                lock (this._lock)
+                {
+                    // Lo stop uccide mkvmerge o ffmpeg: l'errore che ne viene non è dell'episodio
+                    if (error.Length > 0 && cancellationToken.IsCancellationRequested)
+                        element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Pending, "");
+                    else if (error.Length > 0)
+                        element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Error, error);
+                    else
+                    {
+                        // Il risultato precedente rimasto a un altro percorso, per esempio rinominato, lascia il posto al nuovo
+                        ProjectPiece previous = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Result);
+                        if (previous != null && !PathIdentity.IsSame(previous.Path, file.Path))
+                            superseded = previous.Path;
+                        element.Pieces.RemoveAll(piece => piece.Kind == ProjectPieceKind.Result);
+                        AddPiece(element, ProjectPieceKind.Result, "", "", file.Path);
+                        SupersedeResult(element);
+                        element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Done, "");
+                    }
+                }
+                if (superseded.Length > 0 && File.Exists(superseded))
+                {
+                    try
+                    {
+                        File.Delete(superseded);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        this._log(AppText.F("toolbox.project.oldResultKept", this.ElementLabel(element), superseded, ex.Message));
+                    }
+                }
+                this._changed();
+                cancellationToken.ThrowIfCancellationRequested();
+                failed += error.Length > 0 ? 1 : 0;
+                this._log(AppText.F("toolbox.project.finalStepLog", AppText.T("web.toolbox.project.stepName." + ProjectStepKind.Assembly), this.ElementLabel(element),
+                    AppText.T("web.toolbox.project.status." + (error.Length > 0 ? ProjectStepStatus.Error : ProjectStepStatus.Done)) + (error.Length > 0 ? " · " + error : "")));
+            }
+            if (ready.Count > 0)
+                this._log(AppText.F("toolbox.project.assemblyDone", ready.Count - failed, failed));
+
+            // Catalogo e Preset sul posto, episodio per episodio, fino al primo passo non riuscito
+            ProjectFinishing finishing = new ProjectFinishing(this._downloader);
+            List<ProjectStepKind> steps;
+            List<ProjectElement> assembled;
+            lock (this._lock)
+            {
+                steps = this.FinishingSteps();
+                assembled = this._project.Elements.Where(element => element.Included && !IsExcluded(element) &&
+                    element.FindState(ProjectStepKind.Assembly, "")?.Status == ProjectStepStatus.Done).ToList();
+            }
+            foreach (ProjectElement element in assembled)
+            {
+                foreach (ProjectStepKind step in steps.Where(item => item != ProjectStepKind.Rename))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string resultPath;
+                    lock (this._lock)
+                    {
+                        ProjectStepStatus current = element.StateOf(step, "").Status;
+                        if (current is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings)
+                            continue;
+                        if (current is not (ProjectStepStatus.Pending or ProjectStepStatus.Superseded))
+                            break;
+                        ProjectPiece result = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Result);
+                        resultPath = result != null && File.Exists(result.Path) ? result.Path : "";
+                        element.SetState(step, "", ProjectStepStatus.Running, "");
+                    }
+                    this._changed();
+
+                    ProjectFinishingOutcome outcome = resultPath.Length == 0 ?
+                        new ProjectFinishingOutcome(ProjectStepStatus.Error, AppText.T("toolbox.project.resultMissing"), resultPath) :
+                        step == ProjectStepKind.Catalog ? finishing.WriteCatalog(this._project.Catalog, element, resultPath, cancellationToken) :
+                        finishing.ApplyPreset(this._project.PresetName, resultPath);
+                    lock (this._lock)
+                    {
+                        element.SetState(step, "", outcome.Status, outcome.Reason);
+                        StampResult(element);
+                    }
+                    this._changed();
+                    if (outcome.Status != ProjectStepStatus.Pending)
+                        this._log(AppText.F("toolbox.project.finalStepLog", AppText.T("web.toolbox.project.stepName." + step), this.ElementLabel(element),
+                            AppText.T("web.toolbox.project.status." + outcome.Status) + (outcome.Reason.Length > 0 ? " · " + outcome.Reason : "")));
+                    if (outcome.Status is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings))
+                        break;
+                }
+            }
+
+            // La Rinomina in fondo, in una volta sola: i nomi si calcolano su tutti gli episodi del giro
+            cancellationToken.ThrowIfCancellationRequested();
+            List<ProjectRenameEntry> entries;
+            List<ProjectElement> batch;
+            lock (this._lock)
+            {
+                if (!steps.Contains(ProjectStepKind.Rename))
+                    return;
+                List<ProjectElement> elements = this._project.Elements.Where(element => element.Included && !IsExcluded(element)).ToList();
+                batch = elements.Where(element => element.FindState(ProjectStepKind.Assembly, "")?.Status == ProjectStepStatus.Done &&
+                    steps.TakeWhile(step => step != ProjectStepKind.Rename).All(step => element.StateOf(step, "").Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings) &&
+                    element.StateOf(ProjectStepKind.Rename, "").Status is ProjectStepStatus.Pending or ProjectStepStatus.Superseded).ToList();
+                if (batch.Count == 0)
+                    return;
+                foreach (ProjectElement element in batch)
+                    element.SetState(ProjectStepKind.Rename, "", ProjectStepStatus.Running, "");
+                entries = elements.Select(element =>
+                {
+                    ProjectPiece result = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Result);
+                    string planned = files.Find(item => item.Element == element)?.Path ?? "";
+                    return new ProjectRenameEntry(element, planned, result != null && File.Exists(result.Path) ? result.Path : "");
+                }).ToList();
+            }
+            this._changed();
+
+            Dictionary<ProjectElement, ProjectFinishingOutcome> outcomes = finishing.Rename(this._project.Rename, this._project.Catalog, entries, batch, cancellationToken);
+            lock (this._lock)
+            {
+                foreach ((ProjectElement element, ProjectFinishingOutcome outcome) in outcomes)
+                {
+                    ProjectPiece result = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Result);
+                    if (result != null && outcome.ResultPath.Length > 0)
+                        result.Path = outcome.ResultPath;
+                    StampResult(element);
+                    element.SetState(ProjectStepKind.Rename, "", outcome.Status, outcome.Reason);
+                }
+            }
+            this._changed();
+            this._log(AppText.Count("toolbox.project.renameLog", outcomes.Values.Count(outcome => outcome.Status == ProjectStepStatus.Done)));
+            foreach ((ProjectElement element, ProjectFinishingOutcome outcome) in outcomes.Where(item => item.Value.Status is not (ProjectStepStatus.Done or ProjectStepStatus.Pending)))
+                this._log(AppText.F("toolbox.project.finalStepLog", AppText.T("web.toolbox.project.stepName." + ProjectStepKind.Rename), this.ElementLabel(element),
+                    AppText.T("web.toolbox.project.status." + outcome.Status) + (outcome.Reason.Length > 0 ? " · " + outcome.Reason : "")));
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        /// <summary>
+        /// Rifiniture attive del Project, nell'ordine fisso: Catalogo, Preset, Rinomina. Da chiamare sotto il lock
+        /// </summary>
+        /// <returns>Passi attivi</returns>
+        private List<ProjectStepKind> FinishingSteps()
+        {
+            List<ProjectStepKind> steps = new List<ProjectStepKind>();
+            if (this._project.CatalogEnabled)
+                steps.Add(ProjectStepKind.Catalog);
+            if (this._project.PresetEnabled)
+                steps.Add(ProjectStepKind.Preset);
+            if (this._project.RenameEnabled)
+                steps.Add(ProjectStepKind.Rename);
+            return steps;
+        }
+
+        /// <summary>
+        /// Rimette in attesa Assemblaggio e rifiniture di un episodio: il file risultato va riscritto. Da chiamare sotto il lock
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        private static void SupersedeResult(ProjectElement element)
+        {
+            foreach (ProjectStepState state in element.States.Where(item => IsResultStep(item.Step)))
+            {
+                state.Status = ProjectStepStatus.Pending;
+                state.Reason = "";
+                state.UpdatedAt = DateTimeOffset.Now;
+            }
+        }
+
+        /// <summary>
+        /// True se il file di un pezzo è quello scritto: stessa dimensione e stessa data
+        /// </summary>
+        /// <param name="piece">Pezzo, null se manca</param>
+        /// <returns>True con il file intatto</returns>
+        private static bool IsIntact(ProjectPiece piece)
+        {
+            FileInfo file = piece != null ? new FileInfo(piece.Path) : null;
+            return file != null && file.Exists && file.Length == piece.Size && new DateTimeOffset(file.LastWriteTimeUtc) == piece.ModifiedAt;
+        }
+
+        /// <summary>
+        /// Riprende dimensione e data del file risultato dopo una rifinitura sul posto, così alla riapertura resta fatto. Da chiamare
+        /// sotto il lock
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        private static void StampResult(ProjectElement element)
+        {
+            ProjectPiece result = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Result);
+            FileInfo file = result != null ? new FileInfo(result.Path) : null;
+            if (file == null || !file.Exists)
+                return;
+            result.Size = file.Length;
+            result.ModifiedAt = new DateTimeOffset(file.LastWriteTimeUtc);
         }
 
         /// <summary>
@@ -1721,6 +2042,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                         if (stuckState.Step is ProjectStepKind.Extraction or ProjectStepKind.Translation)
                             return AppText.F("toolbox.project.waitingSubtitle", this.ElementLabel(element), this._project.Rows.Find(row => row.Id == stuckState.RowId)?.Language ?? "",
                                 stuckState.Reason);
+                        if (IsResultStep(stuckState.Step))
+                            return AppText.F("toolbox.project.waitingStep", this.ElementLabel(element), AppText.T("web.toolbox.project.stepName." + stuckState.Step), stuckState.Reason);
                         return AppText.F(stuckState.Status == ProjectStepStatus.WaitingForUser && stuckState.Step == ProjectStepKind.Synchronization &&
                             element.MatchOf(stuckState.InputId) is { LangPath.Length: > 0 } ? "toolbox.project.waitingEditMap" : "toolbox.project.waitingReason",
                             this.ElementLabel(element), stuckState.Reason);

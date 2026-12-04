@@ -5,6 +5,7 @@ using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -446,6 +447,27 @@ namespace RemuxForge.Core.Media.Mkv
             AddLanguageArguments(mkvArgs, req);
             AddExternalSubtitleArguments(mkvArgs, req);
             return mkvArgs;
+        }
+
+        /// <summary>
+        /// Tracce d'origine del file audio e sottotitoli di un Lang, nell'ordine in cui mkvmerge le scrive con gli argomenti di
+        /// BuildLanguageMediaArguments: prima gli audio, poi i sottotitoli, ciascun tipo nell'ordine degli input. Fra gli audio quelli
+        /// presi dal file Lang per ID e poi i convertiti; fra i sottotitoli quelli presi dal file Lang per ID, gli elaborati e gli
+        /// esterni. Un esterno ha l'ID negativo del record, -(i+1) per l'i-esimo sottotitolo esterno
+        /// </summary>
+        /// <param name="req">Parametri del mux</param>
+        /// <returns>Traccia d'origine di ogni traccia del file, per posizione</returns>
+        public static List<TrackInfo> LanguageMediaTracks(MergeRequest req)
+        {
+            bool hasConvertedLang = req.ConvertedLangTracks != null && req.ConvertedLangTracks.Count > 0;
+            bool hasProcessedSubs = req.ProcessedLangSubTracks != null && req.ProcessedLangSubTracks.Count > 0;
+            List<TrackInfo> converted = req.LangAudioTracks.Where(track => hasConvertedLang && req.ConvertedLangTracks.ContainsKey(track.Id)).ToList();
+            List<TrackInfo> processed = req.LangSubTracks.Where(track => hasProcessedSubs && req.ProcessedLangSubTracks.ContainsKey(track.Id)).ToList();
+            List<TrackInfo> tracks = req.LangAudioTracks.Except(converted).Concat(req.LangSubTracks.Except(processed)).OrderBy(track => track.Id).ToList();
+            tracks.AddRange(converted);
+            tracks.AddRange(processed);
+            tracks.AddRange(req.ExternalSubtitles.Select(external => external.Track));
+            return tracks.OrderBy(track => track.Type == "audio" ? 0 : 1).ToList();
         }
 
         /// <summary>

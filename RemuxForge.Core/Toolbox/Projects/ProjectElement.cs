@@ -290,6 +290,32 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         public ProjectPieceState State { get; set; }
 
+        /// <summary>
+        /// Origine di ogni traccia del file audio e sottotitoli di una Lang, per posizione: l'indice è l'ID della traccia nel pezzo
+        /// </summary>
+        public List<ProjectPieceTrack> Tracks { get; set; } = new List<ProjectPieceTrack>();
+
+        #endregion
+    }
+
+    /// <summary>
+    /// Origine di una traccia del file audio e sottotitoli di una Lang: una traccia del file Lang oppure il tradotto di una riga
+    /// «traduci»
+    /// </summary>
+    public class ProjectPieceTrack
+    {
+        #region Proprietà
+
+        /// <summary>
+        /// ID della traccia nel file Lang, -1 per il tradotto
+        /// </summary>
+        public int TrackId { get; set; }
+
+        /// <summary>
+        /// Riga «traduci» del tradotto, vuota per una traccia del file Lang
+        /// </summary>
+        public string RowId { get; set; } = "";
+
         #endregion
     }
 

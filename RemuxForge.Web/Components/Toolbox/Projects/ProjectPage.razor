@@ -70,7 +70,9 @@
         @* Definizione del Project aperto: cosa è, da dove, abbinamenti, titolo *@
         Project project = Orchestrator.CurrentProject;
         bool busy = Orchestrator.IsBusy;
-        ProjectPreparation preparation = Orchestrator.CurrentPreparation;
+        // Dopo «Avvia» la Definizione non cambia più
+        bool frozen = busy || project.RunState != ProjectRunState.NotStarted;
+        ProjectRun projectRun = Orchestrator.CurrentRun;
         <div class="rf-translation-body">
             @* Vista d'esecuzione: interruttori AUTO e, a giro avviato, gli episodi con lo stato di ogni input *@
             <div class="rf-project-section">
@@ -89,12 +91,15 @@
                     </div>
                 </div>
             </div>
-            @if (project.RunState != ProjectRunState.NotStarted && preparation != null)
+            @if (project.RunState != ProjectRunState.NotStarted && projectRun != null)
             {
-                // Ogni colonna «Traduci» prende spazio a episodio e Lang
+                // Source, Assemblaggio, ogni colonna «Traduci» e ogni rifinitura hanno la loro quota; il resto va a episodio e Lang
                 List<ProjectResultRow> translationRows = TranslationRows(project);
-                int episodeShare = (project.Langs.Count > 1 ? 24 : 36) - 5 * translationRows.Count;
-                int langShare = 44 - 9 * translationRows.Count;
+                List<ProjectStepKind> finishingSteps = new[] { ProjectStepKind.Catalog, ProjectStepKind.Preset, ProjectStepKind.Rename }
+                    .Where(step => project.Elements.Exists(element => element.FindState(step, "") != null)).ToList();
+                int rest = 96 - 10 - 9 - 11 * translationRows.Count - 8 * finishingSteps.Count;
+                int episodeShare = rest * (project.Langs.Count > 1 ? 33 : 45) / 100;
+                int langShare = rest - episodeShare;
                 <RadzenDataGrid TItem="ProjectElement"
                                 Data="@project.Elements.Where(element => element.Included).ToList()"
                                 class="rf-data-grid rf-tool-grid rf-project-grid"
@@ -103,19 +108,20 @@
                                 AllowSorting="false"
                                 Density="Density.Compact"
                                 GridLines="DataGridGridLines.Horizontal"
-                                RowRender="@((RowRenderEventArgs<ProjectElement> args) => args.Attributes["class"] = ProjectPreparation.IsExcluded(args.Data) ? "rz-data-row rf-project-excluded" : "rz-data-row")">
+                                RowRender="@((RowRenderEventArgs<ProjectElement> args) => args.Attributes["class"] = ProjectRun.IsExcluded(args.Data) ? "rz-data-row rf-project-excluded" : "rz-data-row")">
                     <Columns>
                         <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="@(episodeShare + "%")">
                             <Template Context="element">
-                                @{ ProjectStepState stuck = ProjectPreparation.StuckState(element); }
-                                <span class="rf-project-episode" title="@element.SourcePath">@preparation.ElementLabel(element)</span>
+                                @{ ProjectStepState stuck = ProjectRun.StuckState(element); }
+                                <span class="rf-project-episode" title="@element.SourcePath">@projectRun.ElementLabel(element)</span>
                                 @if (stuck != null && stuck.Reason.Length > 0)
                                 {
-                                    <span class="@(stuck.Status == ProjectStepStatus.Error ? "rf-project-wait rf-translation-rejected" : "rf-project-wait")">@AppText.F("web.toolbox.project.stepReason", project.InputLabel(stuck.InputId), stuck.Reason)</span>
+                                    <span class="@(stuck.Status == ProjectStepStatus.Error ? "rf-project-wait rf-translation-rejected" : "rf-project-wait")">@AppText.F("web.toolbox.project.stepReason",
+                                        ProjectRun.IsResultStep(stuck.Step) ? AppText.T("web.toolbox.project.stepName." + stuck.Step) : project.InputLabel(stuck.InputId), stuck.Reason)</span>
                                 }
                             </Template>
                         </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="ProjectElement" Title="Source" Width="16%">
+                        <RadzenDataGridColumn TItem="ProjectElement" Title="Source" Width="10%">
                             <Template Context="element">
                                 @{ ProjectStepState sourceState = element.FindState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID); }
                                 @if (sourceState == null)
@@ -157,7 +163,7 @@
                         }
                         @foreach (ProjectResultRow row in translationRows)
                         {
-                            <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.F("web.toolbox.project.columnTranslation", project.InputLabel(row.InputId), row.Language)" Width="14%">
+                            <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.F("web.toolbox.project.columnTranslation", project.InputLabel(row.InputId), row.Language)" Width="11%">
                                 <Template Context="element">
                                     @{
                                         // Finché il sottotitolo da tradurre non è estratto si vede l'estrazione
@@ -196,6 +202,47 @@
                                 </Template>
                             </RadzenDataGridColumn>
                         }
+                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.stepName.Assembly")" Width="9%">
+                            <Template Context="element">
+                                @{ ProjectStepState assembly = element.FindState(ProjectStepKind.Assembly, ""); }
+                                @if (assembly == null)
+                                {
+                                    <span class="rf-project-muted">—</span>
+                                }
+                                else
+                                {
+                                    @StatusBadge(assembly.Status)
+                                }
+                            </Template>
+                        </RadzenDataGridColumn>
+                        @foreach (ProjectStepKind step in finishingSteps)
+                        {
+                            <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.stepName." + step)" Width="8%">
+                                <Template Context="element">
+                                    @{ ProjectStepState finishing = element.FindState(step, ""); }
+                                    @if (finishing == null)
+                                    {
+                                        <span class="rf-project-muted">—</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="rf-project-you">
+                                            @StatusBadge(finishing.Status)
+                                            @if (finishing.Status == ProjectStepStatus.WaitingForUser && step == ProjectStepKind.Catalog)
+                                            {
+                                                <RadzenButton Text="@AppText.T("web.toolbox.project.matchAction")" Icon="travel_explore" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                              class="rf-project-open" Disabled="@busy" Click="@(() => OpenInterventionAsync(step))" />
+                                            }
+                                            else if (finishing.Status == ProjectStepStatus.WaitingForUser && step == ProjectStepKind.Rename)
+                                            {
+                                                <RadzenButton Text="@AppText.T("web.toolbox.project.conflictAction")" Icon="drive_file_rename_outline" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                              class="rf-project-open" Disabled="@busy" Click="@(() => OpenInterventionAsync(step))" />
+                                            }
+                                        </span>
+                                    }
+                                </Template>
+                            </RadzenDataGridColumn>
+                        }
                         <RadzenDataGridColumn TItem="ProjectElement" Width="3.5rem" TextAlign="TextAlign.Center">
                             <Template Context="element">
                                 <RadzenButton Icon="more_vert" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
@@ -211,12 +258,12 @@
                 <div class="rf-tool-options-row">
                     <div class="rf-tool-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.name")" Component="ProjectName" />
-                        <RadzenTextBox Name="ProjectName" class="rf-translation-name" Disabled="@busy" Value="@project.Name"
+                        <RadzenTextBox Name="ProjectName" class="rf-translation-name" Disabled="@frozen" Value="@project.Name"
                                        Change="@((string value) => Orchestrator.Update(item => item.Name = (value ?? "").Trim()))" />
                     </div>
                     <div class="rf-tool-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.kind")" Component="ProjectKind" />
-                        <RadzenDropDown TValue="ProjectKind" Name="ProjectKind" Data="@s_kinds" Disabled="@busy" Value="@project.Kind"
+                        <RadzenDropDown TValue="ProjectKind" Name="ProjectKind" Data="@s_kinds" Disabled="@frozen" Value="@project.Kind"
                                         Change="@((object value) => Orchestrator.Update(item => item.Kind = (ProjectKind)value))">
                             <Template Context="kind">@KindLabel((ProjectKind)kind)</Template>
                             <ValueTemplate Context="kind">@KindLabel((ProjectKind)kind)</ValueTemplate>
@@ -226,35 +273,35 @@
                 <div class="rf-tool-options-row">
                     <div class="rf-tool-field rf-translation-context">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.aiContext")" Component="ProjectAiContext" />
-                        <RadzenTextArea Name="ProjectAiContext" Rows="2" Disabled="@busy" Value="@project.AiContext"
+                        <RadzenTextArea Name="ProjectAiContext" Rows="2" Disabled="@frozen" Value="@project.AiContext"
                                         Change="@((string value) => Orchestrator.Update(item => item.AiContext = value ?? ""))" />
                     </div>
                 </div>
                 <div class="rf-tool-options-row">
                     <div class="rf-tool-field rf-tool-path-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.remux.label.source")" Component="ProjectSource" />
-                        <RadzenTextBox Name="ProjectSource" class="rf-tool-path-input" Disabled="@busy" Value="@project.SourcePath"
+                        <RadzenTextBox Name="ProjectSource" class="rf-tool-path-input" Disabled="@frozen" Value="@project.SourcePath"
                                        Change="@((string value) => Orchestrator.Update(item => item.SourcePath = (value ?? "").Trim()))" />
-                        <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
+                        <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@frozen"
                                       title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@BrowseSourceAsync" />
                     </div>
                     <div class="rf-tool-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.remux.label.recursive")" Component="ProjectRecursive" />
-                        <RadzenSwitch Name="ProjectRecursive" Disabled="@busy" Value="@project.Recursive"
+                        <RadzenSwitch Name="ProjectRecursive" Disabled="@frozen" Value="@project.Recursive"
                                       Change="@((bool value) => Orchestrator.Update(item => item.Recursive = value))" />
                     </div>
                 </div>
                 <div class="rf-tool-options-row">
                     <div class="rf-tool-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.remux.label.matchPattern")" Component="ProjectPattern" />
-                        <RadzenTextBox Name="ProjectPattern" class="rf-project-pattern" Disabled="@busy" Value="@project.MatchPattern"
+                        <RadzenTextBox Name="ProjectPattern" class="rf-project-pattern" Disabled="@frozen" Value="@project.MatchPattern"
                                        Change="@((string value) => Orchestrator.Update(item => item.MatchPattern = value ?? ""))" />
                     </div>
                     <div class="rf-tool-field rf-tool-path-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.remux.label.destination")" Component="ProjectDestination" />
-                        <RadzenTextBox Name="ProjectDestination" class="rf-tool-path-input" Disabled="@busy" Value="@project.DestinationFolder"
+                        <RadzenTextBox Name="ProjectDestination" class="rf-tool-path-input" Disabled="@frozen" Value="@project.DestinationFolder"
                                        Change="@((string value) => Orchestrator.Update(item => item.DestinationFolder = (value ?? "").Trim()))" />
-                        <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
+                        <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@frozen"
                                       title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@BrowseDestinationAsync" />
                     </div>
                 </div>
@@ -262,7 +309,7 @@
 
             <div class="rf-project-section">
                 <span>@AppText.T("web.toolbox.project.langsTitle")</span>
-                <RadzenButton Text="@AppText.T("web.toolbox.project.addLang")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small" Disabled="@busy"
+                <RadzenButton Text="@AppText.T("web.toolbox.project.addLang")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small" Disabled="@frozen"
                               Click="@Orchestrator.AddLang" />
             </div>
             @if (project.Langs.Count > 0)
@@ -283,16 +330,16 @@
                         <RadzenDataGridColumn TItem="ProjectLang" Title="@AppText.T("web.remux.label.lang")" Width="80%">
                             <Template Context="lang">
                                 <div class="rf-project-inline">
-                                    <RadzenTextBox Disabled="@busy" Value="@lang.Path" aria-label="@AppText.T("web.remux.label.lang")"
+                                    <RadzenTextBox Disabled="@frozen" Value="@lang.Path" aria-label="@AppText.T("web.remux.label.lang")"
                                                    Change="@((string value) => Orchestrator.Update(item => SetLangPath(item, lang.Id, value)))" />
-                                    <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
+                                    <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@frozen"
                                                   title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@(() => BrowseLangAsync(lang))" />
                                 </div>
                             </Template>
                         </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ProjectLang" Width="6%" TextAlign="TextAlign.Right">
                             <Template Context="lang">
-                                <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="@busy"
+                                <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="@frozen"
                                               Click="@(() => Orchestrator.RemoveLang(lang.Id))"
                                               title="@AppText.T("web.toolbox.project.removeLang")" aria-label="@AppText.T("web.toolbox.project.removeLang")" />
                             </Template>
@@ -307,7 +354,7 @@
             <div class="rf-project-section">
                 <span>@AppText.T("web.toolbox.project.matchesTitle")</span>
                 <span class="rf-project-muted rf-project-path">@AppText.F("web.toolbox.project.pairsSummary", project.Elements.Count, matched, project.Elements.Count - matched)</span>
-                <RadzenButton Text="@AppText.T("web.toolbox.project.refresh")" Icon="refresh" Variant="Variant.Outlined" Size="ButtonSize.Small" Disabled="@busy" Click="@Refresh" />
+                <RadzenButton Text="@AppText.T("web.toolbox.project.refresh")" Icon="refresh" Variant="Variant.Outlined" Size="ButtonSize.Small" Disabled="@frozen" Click="@Refresh" />
             </div>
             @if (project.Elements.Count > 0)
             {
@@ -326,12 +373,12 @@
                     <Columns>
                         <RadzenDataGridColumn TItem="ProjectElement" Width="4%" TextAlign="TextAlign.Center">
                             <HeaderTemplate>
-                                <RadzenCheckBox TValue="bool?" Value="@(included == 0 ? false : included == project.Elements.Count ? true : null)" Disabled="@busy"
+                                <RadzenCheckBox TValue="bool?" Value="@(included == 0 ? false : included == project.Elements.Count ? true : null)" Disabled="@frozen"
                                                 AriaLabel="@AppText.T("web.toolbox.project.includeAll")"
                                                 Change="@((bool? value) => Orchestrator.SetAllIncluded(included < project.Elements.Count))" />
                             </HeaderTemplate>
                             <Template Context="element">
-                                <RadzenCheckBox TValue="bool" Value="@element.Included" Disabled="@busy"
+                                <RadzenCheckBox TValue="bool" Value="@element.Included" Disabled="@frozen"
                                                 AriaLabel="@AppText.F("web.toolbox.project.includeEpisode", Path.GetFileName(element.SourcePath))"
                                                 Change="@((bool value) => Orchestrator.SetIncluded(element.Id, value))" />
                             </Template>
@@ -369,7 +416,7 @@
                                         }
                                     }
                                     <RadzenDropDown TValue="string" Data="@rowChoices" TextProperty="Name" ValueProperty="Path"
-                                                    Value="@(matchPath.Length > 0 ? matchPath : null)" Disabled="@busy" AllowFiltering="true"
+                                                    Value="@(matchPath.Length > 0 ? matchPath : null)" Disabled="@frozen" AllowFiltering="true"
                                                     FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Placeholder="@AppText.T("web.common.choose")" Style="width:100%"
                                                     AriaLabel="@AppText.F("web.toolbox.project.chooseLang", Path.GetFileName(element.SourcePath))"
                                                     Change="@((object value) => Orchestrator.SetManualMatch(element.Id, lang.Id, value as string))">
@@ -406,14 +453,14 @@
             }
             @if (inventory != null && inventory.Complete && inventory.EpisodeCount > 0)
             {
-                <ProjectResultComponent Project="@project" Inventory="@inventory" Disabled="@busy" />
+                <ProjectResultComponent Project="@project" Inventory="@inventory" Disabled="@frozen" />
             }
 
             <div class="rf-tool-options">
                 <div class="rf-tool-options-row">
                     <div class="rf-tool-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.reencode")" Component="ProjectReencode" />
-                        <RadzenSwitch Name="ProjectReencode" Disabled="@busy" Value="@project.Reencode"
+                        <RadzenSwitch Name="ProjectReencode" Disabled="@frozen" Value="@project.Reencode"
                                       Change="@((bool value) => Orchestrator.Update(item => item.Reencode = value))" />
                     </div>
                     @if (project.Reencode)
@@ -425,7 +472,7 @@
                             profiles.Insert(0, project.EncodingProfileName);
                         <div class="rf-tool-field">
                             <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.encodingProfile")" Component="ProjectEncodingProfile" />
-                            <RadzenDropDown TValue="string" Name="ProjectEncodingProfile" Data="@profiles" Disabled="@busy"
+                            <RadzenDropDown TValue="string" Name="ProjectEncodingProfile" Data="@profiles" Disabled="@frozen"
                                             Value="@(project.EncodingProfileName.Length > 0 ? project.EncodingProfileName : null)" Placeholder="@AppText.T("web.common.choose")"
                                             class="@(profileMissing ? "rf-project-profile rf-project-invalid" : "rf-project-profile")"
                                             Change="@((object value) => Orchestrator.Update(item => item.EncodingProfileName = value as string ?? ""))" />
@@ -436,17 +483,17 @@
                     <span class="rf-tool-label">@AppText.T("web.toolbox.project.finishingTitle")</span>
                     <div class="rf-tool-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.finishingCatalog")" Component="ProjectCatalogEnabled" />
-                        <RadzenSwitch Name="ProjectCatalogEnabled" Disabled="@busy" Value="@project.CatalogEnabled"
+                        <RadzenSwitch Name="ProjectCatalogEnabled" Disabled="@frozen" Value="@project.CatalogEnabled"
                                       Change="@((bool value) => Orchestrator.Update(item => item.CatalogEnabled = value))" />
                     </div>
                     <div class="rf-tool-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.finishingPreset")" Component="ProjectPresetEnabled" />
-                        <RadzenSwitch Name="ProjectPresetEnabled" Disabled="@busy" Value="@project.PresetEnabled"
+                        <RadzenSwitch Name="ProjectPresetEnabled" Disabled="@frozen" Value="@project.PresetEnabled"
                                       Change="@((bool value) => Orchestrator.Update(item => item.PresetEnabled = value))" />
                     </div>
                     <div class="rf-tool-field">
                         <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.project.finishingRename")" Component="ProjectRenameEnabled" />
-                        <RadzenSwitch Name="ProjectRenameEnabled" Disabled="@busy" Value="@project.RenameEnabled"
+                        <RadzenSwitch Name="ProjectRenameEnabled" Disabled="@frozen" Value="@project.RenameEnabled"
                                       Change="@((bool value) => Orchestrator.Update(item => item.RenameEnabled = value))" />
                     </div>
                 </div>
@@ -454,7 +501,7 @@
 
             @if (project.IsTitleRequired())
             {
-                <ProjectCatalogComponent @key="project.Id" Project="@project" Disabled="@busy" />
+                <ProjectCatalogComponent @key="project.Id" Project="@project" Disabled="@frozen" />
             }
 
             @foreach (ProjectPanelContext panel in _panels.Panels())
@@ -547,7 +594,7 @@
         {
             // Con la traduzione in pausa il giro riprende da lei; con il glossario da approvare si parte dalla Traduzione
             commands.Add(new UiCommandDefinition(AppText.T(this.Orchestrator.TranslationPaused ? "web.toolbox.project.resume" : "web.toolbox.project.proceed"), "F10", "play_arrow",
-                allSurfaces, UiCommandMenuSection.Actions, busy || this.Orchestrator.CurrentPreparation.GlossaryPending, () => this.NotifyRefusal(this.Orchestrator.Proceed()))
+                allSurfaces, UiCommandMenuSection.Actions, busy || this.Orchestrator.CurrentRun.GlossaryPending, () => this.NotifyRefusal(this.Orchestrator.Proceed()))
             {
                 ToolbarOrder = 10
             });
@@ -585,7 +632,8 @@
         this.Orchestrator.OnRecordsChanged += this.HandleRecordsChanged;
         this.Orchestrator.OnRefreshCompleted += this.HandleRefreshCompleted;
         this.Orchestrator.RunNotice += this.HandleRunNotice;
-        this._panels = new ProjectPanelSet(() => this.Orchestrator.CurrentProject, () => this.Orchestrator.Inventory, this.Orchestrator.Update, () => this.Orchestrator.IsBusy);
+        this._panels = new ProjectPanelSet(() => this.Orchestrator.CurrentProject, () => this.Orchestrator.Inventory, this.Orchestrator.Update,
+            () => this.Orchestrator.IsBusy || this.Orchestrator.CurrentProject?.RunState is not (null or ProjectRunState.NotStarted));
         this.ReloadProjects();
     }
 
@@ -657,18 +705,18 @@
 
     /// <summary>
     /// Menu dell'episodio: EditMap e Delay di ogni Lang secondo la sua sincronizzazione, il lavoro di ogni riga «traduci» nella Traduzione,
-    /// «Ripeti», inclusione ed esclusione
+    /// «Ripeti», «Riprova» della rifinitura ferma, inclusione ed esclusione
     /// </summary>
     /// <param name="args">Clic sul pulsante</param>
     /// <param name="element">Episodio</param>
     private void OpenRowMenu(MouseEventArgs args, ProjectElement element)
     {
         Project project = this.Orchestrator.CurrentProject;
-        ProjectPreparation preparation = this.Orchestrator.CurrentPreparation;
-        if (project == null || preparation == null)
+        ProjectRun projectRun = this.Orchestrator.CurrentRun;
+        if (project == null || projectRun == null)
             return;
         bool busy = this.Orchestrator.IsBusy;
-        bool excluded = ProjectPreparation.IsExcluded(element);
+        bool excluded = ProjectRun.IsExcluded(element);
         List<ContextMenuItem> items = new List<ContextMenuItem>();
         List<Action> actions = new List<Action>();
         void Add(string text, string icon, bool disabled, Action action)
@@ -676,7 +724,7 @@
             items.Add(new ContextMenuItem { Text = text, Icon = icon, Value = actions.Count, Disabled = disabled });
             actions.Add(action);
         }
-        List<ProjectLang> langs = preparation.LangsOf(element);
+        List<ProjectLang> langs = projectRun.LangsOf(element);
         foreach (ProjectLang lang in langs)
         {
             // Con più Lang ogni voce dice la sua
@@ -705,7 +753,18 @@
             Add(AppText.T("web.toolbox.project.openInTranslation") + suffix, "translate", busy || row.Translation.TaskId.Length == 0 ||
                 !element.Pieces.Exists(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id), () => this.Orchestrator.OpenTranslation(element.Id, row.Id));
         }
-        Add(AppText.T("web.toolbox.project.repeat"), "replay", busy || excluded, () => this.NotifyRefusal(this.Orchestrator.Retry(element.Id)));
+        Add(AppText.T("web.toolbox.project.repeat"), "replay", busy || excluded, () => _ = this.InvokeAsync(async () =>
+        {
+            // Un episodio assemblato riscrive il suo file risultato: chiede conferma come la card Remux sugli episodi completati
+            if (element.FindState(ProjectStepKind.Assembly, "")?.Status == ProjectStepStatus.Done && !await AppDialogs.ConfirmAsync(this.DialogService,
+                    AppText.T("web.toolbox.project.repeat"), AppText.T("web.remux.rewriteDoneConfirm"), AppText.T("web.common.ok"), AppText.T("web.common.cancel")))
+                return;
+            this.NotifyRefusal(this.Orchestrator.Retry(element.Id));
+        }));
+        ProjectStepState stuck = ProjectRun.StuckState(element);
+        if (stuck != null && stuck.Step is ProjectStepKind.Catalog or ProjectStepKind.Preset or ProjectStepKind.Rename)
+            Add(AppText.F("web.toolbox.project.retryStep", AppText.T("web.toolbox.project.stepName." + stuck.Step)), "refresh", busy || excluded,
+                () => this.NotifyRefusal(this.Orchestrator.RetryFinishing(element.Id, stuck.Step)));
         if (excluded)
             Add(AppText.T("web.toolbox.project.include"), "add_circle_outline", busy, () => this.Orchestrator.IncludeElement(element.Id));
         Add(AppText.T("web.toolbox.project.exclude"), "remove_circle_outline", busy || excluded, () => this.Orchestrator.ExcludeElement(element.Id));
@@ -743,6 +802,17 @@
             else if (choice.Value is 2)
                 this.Orchestrator.ExcludeElement(element.Id);
         });
+    }
+
+    /// <summary>
+    /// Intervento su un episodio fermo nella rifinitura: abbinamento al catalogo o pila della rinomina nel loro dialog
+    /// </summary>
+    /// <param name="step">Rifinitura ferma</param>
+    private async Task OpenInterventionAsync(ProjectStepKind step)
+    {
+        Dictionary<string, object> parameters = new Dictionary<string, object> { { nameof(ProjectInterventionDialogComponent.Step), step } };
+        await AppDialogs.OpenAsync<ProjectInterventionDialogComponent>(this.DialogService, AppText.T("web.toolbox.project.stepName." + step), parameters,
+            AppDialogs.CreateOptions(AppDialogs.WIDTH_WIDE, null, this.JsModule), this.JsModule);
     }
 
     /// <summary>

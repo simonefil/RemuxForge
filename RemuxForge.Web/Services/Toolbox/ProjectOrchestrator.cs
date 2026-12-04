@@ -1,6 +1,7 @@
 using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media;
+using RemuxForge.Core.MediaCatalog;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
 using RemuxForge.Core.Toolbox.Projects;
@@ -17,7 +18,7 @@ namespace RemuxForge.Web.Services.Toolbox
 {
     /// <summary>
     /// Orchestratore della card Project: elenco dei Project salvati, Project aperto e suo salvataggio, lettura di file e tracce della
-    /// Definizione, giro della Preparazione e ospite dell'editor EditMap sui suoi record. Ogni modifica del Project aperto si salva subito
+    /// Definizione, giro e ospite dell'editor EditMap sui suoi record. Ogni modifica del Project aperto si salva subito
     /// </summary>
     public sealed class ProjectOrchestrator : ToolboxOrchestratorBase, IEditMapEditorHost, IMediaSourceResolver
     {
@@ -48,6 +49,11 @@ namespace RemuxForge.Web.Services.Toolbox
         private readonly SubtitleTranslationOrchestrator _translation;
 
         /// <summary>
+        /// Scaricamento della copertina del catalogo per la rifinitura
+        /// </summary>
+        private readonly MediaCatalogImageDownloader _downloader;
+
+        /// <summary>
         /// Lavori di traduzione del giro nella card Traduzione
         /// </summary>
         private readonly ProjectTranslator _translator;
@@ -73,9 +79,9 @@ namespace RemuxForge.Web.Services.Toolbox
         private ProjectInventory _inventory;
 
         /// <summary>
-        /// Preparazione del Project aperto, con i record di sincronizzazione; null con l'elenco
+        /// Giro del Project aperto, con i record di sincronizzazione; null con l'elenco
         /// </summary>
-        private ProjectPreparation _preparation;
+        private ProjectRun _run;
 
         /// <summary>
         /// Sessioni aperte dall'editor EditMap sui record del Project
@@ -115,16 +121,17 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         /// <param name="store">Project salvati</param>
         /// <param name="translation">Card Traduzione</param>
-        public ProjectOrchestrator(ProjectStore store, SubtitleTranslationOrchestrator translation) : base(TEXT_PREFIX)
+        public ProjectOrchestrator(ProjectStore store, SubtitleTranslationOrchestrator translation, MediaCatalogImageDownloader downloader) : base(TEXT_PREFIX)
         {
             this._store = store;
             this._translation = translation;
+            this._downloader = downloader;
             this._translator = new ProjectTranslator(translation, this.AppendLog);
             this._project = null;
             this._langFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             this._reading = null;
             this._inventory = null;
-            this._preparation = null;
+            this._run = null;
             this._editorSessions = new Dictionary<Guid, EditorMediaSession>();
             this._translation.OnRecordsChanged += this.HandleTranslationChanged;
         }
@@ -194,7 +201,7 @@ namespace RemuxForge.Web.Services.Toolbox
             this.NotifyRecordsChanged();
             // Un giro avviato riprende alla riapertura: le sincronizzazioni perse con la chiusura si rifanno
             if (project.RunState != ProjectRunState.NotStarted)
-                this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Resume(cancellation)));
+                this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.Resume(cancellation)));
             return "";
         }
 
@@ -376,6 +383,8 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
+            if (project.RunState != ProjectRunState.NotStarted)
+                return AppText.T(TEXT_PREFIX + ".definitionLocked");
             bool sourceFile = File.Exists(project.SourcePath);
             if (!sourceFile && !Directory.Exists(project.SourcePath))
                 return AppText.T(TEXT_PREFIX + ".sourceMissing");
@@ -424,7 +433,8 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// «Avvia»: sincronizza tutti gli episodi inclusi, poi si ferma prima dei pezzi o li scrive con AUTO remux
+        /// «Avvia»: sincronizza tutti gli episodi inclusi, poi si ferma prima dei pezzi o, con AUTO remux, scrive i pezzi, assembla e
+        /// rifinisce. Da qui la Definizione non cambia più
         /// </summary>
         /// <returns>Motivo per cui il giro non parte, vuoto se è partito</returns>
         public string StartRun()
@@ -434,11 +444,11 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 project = this._project;
-                error = project == null ? AppText.T(TEXT_PREFIX + ".noProject") : ProjectPreparation.StartError(project, this._inventory);
+                error = project == null ? AppText.T(TEXT_PREFIX + ".noProject") : ProjectRun.StartError(project, this._inventory);
             }
             if (error.Length > 0)
                 return error;
-            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Start(cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.Start(cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -452,9 +462,9 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            if (this.CurrentPreparation.GlossaryPending)
+            if (this.CurrentRun.GlossaryPending)
                 return AppText.T(TEXT_PREFIX + ".glossaryFirst");
-            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Proceed(cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.Proceed(cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -468,7 +478,22 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.Retry(elementId, cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.Retry(elementId, cancellation)));
+            return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
+        }
+
+        /// <summary>
+        /// «Riprova» di una rifinitura ferma su un episodio
+        /// </summary>
+        /// <param name="elementId">Episodio</param>
+        /// <param name="step">Rifinitura ferma</param>
+        /// <returns>Motivo per cui non parte, vuoto se è partita</returns>
+        public string RetryFinishing(string elementId, ProjectStepKind step)
+        {
+            Project project = this.CurrentProject;
+            if (project == null)
+                return AppText.T(TEXT_PREFIX + ".noProject");
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.RetryFinishing(elementId, step, cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -483,7 +508,7 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.RetryExtraction(elementId, rowId, cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.RetryExtraction(elementId, rowId, cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -498,7 +523,7 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            bool started = this.TryRunExclusive(() => this.RunPreparation(project, (preparation, cancellation) => preparation.ProceedWithoutSubtitle(elementId, rowId, cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.ProceedWithoutSubtitle(elementId, rowId, cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -540,7 +565,7 @@ namespace RemuxForge.Web.Services.Toolbox
         public void ExcludeElement(string elementId)
         {
             if (!this.IsBusy)
-                this.CurrentPreparation?.Exclude(elementId);
+                this.CurrentRun?.Exclude(elementId);
         }
 
         /// <summary>
@@ -550,7 +575,7 @@ namespace RemuxForge.Web.Services.Toolbox
         public void IncludeElement(string elementId)
         {
             if (!this.IsBusy)
-                this.CurrentPreparation?.Include(elementId);
+                this.CurrentRun?.Include(elementId);
         }
 
         /// <summary>
@@ -598,13 +623,13 @@ namespace RemuxForge.Web.Services.Toolbox
         public string UpdateDelay(string elementId, string langId, int audioDelayMs, int subDelayMs)
         {
             Project project = this.CurrentProject;
-            ProjectPreparation preparation = this.CurrentPreparation;
-            if (project == null || preparation == null)
+            ProjectRun projectRun = this.CurrentRun;
+            if (project == null || projectRun == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
             if (this.IsBusy)
                 return AppText.T(TEXT_PREFIX + ".busy");
-            if (preparation.UpdateDelay(elementId, langId, audioDelayMs, subDelayMs))
-                this.TryRunExclusive(() => this.RunPreparation(project, (current, cancellation) => current.RedoPieces(elementId, langId, cancellation)));
+            if (projectRun.UpdateDelay(elementId, langId, audioDelayMs, subDelayMs))
+                this.TryRunExclusive(() => this.RunExclusiveStep(project, (current, cancellation) => current.RedoPieces(elementId, langId, cancellation)));
             return "";
         }
 
@@ -615,10 +640,10 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <param name="langId">Lang</param>
         public void OpenEditMap(string elementId, string langId)
         {
-            ProjectPreparation preparation = this.CurrentPreparation;
-            int index = preparation != null ? preparation.IndexOf(elementId, langId) : -1;
-            FileProcessingRecord record = preparation?.RecordAt(index);
-            Options options = preparation?.OptionsOf(langId);
+            ProjectRun projectRun = this.CurrentRun;
+            int index = projectRun != null ? projectRun.IndexOf(elementId, langId) : -1;
+            FileProcessingRecord record = projectRun?.RecordAt(index);
+            Options options = projectRun?.OptionsOf(langId);
             if (record == null || options == null || this.IsBusy)
                 return;
             bool verificationOnly = options.FrameSync && !options.DeepAnalysis;
@@ -626,15 +651,15 @@ namespace RemuxForge.Web.Services.Toolbox
             this.EditMapRequested?.Invoke(new EditMapEditorRequest(this, index, record, options, verificationOnly, request =>
             {
                 Project project = this.CurrentProject;
-                ProjectPreparation current = this.CurrentPreparation;
-                if (project == null || current != preparation)
+                ProjectRun current = this.CurrentRun;
+                if (project == null || current != projectRun)
                     return AppText.T("web.editMap.recordChanged");
                 if (this.IsBusy)
                     return AppText.T("web.editMap.busyPendingNotEditable");
-                string error = preparation.UpdateEditMap(elementId, langId, request.Map, request.SourceDurationMs, request.LanguageDurationMs, request.SourceTailToleranceMs,
+                string error = projectRun.UpdateEditMap(elementId, langId, request.Map, request.SourceDurationMs, request.LanguageDurationMs, request.SourceTailToleranceMs,
                     out bool redo);
                 if (error.Length == 0 && redo)
-                    this.TryRunExclusive(() => this.RunPreparation(project, (running, cancellation) => running.RedoPieces(elementId, langId, cancellation)));
+                    this.TryRunExclusive(() => this.RunExclusiveStep(project, (running, cancellation) => running.RedoPieces(elementId, langId, cancellation)));
                 return error;
             }));
         }
@@ -647,7 +672,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Record, null se la Lang non è stata sincronizzata da quando il Project è aperto</returns>
         public FileProcessingRecord RecordOf(string elementId, string langId)
         {
-            return this.CurrentPreparation?.RecordOf(elementId, langId);
+            return this.CurrentRun?.RecordOf(elementId, langId);
         }
 
         /// <summary>
@@ -657,7 +682,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Percorso completo</returns>
         public string WorkRoot(Project project)
         {
-            return ProjectPreparation.WorkRoot(this._store.GetFolder(project.Id));
+            return ProjectRun.WorkRoot(this._store.GetFolder(project.Id));
         }
 
         /// <summary>
@@ -687,7 +712,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Record, null se l'indice non esiste</returns>
         public FileProcessingRecord GetRecord(int index)
         {
-            return this.CurrentPreparation?.RecordAt(index);
+            return this.CurrentRun?.RecordAt(index);
         }
 
         /// <summary>
@@ -698,14 +723,14 @@ namespace RemuxForge.Web.Services.Toolbox
         public string GetEditorPreviewSignature(FileProcessingRecord record)
         {
             // Le opzioni sono quelle della Lang del record
-            ProjectPreparation preparation = this.CurrentPreparation;
+            ProjectRun projectRun = this.CurrentRun;
             string langId = "";
-            for (int index = 0; preparation != null && preparation.KeyAt(index, out _, out string key); index++)
+            for (int index = 0; projectRun != null && projectRun.KeyAt(index, out _, out string key); index++)
             {
-                if (object.ReferenceEquals(preparation.RecordAt(index), record))
+                if (object.ReferenceEquals(projectRun.RecordAt(index), record))
                     langId = key;
             }
-            return MergeOrchestrator.GetEditMapPreviewSignature(record, preparation?.OptionsOf(langId));
+            return MergeOrchestrator.GetEditMapPreviewSignature(record, projectRun?.OptionsOf(langId));
         }
 
         /// <summary>
@@ -809,11 +834,11 @@ namespace RemuxForge.Web.Services.Toolbox
             this._langFiles.Clear();
             this._reading = null;
             this._inventory = null;
-            this._preparation = null;
+            this._run = null;
             if (project != null)
             {
-                // Ogni cambio della Preparazione si salva e aggiorna la vista
-                this._preparation = new ProjectPreparation(project, this._store.GetFolder(project.Id), this.StateLock, this.AppendLog, () =>
+                // Ogni cambio del giro si salva e aggiorna la vista
+                this._run = new ProjectRun(project, this._store.GetFolder(project.Id), this.StateLock, this.AppendLog, () =>
                 {
                     lock (this.StateLock)
                     {
@@ -823,8 +848,8 @@ namespace RemuxForge.Web.Services.Toolbox
                         this._store.Save(project);
                     }
                     this.NotifyRecordsChanged();
-                }, this._translator);
-                this._preparation.Notice += (title, detail) => this.RunNotice?.Invoke(title, detail);
+                }, this._translator, this._downloader);
+                this._run.Notice += (title, detail) => this.RunNotice?.Invoke(title, detail);
             }
             lock (this._editorSessions)
             {
@@ -843,7 +868,7 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             this._inventory = this._reading != null ? ProjectInventory.Build(this._project, this._reading) : null;
             this._project.SyncRows(this._inventory);
-            this._preparation.Inventory = this._inventory;
+            this._run.Inventory = this._inventory;
         }
 
         /// <summary>
@@ -913,22 +938,22 @@ namespace RemuxForge.Web.Services.Toolbox
 
         /// <summary>
         /// Corpo di un'operazione del giro, nel thread dell'operazione: rilegge le tracce se il Project è stato appena aperto, poi lascia
-        /// lavorare la Preparazione
+        /// lavorare il giro
         /// </summary>
         /// <param name="project">Project aperto alla partenza</param>
-        /// <param name="body">Lavoro della Preparazione</param>
-        private void RunPreparation(Project project, Action<ProjectPreparation, CancellationToken> body)
+        /// <param name="body">Lavoro del giro</param>
+        private void RunExclusiveStep(Project project, Action<ProjectRun, CancellationToken> body)
         {
             this.SetBusy(true, AppText.T(TEXT_PREFIX + ".running"));
             try
             {
-                ProjectPreparation preparation;
+                ProjectRun projectRun;
                 List<string> files = null;
                 lock (this.StateLock)
                 {
                     if (this._project != project)
                         return;
-                    preparation = this._preparation;
+                    projectRun = this._run;
                     if (this._reading == null)
                         files = ProjectTrackReading.FilesOf(project.Elements);
                 }
@@ -947,7 +972,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     }
                     this.NotifyRecordsChanged();
                 }
-                body(preparation, this.OperationCancellationToken);
+                body(projectRun, this.OperationCancellationToken);
             }
             catch (Exception ex)
             {
@@ -990,9 +1015,9 @@ namespace RemuxForge.Web.Services.Toolbox
         private void HandleTranslationChanged()
         {
             TranslationTask task = this._translation.CurrentTask;
-            ProjectPreparation preparation = this.CurrentPreparation;
-            if (task != null && preparation != null && this.OwnsTranslation)
-                preparation.RefreshTranslation(task.Id);
+            ProjectRun projectRun = this.CurrentRun;
+            if (task != null && projectRun != null && this.OwnsTranslation)
+                projectRun.RefreshTranslation(task.Id);
         }
 
         #endregion
@@ -1038,15 +1063,15 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Preparazione del Project aperto, null con l'elenco
+        /// Giro del Project aperto, null con l'elenco
         /// </summary>
-        public ProjectPreparation CurrentPreparation
+        public ProjectRun CurrentRun
         {
             get
             {
                 lock (this.StateLock)
                 {
-                    return this._preparation;
+                    return this._run;
                 }
             }
         }

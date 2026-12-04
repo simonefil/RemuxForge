@@ -1,0 +1,224 @@
+using RemuxForge.Core.Configuration;
+using RemuxForge.Core.Infrastructure;
+using RemuxForge.Core.Localization;
+using RemuxForge.Core.Media.Mkv;
+using RemuxForge.Core.Models;
+using RemuxForge.Core.Pipeline;
+using RemuxForge.Core.Toolbox.Common;
+using RemuxForge.Core.Tools;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+
+namespace RemuxForge.Core.Toolbox.Projects
+{
+    /// <summary>
+    /// Assemblaggio del file di un episodio: un mux solo dal Source e dai pezzi della Preparazione, con le tracce, i nomi, i flag e
+    /// l'ordine del file atteso, i capitoli della riga Capitoli e, se chiesta, la ricodifica del video con il profilo per nome. Il
+    /// file si scrive nella destinazione, mai sopra il Source o un file Lang
+    /// </summary>
+    public sealed class ProjectAssembler
+    {
+        #region Variabili di classe
+
+        /// <summary>
+        /// Project assemblato
+        /// </summary>
+        private readonly Project _project;
+
+        /// <summary>
+        /// Lock dello stato del Project condiviso con chi lo mostra
+        /// </summary>
+        private readonly object _lock;
+
+        #endregion
+
+        #region Costruttore
+
+        /// <summary>
+        /// Costruttore
+        /// </summary>
+        /// <param name="project">Project</param>
+        /// <param name="stateLock">Lock dello stato del Project</param>
+        public ProjectAssembler(Project project, object stateLock)
+        {
+            this._project = project;
+            this._lock = stateLock;
+        }
+
+        #endregion
+
+        #region Metodi pubblici
+
+        /// <summary>
+        /// Scrive il file atteso di un episodio. Ogni traccia viene dal Source o dal pezzo che la porta, con lingua della traccia
+        /// (d'arrivo per un tradotto), nome e flag della sua riga; il tradotto lasciato con «Prosegui senza» non entra, ogni altra
+        /// traccia mancante ferma l'episodio. Il file prende il nome finale solo a lavoro finito
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <param name="expected">File atteso dell'episodio</param>
+        /// <param name="cancellationToken">Stop dell'utente: il file non prende il nome finale</param>
+        /// <returns>Errore, vuoto se il file è scritto</returns>
+        public string Assemble(ProjectElement element, ProjectExpectedFile expected, CancellationToken cancellationToken)
+        {
+            bool reencode;
+            string profileName;
+            string chapters;
+            List<(ProjectExpectedTrack Expected, string File, int TrackId, string Charset)> placed = new List<(ProjectExpectedTrack, string, int, string)>();
+            lock (this._lock)
+            {
+                reencode = this._project.Reencode;
+                profileName = this._project.EncodingProfileName;
+                if (reencode && AppSettingsService.Instance.GetProfile(profileName) == null)
+                    return AppText.F("toolbox.project.profileMissing", profileName);
+                string input = new[] { element.SourcePath }.Concat(element.Matches.Select(match => match.LangPath)).FirstOrDefault(path => PathIdentity.IsSame(path, expected.Path));
+                if (input != null)
+                    return AppText.F("toolbox.project.outputIsInput", Path.GetFileName(input));
+
+                foreach (ProjectExpectedTrack track in expected.Tracks)
+                {
+                    ProjectResultRow row = track.Row;
+                    if (row.Kind == ProjectRowKind.Translation && element.FindState(ProjectStepKind.Translation, row.InputId, row.Id)?.Status == ProjectStepStatus.Excluded)
+                        continue;
+                    ProjectPiece piece;
+                    if (row.Kind == ProjectRowKind.Video || (row.InputId == Project.SOURCE_INPUT_ID && row.Kind == ProjectRowKind.Group))
+                    {
+                        // Un audio del Source convertito ha il suo pezzo; senza pezzo era già nel formato chiesto e resta nel Source
+                        piece = element.Pieces.Find(item => item.Kind == ProjectPieceKind.SourceAudio && item.RowId == row.Id &&
+                            Path.GetFileNameWithoutExtension(item.Path) == row.Id + "-t" + track.Track.Id);
+                        placed.Add((track, piece?.Path ?? "", piece != null ? 0 : track.Track.Id, ""));
+                    }
+                    else if (row.InputId == Project.SOURCE_INPUT_ID)
+                    {
+                        piece = element.Pieces.Find(item => item.Kind == ProjectPieceKind.Translated && item.RowId == row.Id);
+                        if (piece == null)
+                            return AppText.F("toolbox.project.trackMissing", track.Kind + " " + row.Language, this._project.InputLabel(row.InputId));
+                        ExternalSubtitle subtitle = new ExternalSubtitle
+                        {
+                            FilePath = piece.Path,
+                            Codec = ExternalSubtitle.CodecForExtension(Path.GetExtension(piece.Path)),
+                            Charset = piece.Encoding.Length > 0 ? piece.Encoding : ExternalSubtitle.DEFAULT_CHARSET
+                        };
+                        placed.Add((track, piece.Path, 0, subtitle.CommandCharset()));
+                    }
+                    else
+                    {
+                        // Una traccia di una Lang è nel suo file audio e sottotitoli alla posizione che ne registra l'origine
+                        piece = element.Pieces.Find(item => item.Kind == ProjectPieceKind.LangMedia && item.InputId == row.InputId);
+                        int index = piece == null ? -1 : row.Kind == ProjectRowKind.Translation ? piece.Tracks.FindIndex(item => item.RowId == row.Id) :
+                            piece.Tracks.FindIndex(item => item.RowId.Length == 0 && item.TrackId == track.Track.Id);
+                        if (index < 0)
+                            return AppText.F("toolbox.project.trackMissing", track.Kind + " " + (row.Kind == ProjectRowKind.Translation ? row.Language : track.Track.Language),
+                                this._project.InputLabel(row.InputId));
+                        placed.Add((track, piece.Path, index, ""));
+                    }
+                }
+                chapters = this._project.ChaptersInputId == Project.SOURCE_INPUT_ID ? null :
+                    element.Pieces.Find(item => item.Kind == ProjectPieceKind.Chapters && item.InputId == this._project.ChaptersInputId)?.Path ?? "";
+            }
+
+            FileProcessingRecord record = new FileProcessingRecord
+            {
+                SourceFilePath = element.SourcePath,
+                SourceFileName = Path.GetFileName(element.SourcePath),
+                EpisodeId = element.EpisodeId
+            };
+            Options options = new Options();
+            PipelineOutputManager outputManager = new PipelineOutputManager();
+            PipelineRecordMedia media = null;
+            try
+            {
+                media = PipelineRecordMedia.Open(record, options, false, out string error);
+                if (error.Length > 0)
+                    return error;
+                MkvToolsService mkvService = new MkvToolsService(options.MkvMergePath);
+                MkvFileInfo sourceInfo = mkvService.GetFileInfo(media.SourcePath);
+                if (sourceInfo == null)
+                    return AppText.T("remux.pipeline.sourceTracksReadFailed");
+                cancellationToken.ThrowIfCancellationRequested();
+
+                using StagedOutputFile output = new StagedOutputFile(expected.Path);
+                MkvmergeCommand command = new MkvmergeCommand(output.TempPath);
+                // Il Source per primo, con le sole tracce che tiene e senza capitoli se vengono da una Lang, poi ogni pezzo con le tracce
+                // che dà, collocate nell'ordine del file atteso
+                Dictionary<string, int> inputs = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (IGrouping<string, (ProjectExpectedTrack Expected, string File, int TrackId, string Charset)> file in
+                    placed.GroupBy(item => item.File).OrderBy(group => group.Key.Length == 0 ? 0 : 1))
+                {
+                    List<string> inputOptions = new List<string>();
+                    foreach ((string kind, string only, string none) in new[] { ("video", "--video-tracks", "-D"), ("audio", "--audio-tracks", "-A"), ("subtitles", "--subtitle-tracks", "-S") })
+                    {
+                        List<int> ids = file.Where(item => item.Expected.Kind == kind).Select(item => item.TrackId).ToList();
+                        inputOptions.AddRange(ids.Count > 0 ? new[] { only, string.Join(",", ids) } : new[] { none });
+                    }
+                    foreach ((ProjectExpectedTrack track, string _, int trackId, string charset) in file)
+                    {
+                        bool translated = track.Row.Kind == ProjectRowKind.Translation;
+                        inputOptions.AddRange(MkvmergeCommand.TrackOptions(trackId, new TrackInfo
+                        {
+                            Language = translated ? track.Row.Language : track.Track.Language,
+                            LanguageIetf = translated ? "" : track.Track.LanguageIetf,
+                            Name = track.Row.Name,
+                            DefaultTrack = track.Row.Default,
+                            ForcedTrack = track.Row.Forced
+                        }));
+                        if (charset.Length > 0)
+                            inputOptions.AddRange(new[] { "--sub-charset", trackId + ":" + charset });
+                    }
+                    // Dai pezzi entrano solo le tracce: capitoli e tag globali restano quelli del Source. Le tracce di una Lang tengono i
+                    // loro tag come nel mux del file Lang; un pezzo del Source scritto da ffmpeg no
+                    if (file.Key.Length > 0)
+                        inputOptions.AddRange(file.First().Expected.Row.InputId != Project.SOURCE_INPUT_ID ? new[] { "--no-chapters", "--no-global-tags" } :
+                            new[] { "--no-chapters", "--no-global-tags", "--no-track-tags" });
+                    else if (chapters != null)
+                        inputOptions.Add("--no-chapters");
+                    inputs[file.Key] = command.AddInput(file.Key.Length > 0 ? file.Key : media.SourcePath, inputOptions.ToArray());
+                }
+
+                for (int i = 0; i < placed.Count; i++)
+                    command.Place(i, inputs[placed[i].File], placed[i].TrackId);
+                if (!string.IsNullOrEmpty(chapters))
+                    command.AddGlobalOptions("--chapters", chapters);
+                // Il titolo è quello del Source, anche se un file Lang porta il suo
+                command.AddGlobalOptions("--title", sourceInfo.ContainerTitle ?? "");
+                command.AddTrackOrder();
+                List<string> arguments = command.ToArguments();
+                record.MergeCommand = mkvService.FormatMergeCommand(arguments);
+                outputManager.RunMergeAndRecord(record, arguments, options, mkvService);
+                if (record.Status != FileStatus.Done)
+                    return record.ErrorMessage ?? "";
+                MkvFileInfo written = mkvService.GetFileInfo(output.TempPath);
+                if (written == null || written.Tracks.Count != placed.Count)
+                    return AppText.T("toolbox.project.assemblyMismatch");
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (reencode)
+                {
+                    string ffmpegPath = new ToolPathResolverService(AppSettingsService.Instance.ConfigFolder).ResolveFfmpegPath(true, true);
+                    if (string.IsNullOrEmpty(ffmpegPath))
+                        return AppText.T("toolbox.project.ffmpegUnavailable");
+                    options.EncodingProfileName = profileName;
+                    outputManager.RunEncodingAndRecord(record, output.TempPath, options, ffmpegPath, null);
+                    if (record.Status != FileStatus.Done)
+                        return record.ErrorMessage ?? "";
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                outputManager.PublishOutput(record, output, expected.Path, options);
+                return "";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                return ex.Message;
+            }
+            finally
+            {
+                media?.Dispose();
+            }
+        }
+
+        #endregion
+    }
+}

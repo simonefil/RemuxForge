@@ -1,0 +1,79 @@
+@using RemuxForge.Core.Toolbox.Projects
+@inherits AppDialogContentBase
+@inject ProjectOrchestrator Orchestrator
+
+@* Intervento su un episodio fermo nella rifinitura: abbinamento al catalogo o pila della rinomina, salvati nel Project. «Riprova» resta
+   nel menu dell'episodio *@
+<div class="rf-dialog rf-project" @ref="DialogContent">
+    <div class="rf-dialog-body">
+        @if (Orchestrator.CurrentProject is Project project)
+        {
+            @if (Step == ProjectStepKind.Catalog)
+            {
+                <ProjectCatalogComponent Project="@project" Disabled="@Orchestrator.IsBusy" />
+            }
+            else if (_rename != null)
+            {
+                <ProjectPanelComponent Context="@_rename" Title="@AppText.T("web.toolbox.project.finishingRename")" JsModule="@JsModule" />
+            }
+        }
+    </div>
+    <div class="rf-dialog-footer">
+        <RadzenButton Text="@AppText.T("web.common.close")" Icon="close" Click="@(() => CloseDialog())" />
+    </div>
+</div>
+
+@code {
+    #region Parametri
+
+    /// <summary>
+    /// Rifinitura ferma: Catalogo o Rinomina
+    /// </summary>
+    [Parameter] public ProjectStepKind Step { get; set; }
+
+    #endregion
+
+    #region Variabili di classe
+
+    /// <summary>
+    /// Pannello della rinomina sul Project aperto, modificabile anche a Definizione bloccata
+    /// </summary>
+    private ProjectPanelContext _rename;
+
+    #endregion
+
+    #region Metodi protetti
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        this.Orchestrator.OnRecordsChanged += this.HandleRecordsChanged;
+        this._rename = new ProjectPanelSet(() => this.Orchestrator.CurrentProject, () => this.Orchestrator.Inventory, this.Orchestrator.Update, () => this.Orchestrator.IsBusy)
+            .Panels().Find(panel => panel.Kind == ProjectPanelKind.Rename);
+    }
+
+    #endregion
+
+    #region Metodi pubblici
+
+    /// <inheritdoc />
+    public override ValueTask DisposeAsync()
+    {
+        this.Orchestrator.OnRecordsChanged -= this.HandleRecordsChanged;
+        return base.DisposeAsync();
+    }
+
+    #endregion
+
+    #region Metodi privati
+
+    /// <summary>
+    /// Ridisegna il dialog quando cambia il Project o finisce un'operazione
+    /// </summary>
+    private void HandleRecordsChanged()
+    {
+        _ = this.InvokeAsync(this.StateHasChanged);
+    }
+
+    #endregion
+}

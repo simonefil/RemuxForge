@@ -70,7 +70,9 @@ namespace RemuxForge.Core.Toolbox.Projects
                     ProjectTrackGroup group = groupRow != null ? inventory.GroupOf(groupRow) : null;
                     if (group == null)
                         continue;
-                    tracks.AddRange(group.Group.Members.Where(member => member.PairKey == element.Id).Select(member => member.Track).OrderBy(track => track.Id)
+                    // Una riga «traduci» dà un solo tradotto, dal primo sottotitolo del gruppo d'origine nei file dell'episodio
+                    IEnumerable<TrackInfo> members = group.Group.Members.Where(member => member.PairKey == element.Id).Select(member => member.Track);
+                    tracks.AddRange((row.Kind == ProjectRowKind.Translation ? members.Take(1) : members.OrderBy(track => track.Id))
                         .Select(track => new ProjectExpectedTrack(row, group.Group.Type, track)));
                 }
 
