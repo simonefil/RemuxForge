@@ -4446,6 +4446,7 @@
   "toolbox.project.excluded": "{0}: excluded from the run",
   "toolbox.project.included": "{0}: back in the run",
   "toolbox.project.mapNotRestored": "{0}: saved EditMap not applied ({1})",
+  "toolbox.project.noLangChapters": "{0}: {1} has no chapters, the file is written without chapters",
   "toolbox.project.ffmpegUnavailable": "ffmpeg not found",
   "toolbox.project.retryExtraction": "{0}: extracting again the subtitle to translate into {1}",
   "toolbox.project.translationLate": "the translation task was already created without this subtitle",

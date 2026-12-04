@@ -286,6 +286,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string Encoding { get; set; } = "";
 
         /// <summary>
+        /// Impronta SHA-256 del contenuto di un sottotitolo estratto, vuota per gli altri pezzi
+        /// </summary>
+        public string Sha256 { get; set; } = "";
+
+        /// <summary>
         /// Validità
         /// </summary>
         public ProjectPieceState State { get; set; }
@@ -375,6 +380,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Lang
         /// </summary>
         public string LangId { get; set; } = "";
+
+        /// <summary>
+        /// File Lang della coppia su cui il lavoro è stato fatto
+        /// </summary>
+        public string LangPath { get; set; } = "";
 
         /// <summary>
         /// Ritardo manuale dell'audio in ms

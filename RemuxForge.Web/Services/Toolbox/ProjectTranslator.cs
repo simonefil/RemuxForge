@@ -199,6 +199,21 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
+        /// Elimina i lavori del Project che le sue righe non usano più; un lavoro che la card Traduzione tiene occupato resta, e si elimina
+        /// alla volta successiva
+        /// </summary>
+        /// <param name="projectId">Project proprietario</param>
+        /// <param name="used">Lavori che le righe del Project usano</param>
+        /// <returns>True se non resta nessun lavoro del Project fuori da quelli usati</returns>
+        public bool DeleteUnusedTasks(string projectId, HashSet<string> used)
+        {
+            bool deleted = true;
+            foreach (TranslationTask task in this._translation.ListTasks().Where(item => item.Owner?.Id == projectId && !used.Contains(item.Id)))
+                deleted &= this._translation.DeleteOwnedTask(task.Id, projectId);
+            return deleted;
+        }
+
+        /// <summary>
         /// File di un lavoro per un sottotitolo estratto, con il lavoro aperto nella card
         /// </summary>
         /// <param name="taskId">Lavoro</param>

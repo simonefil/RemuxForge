@@ -394,6 +394,15 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
+        /// Lavori di traduzione che le righe «traduci» usano
+        /// </summary>
+        /// <returns>Identificativi dei lavori</returns>
+        public HashSet<string> TranslationTaskIds()
+        {
+            return this.Rows.Where(row => row.Translation != null && row.Translation.TaskId.Length > 0).Select(row => row.Translation.TaskId).ToHashSet(StringComparer.Ordinal);
+        }
+
+        /// <summary>
         /// Riga del tradotto di un gruppo
         /// </summary>
         /// <param name="rowId">Riga del gruppo tradotto</param>
@@ -405,7 +414,8 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// «Traduci» di un gruppo di sottotitoli: con una lingua d'arrivo il tradotto è una riga propria subito sotto il gruppo, con la sua
-        /// lingua, il suo nome, i suoi flag e il suo pannello Traduzione; senza lingua la riga del tradotto sparisce
+        /// lingua, il suo nome, i suoi flag e il suo pannello Traduzione; senza lingua la riga del tradotto sparisce. Una lingua d'arrivo
+        /// diversa toglie il glossario caricato nel pannello
         /// </summary>
         /// <param name="rowId">Riga del gruppo</param>
         /// <param name="language">Lingua d'arrivo, vuota per non tradurre</param>
@@ -424,6 +434,12 @@ namespace RemuxForge.Core.Toolbox.Projects
             }
             if (translated != null)
             {
+                // Il glossario caricato vale per le lingue con cui è stato caricato: con un'altra lingua d'arrivo lo rigenera l'analisi
+                if (translated.Language != language)
+                {
+                    translated.Translation.Glossary = null;
+                    translated.Translation.GlossaryContent = null;
+                }
                 translated.Language = language;
                 return;
             }

@@ -30,10 +30,12 @@ namespace RemuxForge.Core.Models
         public Dictionary<int, AudioConversion> LangAudioConversions { get; set; }
         /// <summary>True se la coppia riceve sottotitoli esterni da allineare, come i tradotti di un Project: la coppia si elabora anche senza tracce Lang</summary>
         public bool HasExternalSubtitles { get; set; }
+        /// <summary>True se la coppia dà i capitoli allineati, come la Lang della riga Capitoli di un Project: la coppia si elabora anche senza tracce Lang</summary>
+        public bool HasLangChapters { get; set; }
         public string PairKey => CreatePairKey(this.SourceFilePath, this.LangFilePath);
         public bool HasLangTracks => this.LangAudioIds.Count > 0 || this.LangSubIds.Count > 0;
-        /// <summary>True se la coppia ha qualcosa da elaborare: tracce Lang o sottotitoli esterni</summary>
-        public bool IsProcessable => this.HasLangTracks || this.HasExternalSubtitles;
+        /// <summary>True se la coppia ha qualcosa da elaborare: tracce Lang, sottotitoli esterni o capitoli</summary>
+        public bool IsProcessable => this.HasLangTracks || this.HasExternalSubtitles || this.HasLangChapters;
 
         public static string CreatePairKey(string source, string lang)
         {
@@ -51,7 +53,8 @@ namespace RemuxForge.Core.Models
                 SourceAudioIds = new HashSet<int>(this.SourceAudioIds), SourceSubIds = new HashSet<int>(this.SourceSubIds),
                 LangAudioIds = new HashSet<int>(this.LangAudioIds), LangSubIds = new HashSet<int>(this.LangSubIds),
                 LangAudioConversions = this.LangAudioConversions != null ? new Dictionary<int, AudioConversion>(this.LangAudioConversions) : null,
-                HasExternalSubtitles = this.HasExternalSubtitles
+                HasExternalSubtitles = this.HasExternalSubtitles,
+                HasLangChapters = this.HasLangChapters
             };
         }
     }

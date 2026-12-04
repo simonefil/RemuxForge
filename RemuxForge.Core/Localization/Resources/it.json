@@ -4446,6 +4446,7 @@
   "toolbox.project.excluded": "{0}: escluso dal giro",
   "toolbox.project.included": "{0}: di nuovo nel giro",
   "toolbox.project.mapNotRestored": "{0}: EditMap salvata non applicata ({1})",
+  "toolbox.project.noLangChapters": "{0}: {1} non ha capitoli, il file esce senza capitoli",
   "toolbox.project.ffmpegUnavailable": "ffmpeg non trovato",
   "toolbox.project.retryExtraction": "{0}: nuova estrazione del sottotitolo da tradurre in {1}",
   "toolbox.project.translationLate": "il lavoro di traduzione è già nato senza questo sottotitolo",

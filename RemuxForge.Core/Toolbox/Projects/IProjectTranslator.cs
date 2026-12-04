@@ -46,6 +46,15 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <param name="taskId">Lavoro</param>
         /// <returns>Stato, null se il lavoro non si apre</returns>
         ProjectTranslationStatus StatusOf(string taskId);
+
+        /// <summary>
+        /// Elimina i lavori del Project che le sue righe non usano più; un lavoro che la card Traduzione tiene occupato resta, e si elimina
+        /// alla volta successiva
+        /// </summary>
+        /// <param name="projectId">Project proprietario</param>
+        /// <param name="used">Lavori che le righe del Project usano</param>
+        /// <returns>True se non resta nessun lavoro del Project fuori da quelli usati</returns>
+        bool DeleteUnusedTasks(string projectId, HashSet<string> used);
     }
 
     /// <summary>

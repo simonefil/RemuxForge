@@ -49,6 +49,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         private const string CHAPTERS_MARK = ":chapters";
 
+        /// <summary>
+        /// Cartella dentro quella della riga dove si estrae di nuovo un sottotitolo già estratto, per confrontarlo con il precedente
+        /// </summary>
+        private const string NEXT_EXTRACTION_FOLDER = "next";
+
         #endregion
 
         #region Variabili di classe
@@ -578,6 +583,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             lock (this._lock)
             {
                 ProjectRemuxWork work = WorkOf(element, langId);
+                work.LangPath = record.LangFilePath;
                 work.ManualAudioDelayMs = audioDelayMs;
                 work.ManualSubDelayMs = subDelayMs;
                 // Un lavoro a mano che non contiene più nulla si toglie
@@ -613,6 +619,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             lock (this._lock)
             {
                 ProjectRemuxWork work = WorkOf(element, langId);
+                work.LangPath = record.LangFilePath;
                 work.ManualMap = EditMapTimelineHelper.Clone(map);
                 work.SourceDurationMs = sourceDurationMs;
                 work.LanguageDurationMs = languageDurationMs;
@@ -699,7 +706,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>
         /// Porta il giro avviato sulla Definizione corrente. Ogni episodio nel giro riceve i passi che ora gli spettano e perde quelli
         /// che non gli spettano più; un passo fatto con ingressi diversi da quelli correnti diventa da rifare, con i passi a valle e i
-        /// suoi pezzi. Del profilo di codifica e del preset Metadata conta solo il nome. Un episodio escluso la riceve quando torna
+        /// suoi pezzi. Del profilo di codifica e del preset Metadata conta solo il nome. Un file Lang cambiato azzera il lavoro a mano
+        /// della coppia. Un episodio escluso la riceve quando torna
         /// </summary>
         /// <returns>True se un episodio ha passi da rifare</returns>
         public bool ApplyDefinition()
@@ -718,6 +726,16 @@ namespace RemuxForge.Core.Toolbox.Projects
                     List<ProjectResultRow> rows = translations.Where(row => this.TranslationTrackOf(element, row) != null).ToList();
                     List<ProjectLang> langs = this.LangsOf(element);
                     List<string> sourceRows = this.SourceTracksOf(element).Select(item => item.Row.Id).Distinct().ToList();
+
+                    // Il lavoro a mano e la sincronizzazione in memoria valgono per il file Lang su cui sono stati fatti: con un altro file
+                    // il lavoro a mano si azzera, come al primo avvio, e la sincronizzazione si rifà
+                    element.ManualWork.RemoveAll(work => work.LangPath != (element.MatchOf(work.LangId)?.LangPath ?? ""));
+                    lock (this._recordKeys)
+                    {
+                        foreach (ProjectLang lang in this._project.Langs.Where(item => this._records.GetValueOrDefault(RecordKey(element.Id, item.Id)) is { } record &&
+                            record.LangFilePath != (element.MatchOf(item.Id)?.LangPath ?? "")))
+                            this._records.Remove(RecordKey(element.Id, lang.Id));
+                    }
 
                     // Passi che non spettano più all'episodio, con i loro pezzi
                     changed |= element.States.RemoveAll(state => !(state.Step switch
@@ -801,7 +819,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Lang preparate di un episodio: quelle con tracce tenute o un sottotitolo da tradurre nei suoi file, e quelle di cui manca il file
+        /// Lang preparate di un episodio: quelle con tracce tenute o un sottotitolo da tradurre nei suoi file, quella della riga Capitoli, e
+        /// quelle di cui manca il file
         /// </summary>
         /// <param name="element">Episodio</param>
         /// <returns>Lang nell'ordine del Project</returns>
@@ -1120,7 +1139,9 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Estrae nella cartella della riga il sottotitolo d'origine di ogni riga «traduci» per gli episodi in attesa, uno alla volta, dal
-        /// file del suo input. Un episodio in errore non ferma gli altri; uno interrotto dallo stop torna in attesa
+        /// file del suo input. Un sottotitolo già estratto si confronta con il nuovo: con lo stesso contenuto restano il file e il tradotto
+        /// di prima, con un contenuto diverso la traduzione dell'episodio è da rifare. Un episodio in errore non ferma gli altri; uno
+        /// interrotto dallo stop torna in attesa
         /// </summary>
         /// <param name="cancellationToken">Stop dell'utente</param>
         private void Extract(CancellationToken cancellationToken)
@@ -1140,13 +1161,18 @@ namespace RemuxForge.Core.Toolbox.Projects
                     cancellationToken.ThrowIfCancellationRequested();
                     string path;
                     string folder = this.RowFolder(element.Id, row.Id);
+                    ProjectPiece previous;
                     lock (this._lock)
                     {
                         path = row.InputId == Project.SOURCE_INPUT_ID ? element.SourcePath : element.MatchOf(row.InputId).LangPath;
-                        element.Pieces.RemoveAll(piece => piece.RowId == row.Id && piece.Kind is ProjectPieceKind.Extracted or ProjectPieceKind.Translated);
+                        previous = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id && File.Exists(piece.Path));
+                        if (previous == null)
+                            element.Pieces.RemoveAll(piece => piece.RowId == row.Id && piece.Kind is ProjectPieceKind.Extracted or ProjectPieceKind.Translated);
                         this.SetRunning(element, ProjectStepKind.Extraction, row.InputId, row.Id);
                     }
                     this._changed();
+                    // Il sottotitolo già estratto resta al suo posto finché non si confronta con il nuovo, estratto a parte
+                    string target = previous != null ? Path.Combine(folder, NEXT_EXTRACTION_FOLDER) : folder;
                     service ??= new TrackExtractionService(AppSettingsService.Instance.Settings.Tools.MkvMergePath, AppSettingsService.Instance.Settings.Tools.MkvExtractPath,
                         AppSettingsService.Instance.Settings.Tools.FfprobePath, AppSettingsService.Instance.Settings.Tools.FfmpegPath);
 
@@ -1155,7 +1181,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     bool warnings = false;
                     try
                     {
-                        ResetFolder(folder);
+                        ResetFolder(target);
                         // Il file si rilegge: la traccia è quella dell'inventario, se il file la ha ancora
                         TrackExtractionSource source = service.ReadTracks(path, cancellationToken);
                         ExtractableTrack chosen = source.Tracks.FirstOrDefault(item => item.Number == track.Id && item.Kind == TrackExtractionKind.Subtitles);
@@ -1163,7 +1189,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                             reason = AppText.F("toolbox.project.extractionNoTrack", track.Id, Path.GetFileName(path));
                         else
                         {
-                            TrackExtractionResult result = service.Extract(source, new List<ExtractableTrack> { chosen }, folder, new OutputPathAllocator(new[] { source.Path }), null,
+                            TrackExtractionResult result = service.Extract(source, new List<ExtractableTrack> { chosen }, target, new OutputPathAllocator(new[] { source.Path }), null,
                                 new List<string>())[0];
                             cancellationToken.ThrowIfCancellationRequested();
                             if (result.IsDone)
@@ -1179,6 +1205,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                         {
                             element.SetState(ProjectStepKind.Extraction, row.InputId, ProjectStepStatus.Pending, "", row.Id);
                         }
+                        if (previous != null && Directory.Exists(target))
+                            Directory.Delete(target, true);
                         this._changed();
                         throw;
                     }
@@ -1187,11 +1215,45 @@ namespace RemuxForge.Core.Toolbox.Projects
                         reason = ex.Message;
                     }
 
+                    string sha256 = extracted.Length > 0 ? TranslationFilePreparer.ComputeSha256(File.ReadAllBytes(extracted)) : "";
+                    bool same = previous != null && sha256.Length > 0 && sha256 == previous.Sha256;
+                    if (previous != null)
+                    {
+                        // Con lo stesso contenuto resta il file di prima; altrimenti il nuovo prende il posto del vecchio e del suo tradotto
+                        if (!same)
+                        {
+                            foreach (string stale in Directory.GetFiles(folder))
+                                File.Delete(stale);
+                            if (extracted.Length > 0)
+                            {
+                                string moved = Path.Combine(folder, Path.GetFileName(extracted));
+                                File.Move(extracted, moved);
+                                extracted = moved;
+                            }
+                        }
+                        if (Directory.Exists(target))
+                            Directory.Delete(target, true);
+                    }
+
                     ProjectStepStatus status = extracted.Length == 0 ? ProjectStepStatus.Error : warnings ? ProjectStepStatus.DoneWithWarnings : ProjectStepStatus.Done;
                     lock (this._lock)
                     {
-                        if (extracted.Length > 0)
-                            AddPiece(element, ProjectPieceKind.Extracted, row.InputId, row.Id, extracted);
+                        if (same)
+                            previous.State = ProjectPieceState.Valid;
+                        else
+                        {
+                            element.Pieces.RemoveAll(piece => piece.RowId == row.Id && piece.Kind is ProjectPieceKind.Extracted or ProjectPieceKind.Translated);
+                            ProjectPiece piece = extracted.Length > 0 ? AddPiece(element, ProjectPieceKind.Extracted, row.InputId, row.Id, extracted) : null;
+                            if (piece != null)
+                                piece.Sha256 = sha256;
+                            ProjectStepState translation = element.FindState(ProjectStepKind.Translation, row.InputId, row.Id);
+                            // Il sottotitolo che sostituisce quello tradotto, o in traduzione, fa rifare la traduzione dell'episodio; uno estratto
+                            // per la prima volta, o rimasto fuori dal lavoro, è il contenuto da cui la traduzione partirà
+                            if (previous != null && translation != null && translation.Status != ProjectStepStatus.Error)
+                                this.SupersedeFrom(element, translation);
+                            else if (translation != null)
+                                translation.Fingerprint = this.FingerprintOf(element, ProjectStepKind.Translation, row.InputId, row.Id);
+                        }
                         element.SetState(ProjectStepKind.Extraction, row.InputId, status, reason, row.Id);
                     }
                     this._changed();
@@ -1203,9 +1265,9 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Crea il lavoro di una riga «traduci» con i sottotitoli estratti, quando nessuna estrazione è in attesa e nessuna è fallita,
-        /// oppure con «Prosegui»: una volta sola, e di nuovo quando la traduzione è da rifare per un cambio del pannello Traduzione o del
-        /// contesto per l'AI. Poi ne fa l'analisi, e con AUTO traduzione il glossario proposto si approva da sé. Gli episodi senza un
-        /// sottotitolo da tradurre restano fuori dal lavoro e attendono la scelta
+        /// oppure con «Prosegui»: una volta sola, e di nuovo quando la traduzione è da rifare per un cambio del pannello Traduzione, del
+        /// contesto per l'AI o di un sottotitolo estratto; il lavoro sostituito si elimina. Poi ne fa l'analisi, e con AUTO traduzione il
+        /// glossario proposto si approva da sé. Gli episodi senza un sottotitolo da tradurre restano fuori dal lavoro e attendono la scelta
         /// </summary>
         /// <param name="row">Riga «traduci»</param>
         /// <param name="proceeding">True per «Prosegui»</param>
@@ -1217,16 +1279,17 @@ namespace RemuxForge.Core.Toolbox.Projects
             bool auto;
             TranslationTaskSettings settings = null;
             List<string> files = new List<string>();
+            HashSet<string> used = null;
             lock (this._lock)
             {
                 auto = this._project.AutoTranslation;
                 List<ProjectElement> elements = this.TranslationElements(row);
-                string fingerprint = this.TranslationFingerprint(row);
-                // Il lavoro nato con altri ingressi resta nella pagina Traduzione; la riga ne avrà uno nuovo
+                // Il lavoro nato con altri ingressi lascia il posto a uno nuovo e si elimina
                 if (row.Translation.TaskId.Length > 0 && this.AwaitsNewTask(row))
                 {
                     row.Translation.TaskId = "";
                     this._pendingGlossaries.Remove(row.Id);
+                    used = this._project.TranslationTaskIds();
                 }
                 taskId = row.Translation.TaskId;
                 bool extracting = elements.Exists(element => element.StateOf(ProjectStepKind.Extraction, row.InputId, row.Id).Status is ProjectStepStatus.Pending or ProjectStepStatus.Running);
@@ -1269,9 +1332,14 @@ namespace RemuxForge.Core.Toolbox.Projects
                             settings.FileEncodings[source.Path] = encoding;
                             element.SetState(ProjectStepKind.Translation, row.InputId, ProjectStepStatus.Pending, "", row.Id);
                         }
-                        element.StateOf(ProjectStepKind.Translation, row.InputId, row.Id).Fingerprint = fingerprint;
+                        element.StateOf(ProjectStepKind.Translation, row.InputId, row.Id).Fingerprint = this.TranslationFingerprint(row, element);
                     }
                 }
+            }
+            if (used != null)
+            {
+                this._changed();
+                this._translator.DeleteUnusedTasks(this._project.Id, used);
             }
 
             if (files.Count > 0)
@@ -1492,7 +1560,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>
         /// Tracce di una coppia: della Lang quelle delle righe tenute presenti nei file dell'episodio, con la conversione della riga; del
         /// Source tutto l'audio, fra cui il riempimento sceglie la sua traccia. Un sottotitolo della Lang da tradurre rende la coppia
-        /// elaborabile anche senza tracce tenute: il tradotto si allinea come sottotitolo esterno
+        /// elaborabile anche senza tracce tenute, perché il tradotto si allinea come sottotitolo esterno; lo stesso la riga Capitoli che
+        /// punta alla Lang, perché i capitoli si allineano
         /// </summary>
         /// <param name="element">Episodio</param>
         /// <param name="lang">Lang</param>
@@ -1509,6 +1578,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             if (this.Inventory == null)
                 return selection;
             selection.HasExternalSubtitles = this.TranslationRows().Exists(row => row.InputId == lang.Id && this.TranslationTrackOf(element, row) != null);
+            selection.HasLangChapters = this._project.ChaptersInputId == lang.Id;
             foreach (ProjectResultRow row in this._project.Rows.Where(item => item.Kind == ProjectRowKind.Group && item.Kept && item.InputId == lang.Id))
             {
                 ProjectTrackGroup group = this.Inventory.GroupOf(row);
@@ -1556,7 +1626,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Lang con almeno una riga tenuta o una riga «traduci» nella tabella
+        /// Lang con almeno una riga tenuta o una riga «traduci» nella tabella, o con la riga Capitoli che punta a lei
         /// </summary>
         /// <returns>Lang nell'ordine del Project</returns>
         private List<ProjectLang> PreparedLangs()
@@ -1568,13 +1638,14 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// True se una Lang dà qualcosa al risultato: una riga tenuta o il tradotto di una riga «traduci»
+        /// True se una Lang dà qualcosa al risultato: una riga tenuta, il tradotto di una riga «traduci» o i capitoli della riga Capitoli
         /// </summary>
         /// <param name="lang">Lang</param>
-        /// <returns>True con una riga tenuta o «traduci» della Lang</returns>
+        /// <returns>True con una riga tenuta o «traduci» della Lang, o con la riga Capitoli che punta a lei</returns>
         private bool HasResultRows(ProjectLang lang)
         {
-            return this._project.Rows.Exists(row => row.InputId == lang.Id && ((row.Kind == ProjectRowKind.Group && row.Kept) || (row.Kind == ProjectRowKind.Translation && row.Translation != null)));
+            return this._project.ChaptersInputId == lang.Id ||
+                this._project.Rows.Exists(row => row.InputId == lang.Id && ((row.Kind == ProjectRowKind.Group && row.Kept) || (row.Kind == ProjectRowKind.Translation && row.Translation != null)));
         }
 
         /// <summary>
@@ -1618,15 +1689,16 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// True se i pezzi di un input di un episodio aspettano un tradotto: una sua riga «traduci» non l'ha ancora scritto, né
-        /// l'episodio è stato lasciato senza
+        /// l'episodio è stato lasciato senza, oppure il suo sottotitolo è da estrarre di nuovo
         /// </summary>
         /// <param name="element">Episodio</param>
         /// <param name="inputId">Input</param>
         /// <returns>True se i pezzi aspettano</returns>
         private static bool HeldForTranslation(ProjectElement element, string inputId)
         {
-            return element.States.Exists(state => state.Step == ProjectStepKind.Translation && state.InputId == inputId &&
-                state.Status is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded));
+            return element.States.Exists(state => state.InputId == inputId &&
+                ((state.Step == ProjectStepKind.Translation && state.Status is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded)) ||
+                (state.Step == ProjectStepKind.Extraction && state.Status is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded)));
         }
 
         /// <summary>
@@ -1790,6 +1862,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             bool written = run.Pipeline.WriteLangPieces(record, mediaFile, chaptersFile, mediaTracks, cancellationToken);
             if (!written)
                 ResetFolder(folder);
+            bool chaptersMissing = false;
             lock (this._lock)
             {
                 if (cancellationToken.IsCancellationRequested)
@@ -1802,13 +1875,16 @@ namespace RemuxForge.Core.Toolbox.Projects
                     ProjectPiece media = AddPiece(element, ProjectPieceKind.LangMedia, lang.Id, "", mediaFile);
                     media?.Tracks.AddRange(mediaTracks.Select(track => track.Id >= 0 ? new ProjectPieceTrack { TrackId = track.Id } :
                         new ProjectPieceTrack { TrackId = -1, RowId = translated[-track.Id - 1].RowId }));
-                    AddPiece(element, ProjectPieceKind.Chapters, lang.Id, "", chaptersFile);
+                    // La Lang della riga Capitoli senza capitoli nel file dell'episodio: il file risultato esce senza capitoli
+                    chaptersMissing = AddPiece(element, ProjectPieceKind.Chapters, lang.Id, "", chaptersFile) == null && this._project.ChaptersInputId == lang.Id;
                     element.SetState(ProjectStepKind.Synchronization, lang.Id, ProjectStepStatus.Done, "");
                     element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Done, "");
                     this.SupersedeResult(element);
                 }
             }
             this._changed();
+            if (chaptersMissing)
+                this._log(AppText.F("toolbox.project.noLangChapters", this.ElementLabel(element), this._project.LangLabel(lang)));
             cancellationToken.ThrowIfCancellationRequested();
         }
 
@@ -2134,8 +2210,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Rende da rifare un passo già fatto di un episodio, con i suoi pezzi e i passi a valle: estrazione, traduzione, pezzi dell'input
-        /// che allinea il tradotto o Assemblaggio per il Source; sincronizzazione, pezzi della Lang, Assemblaggio, rifiniture. Un passo
+        /// Rende da rifare un passo già fatto di un episodio, con i suoi pezzi e i passi a valle: traduzione, pezzi dell'input che allinea
+        /// il tradotto o Assemblaggio per il Source; sincronizzazione, pezzi della Lang, Assemblaggio, rifiniture. Un'estrazione rifatta
+        /// decide da sé, dal contenuto del sottotitolo, se la traduzione è da rifare. Un passo
         /// in attesa, escluso o già da rifare resta com'è; la traduzione di un lavoro già nato è fatta anche se è in attesa. Da chiamare
         /// sotto il lock
         /// </summary>
@@ -2162,7 +2239,6 @@ namespace RemuxForge.Core.Toolbox.Projects
 
             this.SupersedeFrom(element, state.Step switch
             {
-                ProjectStepKind.Extraction => element.FindState(ProjectStepKind.Translation, state.InputId, state.RowId),
                 ProjectStepKind.Translation when state.InputId == Project.SOURCE_INPUT_ID => element.FindState(ProjectStepKind.Assembly, ""),
                 ProjectStepKind.Translation or ProjectStepKind.Synchronization => element.FindState(ProjectStepKind.Pieces, state.InputId),
                 ProjectStepKind.Pieces => element.FindState(ProjectStepKind.Assembly, ""),
@@ -2178,7 +2254,8 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Impronta degli ingressi di un passo di un episodio. Il file Source e l'episodio
-        /// entrano in tutti i passi che ne leggono i file. Sincronizzazione: file e pannello della Lang, tracce scelte e loro conversione.
+        /// entrano in tutti i passi che ne leggono i file. Estrazione: file dell'input e traccia. Traduzione: riga, codifica e contenuto del
+        /// sottotitolo estratto dell'episodio. Sincronizzazione: file e pannello della Lang, tracce scelte e loro conversione.
         /// Pezzi di una Lang: righe «traduci» che allinea e, in coda, i capitoli. Pezzi del Source: una parte per riga «converti», con
         /// tracce e conversione. Assemblaggio: file atteso con le tracce nell'ordine della tabella, nomi e flag, capitoli, ricodifica e
         /// nome del profilo. Rifiniture: interruttori, nome del preset, pila della Rinomina, titolo e abbinamento dell'episodio. Da
@@ -2195,9 +2272,15 @@ namespace RemuxForge.Core.Toolbox.Projects
             switch (step)
             {
                 case ProjectStepKind.Extraction:
-                    return Fingerprint(new { element.SourcePath, element.EpisodeId, Track = row != null ? this.TranslationTrackOf(element, row)?.Id : null });
+                    return Fingerprint(new
+                    {
+                        element.SourcePath,
+                        element.EpisodeId,
+                        InputPath = inputId == Project.SOURCE_INPUT_ID ? element.SourcePath : element.MatchOf(inputId)?.LangPath ?? "",
+                        Track = row != null ? this.TranslationTrackOf(element, row)?.Id : null
+                    });
                 case ProjectStepKind.Translation:
-                    return row?.Translation != null ? this.TranslationFingerprint(row) : "";
+                    return row?.Translation != null ? this.TranslationFingerprint(row, element) : "";
                 case ProjectStepKind.Synchronization:
                 {
                     ProjectLang lang = this._project.Langs.Find(item => item.Id == inputId);
@@ -2292,18 +2375,18 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <returns>True se il lavoro attuale della riga è superato</returns>
         private bool AwaitsNewTask(ProjectResultRow row)
         {
-            string fingerprint = this.TranslationFingerprint(row);
             return this.TranslationElements(row).Exists(element => element.FindState(ProjectStepKind.Translation, row.InputId, row.Id) is
-                { Status: ProjectStepStatus.Superseded } state && state.Fingerprint.Length > 0 && state.Fingerprint != fingerprint);
+                { Status: ProjectStepStatus.Superseded } state && state.Fingerprint.Length > 0 && state.Fingerprint != this.TranslationFingerprint(row, element));
         }
 
         /// <summary>
-        /// Impronta di una riga «traduci», uguale per tutti i suoi episodi: lingue, pannello Traduzione senza il nome del lavoro, contesto
-        /// per l'AI del Project
+        /// Impronta della traduzione di un episodio in una riga «traduci»: lingue, pannello Traduzione senza il nome del lavoro, contesto
+        /// per l'AI del Project, codifica e contenuto del sottotitolo estratto dell'episodio
         /// </summary>
         /// <param name="row">Riga «traduci»</param>
+        /// <param name="element">Episodio</param>
         /// <returns>Impronta</returns>
-        private string TranslationFingerprint(ProjectResultRow row)
+        private string TranslationFingerprint(ProjectResultRow row, ProjectElement element)
         {
             return Fingerprint(new
             {
@@ -2314,7 +2397,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                 row.Translation.ReasoningEfforts,
                 row.Translation.MaxParallelFiles,
                 row.Translation.GlossaryContent,
-                FileEncodings = row.Translation.FileEncodings.OrderBy(item => item.Key, StringComparer.Ordinal),
+                Encoding = row.Translation.FileEncodings.GetValueOrDefault(element.Id, SubtitleTranslationDocument.DEFAULT_ENCODING),
+                Content = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id)?.Sha256 ?? "",
                 this._project.AiContext
             });
         }

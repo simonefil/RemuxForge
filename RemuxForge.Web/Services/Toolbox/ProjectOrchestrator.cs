@@ -230,13 +230,8 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>True se cancellato</returns>
         public bool DeleteProject(Project project)
         {
-            if (this.IsBusy)
+            if (this.IsBusy || !this._translator.DeleteUnusedTasks(project.Id, new HashSet<string>()))
                 return false;
-            foreach (ProjectTranslation translation in project.Rows.Where(row => row.Translation != null && row.Translation.TaskId.Length > 0).Select(row => row.Translation))
-            {
-                if (!this._translation.DeleteOwnedTask(translation.TaskId, project.Id))
-                    return false;
-            }
 
             lock (this.StateLock)
             {
@@ -254,23 +249,32 @@ namespace RemuxForge.Web.Services.Toolbox
 
         /// <summary>
         /// Applica una modifica al Project aperto, ricalcola l'inventario con la tabella del risultato, salva e avvisa la pagina; con
-        /// un'operazione in corso non cambia nulla
+        /// un'operazione in corso non cambia nulla. Il lavoro di traduzione di una riga «traduci» tolta si elimina
         /// </summary>
         /// <param name="change">Modifica del Project aperto</param>
         public void Update(Action<Project> change)
         {
+            Project project;
+            HashSet<string> used;
+            bool released;
             lock (this.StateLock)
             {
-                if (this._project == null || this.BusyState)
+                project = this._project;
+                if (project == null || this.BusyState)
                     return;
-                change(this._project);
+                HashSet<string> before = project.TranslationTaskIds();
+                change(project);
                 // Percorsi e ricorsione cambiano i file fra cui scegliere a mano: si rileggono alla prossima richiesta
                 this._langFiles.Clear();
                 // Episodi inclusi e abbinamenti cambiano l'inventario
                 this.RebuildInventory();
-                this._store.Save(this._project);
+                this._store.Save(project);
+                used = project.TranslationTaskIds();
+                released = !before.IsSubsetOf(used);
             }
 
+            if (released)
+                this._translator.DeleteUnusedTasks(project.Id, used);
             this.NotifyRecordsChanged();
         }
 
@@ -452,15 +456,21 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// «Prosegui»: finisce le sincronizzazioni rimaste, oppure traduce e scrive i pezzi degli episodi sincronizzati; con il glossario
-        /// da approvare non riparte
+        /// «Prosegui»: finisce le sincronizzazioni rimaste, oppure traduce e scrive i pezzi degli episodi sincronizzati; non riparte con
+        /// una Definizione che non permetterebbe «Avvia» o con il glossario da approvare
         /// </summary>
         /// <returns>Motivo per cui il giro non riparte, vuoto se è ripartito</returns>
         public string Proceed()
         {
-            Project project = this.CurrentProject;
-            if (project == null)
-                return AppText.T(TEXT_PREFIX + ".noProject");
+            Project project;
+            string error;
+            lock (this.StateLock)
+            {
+                project = this._project;
+                error = project == null ? AppText.T(TEXT_PREFIX + ".noProject") : ProjectRun.StartError(project, this._inventory);
+            }
+            if (error.Length > 0)
+                return error;
             if (this.CurrentRun.GlossaryPending)
                 return AppText.T(TEXT_PREFIX + ".glossaryFirst");
             bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.Proceed(cancellation)));
@@ -902,9 +912,12 @@ namespace RemuxForge.Web.Services.Toolbox
                     this.AppendLog(Path.GetFileName(error.FilePath) + ": " + error.Message);
 
                 int matched;
+                HashSet<string> used;
+                bool released;
                 lock (this.StateLock)
                 {
                     this._reading = reading;
+                    HashSet<string> before = project.TranslationTaskIds();
                     project.RemoveVanishedRows(reading);
                     this.RebuildInventory();
                     foreach (ProjectLang lang in project.Langs)
@@ -914,9 +927,14 @@ namespace RemuxForge.Web.Services.Toolbox
                             lang.Language = language;
                     }
                     this._store.Save(project);
+                    used = project.TranslationTaskIds();
+                    released = !before.IsSubsetOf(used);
                     // Un episodio è abbinato quando ha il file in ogni Lang
                     matched = project.Elements.Count(element => project.Langs.TrueForAll(lang => element.MatchOf(lang.Id)?.LangPath.Length > 0));
                 }
+                // Il lavoro di traduzione di una riga tolta con il suo gruppo si elimina
+                if (released)
+                    this._translator.DeleteUnusedTasks(project.Id, used);
 
                 message = AppText.F(TEXT_PREFIX + ".refreshDone", project.Elements.Count, matched, project.Elements.Count - matched);
                 this.AppendLog(message);

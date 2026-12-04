@@ -929,7 +929,8 @@ namespace RemuxForge.Core.Pipeline
                     record.Fail(LogSection.Merge, AppText.T("remux.pipeline.langTracksReadFailed"));
                     done = true;
                 }
-                else if (pieces.LangAudioTracks.Count == 0 && pieces.LangSubTracks.Count == 0 && record.ExternalSubtitles.Count == 0)
+                else if (pieces.LangAudioTracks.Count == 0 && pieces.LangSubTracks.Count == 0 && record.ExternalSubtitles.Count == 0 &&
+                    !(this._opts.CopyLangChapters && record.ExplicitTrackSelection is { HasLangChapters: true }))
                 {
                     // Nessuna traccia corrispondente
                     ConsoleHelper.Write(LogSection.Merge, LogLevel.Info, AppText.T("remux.pipeline.noMatchingTracksFound"));
