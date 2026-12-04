@@ -383,8 +383,6 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            if (project.RunState != ProjectRunState.NotStarted)
-                return AppText.T(TEXT_PREFIX + ".definitionLocked");
             bool sourceFile = File.Exists(project.SourcePath);
             if (!sourceFile && !Directory.Exists(project.SourcePath))
                 return AppText.T(TEXT_PREFIX + ".sourceMissing");
@@ -434,7 +432,7 @@ namespace RemuxForge.Web.Services.Toolbox
 
         /// <summary>
         /// «Avvia»: sincronizza tutti gli episodi inclusi, poi si ferma prima dei pezzi o, con AUTO remux, scrive i pezzi, assembla e
-        /// rifinisce. Da qui la Definizione non cambia più
+        /// rifinisce
         /// </summary>
         /// <returns>Motivo per cui il giro non parte, vuoto se è partito</returns>
         public string StartRun()
@@ -861,14 +859,16 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Inventario degli episodi inclusi dall'ultima lettura delle tracce e tabella del risultato allineata a lui; da chiamare sotto
-        /// StateLock
+        /// Inventario degli episodi inclusi dall'ultima lettura delle tracce e tabella del risultato allineata a lui; a giro avviato i
+        /// passi a valle di ciò che è cambiato diventano da rifare. Da chiamare sotto StateLock
         /// </summary>
         private void RebuildInventory()
         {
             this._inventory = this._reading != null ? ProjectInventory.Build(this._project, this._reading) : null;
             this._project.SyncRows(this._inventory);
             this._run.Inventory = this._inventory;
+            if (this._run.ApplyDefinition())
+                this.ProgressState.IdleStatus = RunStateLabel(this._project.RunState);
         }
 
         /// <summary>
