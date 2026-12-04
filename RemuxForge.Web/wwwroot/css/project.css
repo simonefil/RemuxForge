@@ -69,6 +69,11 @@
     gap: var(--rz-gap);
 }
 
+.rf-project .rf-remux-track-tables {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
 .rf-project .rf-project-track {
     display: flex;
     align-items: center;

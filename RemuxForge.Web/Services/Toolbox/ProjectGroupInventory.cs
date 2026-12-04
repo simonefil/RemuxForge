@@ -1,3 +1,4 @@
+using RemuxForge.Core.Localization;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Toolbox.Projects;
 using System.Collections.Generic;
@@ -5,8 +6,9 @@ using System.Collections.Generic;
 namespace RemuxForge.Web.Services.Toolbox
 {
     /// <summary>
-    /// Selezione per gruppi della tabella del risultato del Project: un gruppo sta nel risultato quando la sua riga è tenuta, e i gruppi
-    /// del Source restano nel risultato anche esclusi. Ogni scelta cambia la riga del gruppo e si salva subito
+    /// Selezione per gruppi della tabella del risultato del Project: un gruppo sta nel risultato quando la sua riga è tenuta. La
+    /// selezione mostra solo i gruppi esclusi, da cui si tengono; i gruppi tenuti stanno nella tabella del risultato, da cui si tolgono.
+    /// Ogni scelta cambia la riga del gruppo e si salva subito
     /// </summary>
     public sealed class ProjectGroupInventory : ITrackGroupInventory
     {
@@ -50,19 +52,21 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Metodi pubblici
 
         /// <inheritdoc />
+        public bool IsAvailable(RemuxTrackGroup group)
+        {
+            return this.IsExcluded(group);
+        }
+
+        /// <inheritdoc />
         public bool IsInResult(RemuxTrackGroup group)
         {
-            ProjectTrackGroup item = this.ItemOf(group);
-            ProjectResultRow row = item != null ? this._project.RowOf(item.InputId, group.Key) : null;
-            return row != null && (row.Kept || item.InputId == Project.SOURCE_INPUT_ID);
+            return this.RowOf(group)?.Kept == true;
         }
 
         /// <inheritdoc />
         public bool IsExcluded(RemuxTrackGroup group)
         {
-            ProjectTrackGroup item = this.ItemOf(group);
-            ProjectResultRow row = item != null ? this._project.RowOf(item.InputId, group.Key) : null;
-            return row != null && !row.Kept && item.InputId == Project.SOURCE_INPUT_ID;
+            return this.RowOf(group)?.Kept == false;
         }
 
         /// <inheritdoc />
@@ -76,7 +80,7 @@ namespace RemuxForge.Web.Services.Toolbox
         public void CopyGroup(RemuxTrackGroup group)
         {
             ProjectTrackGroup item = this.ItemOf(group);
-            if (item == null || item.InputId == Project.SOURCE_INPUT_ID)
+            if (item == null)
                 return;
             this._orchestrator.Update(project =>
             {
@@ -87,6 +91,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <inheritdoc />
+        /// <remarks>Nel Project tiene un gruppo escluso e toglie dal risultato un gruppo tenuto</remarks>
         public void ToggleGroup(RemuxTrackGroup group)
         {
             ProjectTrackGroup item = this.ItemOf(group);
@@ -96,7 +101,7 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 ProjectResultRow row = project.RowOf(item.InputId, group.Key);
                 if (row != null)
-                    row.Kept = item.InputId == Project.SOURCE_INPUT_ID && !row.Kept;
+                    row.Kept = !row.Kept;
             });
         }
 
@@ -114,12 +119,35 @@ namespace RemuxForge.Web.Services.Toolbox
             return this._inventory.Groups.Find(item => ReferenceEquals(item.Group, group));
         }
 
+        /// <summary>
+        /// Riga della tabella di un gruppo mostrato
+        /// </summary>
+        /// <param name="group">Gruppo mostrato</param>
+        /// <returns>Riga, null se il gruppo non è di questo inventario o non ha riga</returns>
+        private ProjectResultRow RowOf(RemuxTrackGroup group)
+        {
+            ProjectTrackGroup item = this.ItemOf(group);
+            return item != null ? this._project.RowOf(item.InputId, group.Key) : null;
+        }
+
         #endregion
 
         #region Proprietà
 
         /// <inheritdoc />
         public IReadOnlyList<RemuxTrackGroup> TrackGroups { get; }
+
+        /// <inheritdoc />
+        public bool ShowsResult
+        {
+            get { return false; }
+        }
+
+        /// <inheritdoc />
+        public string AvailableTitle
+        {
+            get { return AppText.T("web.toolbox.project.excludedGroups"); }
+        }
 
         /// <inheritdoc />
         public bool CanChooseGroups

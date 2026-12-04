@@ -3,11 +3,12 @@
 
 <RadzenPanel Text="@Title" AllowCollapse="false">
     <div class="rf-remux-track-tables">
-        @foreach (bool available in new[] { false, true })
+        @foreach (bool available in Inventory.ShowsResult ? new[] { false, true } : new[] { true })
         {
-        <div class="rf-remux-track-table" tabindex="0" role="region" aria-label="@(Title + ": " + AppText.T(available ? "web.remux.availableLang" : "web.remux.resultTracks"))">
-            <RadzenText TextStyle="TextStyle.Subtitle2">@AppText.T(available ? "web.remux.availableLang" : "web.remux.resultTracks")</RadzenText>
-            <RadzenDataGrid TItem="RemuxTrackGroup" Data="@(available ? Available : Result)" AllowPaging="false" AllowSorting="false" Density="Density.Compact" RowRender="RenderRow" class="rf-remux-track-grid" Style="max-height:28rem;overflow:auto">
+        string gridTitle = available ? Inventory.AvailableTitle : AppText.T("web.remux.resultTracks");
+        <div class="rf-remux-track-table" tabindex="0" role="region" aria-label="@(Title + ": " + gridTitle)">
+            <RadzenText TextStyle="TextStyle.Subtitle2">@gridTitle</RadzenText>
+            <RadzenDataGrid TItem="RemuxTrackGroup" Data="@(available ? Available : Result)" AllowPaging="false" AllowSorting="false" Density="Density.Compact" RowRender="@(args => RenderRow(args, available))" class="rf-remux-track-grid" Style="max-height:28rem;overflow:auto">
                 <Columns>
                     <RadzenDataGridColumn TItem="RemuxTrackGroup" Title="@AppText.T("web.remux.column.origin")" Width="15%">
                         <HeaderTemplate><span class="rf-remux-track-title" title="@AppText.T("web.remux.column.origin")">@AppText.T("web.remux.column.origin")</span></HeaderTemplate>
@@ -69,16 +70,16 @@
     private bool IsBlocked => Disabled || (IsReadOnly?.Invoke() ?? false) || !Inventory.CanChooseGroups;
     private IEnumerable<RemuxTrackGroup> Groups => Inventory.TrackGroups.Where(g => string.Equals(g.Type, Type, StringComparison.OrdinalIgnoreCase));
     private IEnumerable<RemuxTrackGroup> Result => Groups.Where(Inventory.IsInResult);
-    private IEnumerable<RemuxTrackGroup> Available => Groups.Where(g => g.Side == RemuxTrackSide.Lang);
+    private IEnumerable<RemuxTrackGroup> Available => Groups.Where(Inventory.IsAvailable);
     public static string Description(RemuxTrackGroup g) => g.Side + " · " + g.Language + " · " + g.Codec +
         (g.Type == "audio" ? " · " + g.Channels + "ch" : "") + " · " + (string.IsNullOrWhiteSpace(g.Title) ? AppText.T("web.remux.untitled") : g.Title) +
         " · " + (g.DefaultTrack ? "default " : "") + (g.ForcedTrack ? "forced" : "");
     public static string Coverage(RemuxTrackGroup g) => AppText.T(g.IsPartial ? "web.remux.partial" : "web.remux.all") + " " + g.CoveredPairs + "/" + g.TotalPairs;
     private string ActionLabel(RemuxTrackGroup group) => AppText.T(group.Side == RemuxTrackSide.Lang ? "web.common.delete" :
         Inventory.IsExcluded(group) ? "web.remux.restore" : "web.remux.exclude");
-    private void RenderRow(RowRenderEventArgs<RemuxTrackGroup> args) => args.Attributes["class"] =
+    private void RenderRow(RowRenderEventArgs<RemuxTrackGroup> args, bool available) => args.Attributes["class"] =
         (args.Data.Side == RemuxTrackSide.Source ? "rf-remux-source-row" : "rf-remux-lang-row") +
-        (Inventory.IsExcluded(args.Data) ? " rf-remux-excluded" : "");
+        (!available && Inventory.IsExcluded(args.Data) ? " rf-remux-excluded" : "");
     private async Task Copy(RemuxTrackGroup group) { if (IsBlocked) return; Inventory.CopyGroup(group); await OnChanged.InvokeAsync(); }
     private async Task Toggle(RemuxTrackGroup group) { if (IsBlocked) return; Inventory.ToggleGroup(group); await OnChanged.InvokeAsync(); }
 }

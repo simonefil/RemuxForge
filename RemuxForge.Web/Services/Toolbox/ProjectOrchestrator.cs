@@ -375,7 +375,8 @@ namespace RemuxForge.Web.Services.Toolbox
 
         /// <summary>
         /// «Aggiorna»: legge i file Source e Lang, li abbina con il pattern conservando gli abbinamenti a mano e legge le tracce di tutti
-        /// gli episodi, da cui vengono l'inventario e la lingua di ogni Lang
+        /// gli episodi, da cui vengono l'inventario e la lingua di ogni Lang; la tabella del risultato perde le righe dei gruppi che non
+        /// sono più in nessun episodio
         /// </summary>
         /// <returns>Motivo per cui la lettura non parte, vuoto se è partita</returns>
         public string Refresh()
@@ -904,6 +905,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 lock (this.StateLock)
                 {
                     this._reading = reading;
+                    project.RemoveVanishedRows(reading);
                     this.RebuildInventory();
                     foreach (ProjectLang lang in project.Langs)
                     {

@@ -4399,6 +4399,7 @@
   "web.toolbox.project.catalogNotSeries": "L'indirizzo è di un film e il progetto è una serie",
   "web.toolbox.project.catalogNotMovie": "L'indirizzo è di una serie e il progetto è un film",
   "web.toolbox.project.resultTitle": "Risultato",
+  "web.toolbox.project.excludedGroups": "Gruppi esclusi",
   "web.toolbox.project.columnTrack": "Traccia",
   "web.toolbox.project.columnFrom": "Da dove",
   "web.toolbox.project.columnAction": "Cosa ci faccio",

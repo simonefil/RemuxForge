@@ -92,9 +92,9 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Fonde la lettura negli episodi del Project. Un episodio già presente conserva identificativo, stato e lavoro; un abbinamento
-        /// scelto a mano resta finché il suo file esiste. L'inclusione di un episodio nuovo, e di uno il cui abbinamento con una Lang
-        /// compare o sparisce, segue l'abbinamento con quella Lang, una Lang dopo l'altra; senza Lang un episodio nuovo è incluso. Gli
-        /// episodi senza più il file Source escono dal Project
+        /// scelto a mano resta finché il suo file esiste. Un episodio nuovo è incluso se almeno una Lang lo abbina, o se il Project non ha
+        /// Lang. Un episodio già presente entra quando una Lang comincia ad abbinarlo ed esce quando nessuna Lang lo abbina più. Le Lang
+        /// valgono tutte insieme, in qualunque ordine. Gli episodi senza più il file Source escono dal Project
         /// </summary>
         /// <param name="project">Project da aggiornare</param>
         public void MergeInto(Project project)
@@ -113,6 +113,8 @@ namespace RemuxForge.Core.Toolbox.Projects
 
                 // Abbinamenti in una lista nuova: chi mostra il Project mentre la lettura gira non vede la lista cambiare sotto di sé
                 List<ProjectLangMatch> matches = new List<ProjectLangMatch>();
+                bool appeared = false;
+                bool disappeared = false;
                 foreach (ProjectLang lang in project.Langs)
                 {
                     ProjectLangMatch old = element.MatchOf(lang.Id);
@@ -125,11 +127,17 @@ namespace RemuxForge.Core.Toolbox.Projects
 
                     string path = episode.LangPaths.TryGetValue(lang.Id, out string scanned) ? scanned : "";
                     matches.Add(new ProjectLangMatch { LangId = lang.Id, LangPath = path, Manual = false });
-                    bool matched = path.Length > 0;
-                    if (!known || wasMatched != matched)
-                        element.Included = matched;
+                    appeared |= !wasMatched && path.Length > 0;
+                    disappeared |= wasMatched && path.Length == 0;
                 }
 
+                bool anyMatched = matches.Exists(match => match.LangPath.Length > 0);
+                if (!known)
+                    element.Included = project.Langs.Count == 0 || anyMatched;
+                else if (appeared)
+                    element.Included = true;
+                else if (disappeared && !anyMatched)
+                    element.Included = false;
                 element.Matches = matches;
                 elements.Add(element);
             }

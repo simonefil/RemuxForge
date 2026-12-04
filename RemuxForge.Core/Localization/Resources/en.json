@@ -4399,6 +4399,7 @@
   "web.toolbox.project.catalogNotSeries": "The address is a movie and the Project is a series",
   "web.toolbox.project.catalogNotMovie": "The address is a series and the Project is a movie",
   "web.toolbox.project.resultTitle": "Result",
+  "web.toolbox.project.excludedGroups": "Excluded groups",
   "web.toolbox.project.columnTrack": "Track",
   "web.toolbox.project.columnFrom": "From",
   "web.toolbox.project.columnAction": "What to do",

@@ -790,8 +790,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                 // Una sincronizzazione da rifare riporta il giro alla fermata dopo la sincronizzazione
                 if (synchronization)
                     this._project.RunPhase = ProjectRunPhase.Synchronization;
-                // Il glossario del lavoro superato non trattiene più il giro
-                this._pendingGlossaries.RemoveWhere(rowId => translations.Find(row => row.Id == rowId) is { } row && this.AwaitsNewTask(row));
+                // Il glossario del lavoro superato o di una riga tolta non trattiene più il giro
+                this._pendingGlossaries.RemoveWhere(rowId => translations.Find(row => row.Id == rowId) is not { } row || this.AwaitsNewTask(row));
                 if (this._project.RunState is ProjectRunState.WaitingForUser or ProjectRunState.Finished or ProjectRunState.FinishedWithStuck)
                     this._project.RunState = this.IdleRunState();
             }

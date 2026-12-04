@@ -251,6 +251,9 @@ namespace RemuxForge.Web.Services
 
         public IReadOnlyList<RemuxTrackGroup> TrackGroups => this.HasCurrentSnapshot ? this.Snapshot.Groups : Array.Empty<RemuxTrackGroup>();
         public bool CanChooseGroups => this.InventoryReady;
+        public bool ShowsResult => true;
+        public string AvailableTitle => AppText.T("web.remux.availableLang");
+        public bool IsAvailable(RemuxTrackGroup group) => group.Side == RemuxTrackSide.Lang;
         public bool IsInResult(RemuxTrackGroup group) => this.ResultGroups.Contains(group.Key);
         public bool IsExcluded(RemuxTrackGroup group) => this.ExcludedGroups.Contains(group.Key);
         public string OriginOf(RemuxTrackGroup group) => group.Side.ToString();

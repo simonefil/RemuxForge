@@ -5,8 +5,7 @@ namespace RemuxForge.Web.Services
 {
     /// <summary>
     /// Inventario dei gruppi di tracce su cui lavora la selezione per gruppi: un clic su un gruppo vale per tutti gli episodi che lo
-    /// contengono. I gruppi del Source stanno nel risultato e si escludono o si ripristinano; quelli delle Lang si copiano nel
-    /// risultato e si tolgono
+    /// contengono. L'inventario decide quali gruppi si aggiungono al risultato e se la selezione mostra anche i gruppi nel risultato
     /// </summary>
     public interface ITrackGroupInventory
     {
@@ -21,6 +20,23 @@ namespace RemuxForge.Web.Services
         bool CanChooseGroups { get; }
 
         /// <summary>
+        /// True se la selezione mostra la griglia dei gruppi nel risultato, da cui si escludono, si ripristinano e si tolgono
+        /// </summary>
+        bool ShowsResult { get; }
+
+        /// <summary>
+        /// Titolo della griglia dei gruppi da aggiungere al risultato
+        /// </summary>
+        string AvailableTitle { get; }
+
+        /// <summary>
+        /// True se il gruppo sta nella griglia dei gruppi da aggiungere al risultato
+        /// </summary>
+        /// <param name="group">Gruppo dell'inventario</param>
+        /// <returns>True per un gruppo da aggiungere</returns>
+        bool IsAvailable(RemuxTrackGroup group);
+
+        /// <summary>
         /// True se il gruppo sta nel risultato, anche escluso
         /// </summary>
         /// <param name="group">Gruppo dell'inventario</param>
@@ -28,7 +44,7 @@ namespace RemuxForge.Web.Services
         bool IsInResult(RemuxTrackGroup group);
 
         /// <summary>
-        /// True se il gruppo del Source è escluso dal risultato
+        /// True se il gruppo è escluso dal risultato
         /// </summary>
         /// <param name="group">Gruppo dell'inventario</param>
         /// <returns>True per un gruppo escluso</returns>
@@ -42,13 +58,13 @@ namespace RemuxForge.Web.Services
         string OriginOf(RemuxTrackGroup group);
 
         /// <summary>
-        /// Copia nel risultato un gruppo di una Lang
+        /// Aggiunge al risultato un gruppo della griglia dei gruppi da aggiungere
         /// </summary>
         /// <param name="group">Gruppo dell'inventario</param>
         void CopyGroup(RemuxTrackGroup group);
 
         /// <summary>
-        /// Esclude o ripristina un gruppo del Source, toglie dal risultato un gruppo di una Lang
+        /// Cambia il posto di un gruppo nel risultato: lo esclude, lo ripristina o lo toglie, secondo l'inventario
         /// </summary>
         /// <param name="group">Gruppo dell'inventario</param>
         void ToggleGroup(RemuxTrackGroup group);

@@ -138,7 +138,7 @@
                     }
                 </Template>
             </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="ResultLine" Title="@AppText.T("web.toolbox.project.name")" Width="18%">
+            <RadzenDataGridColumn TItem="ResultLine" Title="@AppText.T("web.toolbox.project.name")">
                 <Template Context="line">
                     @if (line.Row != null)
                     {
@@ -165,6 +165,17 @@
                         string rowId = line.Row.Id;
                         <RadzenCheckBox TValue="bool" Value="@line.Row.Forced" Disabled="@(Disabled || !line.Row.Kept)" AriaLabel="@AppText.T("web.remux.column.forced")"
                                         Change="@((bool value) => ChangeRow(rowId, row => row.Forced = value))" />
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="ResultLine" Title="@AppText.T("web.remux.column.action")" Width="2.25rem">
+                <HeaderTemplate><RadzenIcon Icon="touch_app" title="@AppText.T("web.remux.column.action")" aria-label="@AppText.T("web.remux.column.action")" /></HeaderTemplate>
+                <Template Context="line">
+                    @if (line.Row != null && line.Row.Kind == ProjectRowKind.Group && line.Row.Kept)
+                    {
+                        RemuxTrackGroup group = line.Group.Group;
+                        <RadzenButton title="@AppText.T("web.remux.exclude")" aria-label="@(AppText.T("web.remux.exclude") + ": " + Description(line))" Icon="block"
+                                      Size="ButtonSize.Small" Disabled="@Disabled" Click="@(() => groups.ToggleGroup(group))" />
                     }
                 </Template>
             </RadzenDataGridColumn>

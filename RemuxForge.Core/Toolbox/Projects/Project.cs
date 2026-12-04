@@ -1,10 +1,12 @@
 using RemuxForge.Core.Audio;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Models;
+using RemuxForge.Core.Pipeline;
 using RemuxForge.Core.Toolbox.SubtitleTranslation;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace RemuxForge.Core.Toolbox.Projects
@@ -332,6 +334,33 @@ namespace RemuxForge.Core.Toolbox.Projects
                     Forced = group.Group.ForcedTrack
                 });
             }
+        }
+
+        /// <summary>
+        /// Toglie dalla tabella del risultato le righe dei gruppi che non sono più in nessun episodio del Project, incluso o escluso, con i
+        /// loro tradotti; se il gruppo torna, entra come riga nuova. Senza le tracce lette di tutti i file degli episodi la tabella non
+        /// cambia
+        /// </summary>
+        /// <param name="reading">Tracce appena lette dei file di tutti gli episodi</param>
+        public void RemoveVanishedRows(ProjectTrackReading reading)
+        {
+            if (this.Elements.Count == 0 || !ProjectTrackReading.FilesOf(this.Elements).TrueForAll(reading.Files.ContainsKey))
+                return;
+
+            HashSet<(string InputId, string GroupKey)> present = new HashSet<(string InputId, string GroupKey)>();
+            foreach (ProjectElement element in this.Elements)
+            {
+                foreach (TrackInfo track in reading.Files[element.SourcePath].Tracks)
+                    present.Add((SOURCE_INPUT_ID, RemuxConfigurationPreviewService.CreateGroupKey(RemuxTrackSide.Source, track)));
+                foreach (ProjectLangMatch match in element.Matches.Where(item => item.LangPath.Length > 0))
+                {
+                    foreach (TrackInfo track in reading.Files[match.LangPath].Tracks)
+                        present.Add((match.LangId, RemuxConfigurationPreviewService.CreateGroupKey(RemuxTrackSide.Lang, track)));
+                }
+            }
+            HashSet<string> vanished = this.Rows.Where(row => row.Kind == ProjectRowKind.Group && !present.Contains((row.InputId, row.GroupKey))).Select(row => row.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            this.Rows.RemoveAll(row => vanished.Contains(row.Id) || (row.Kind == ProjectRowKind.Translation && vanished.Contains(row.TranslatedRowId)));
         }
 
         /// <summary>
