@@ -197,6 +197,12 @@
     vertical-align: middle;
 }
 
+/* Celle con poco margine: le colonne a misura del contenuto lasciano più spazio a quelle che prendono il resto */
+.rf-project .rf-project-content .rz-grid-table td,
+.rf-project .rf-project-content .rz-grid-table th {
+    padding-inline: 0.3rem;
+}
+
 .rf-project .rf-project-content .rz-grid-table td .rz-cell-data {
     white-space: nowrap;
     overflow: hidden;
@@ -213,7 +219,7 @@
 }
 
 .rf-project .rf-project-content th .rz-column-title {
-    padding-inline: 0.25rem;
+    padding-inline: 0;
 }
 
 .rf-project .rf-project-full {
@@ -375,6 +381,14 @@
     flex-direction: column;
     align-items: flex-end;
     overflow: visible;
+}
+
+.rf-project .rf-project-content .rz-grid-table td.rf-project-actions .rz-button {
+    padding-inline: 0.25rem;
+}
+
+.rf-project .rf-project-content .rz-grid-table td.rf-project-actions .rz-button-text {
+    white-space: nowrap;
 }
 
 /* Testi che vanno a capo invece di essere troncati: codec, stato dell'abbinamento */
