@@ -100,6 +100,16 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
+        /// Nome corto del formato, come lo scrive MediaInfo, per Codec ID Matroska; un Codec ID con varianti, come A_AAC/MPEG4/LC, vale per la sua famiglia
+        /// </summary>
+        /// <param name="codecId">Codec ID Matroska</param>
+        /// <returns>Nome del formato, null se il Codec ID non è noto</returns>
+        public static string FormatName(string codecId)
+        {
+            return s_mediaInfoFormats.GetValueOrDefault(codecId ?? "") ?? s_mediaInfoFormats.GetValueOrDefault((codecId ?? "").Split('/')[0]);
+        }
+
+        /// <summary>
         /// File attesi degli episodi inclusi, nell'ordine degli episodi; vuoto senza un inventario completo
         /// </summary>
         /// <param name="project">Project</param>
@@ -228,8 +238,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 AudioConversion conversion = expected.Kind == "audio" ? expected.Row.Conversion : null;
                 string codecId = expected.Kind == "video" && profile != null ? s_encoderCodecIds.GetValueOrDefault(profile.Codec, "") :
                     conversion != null ? s_conversionCodecIds.GetValueOrDefault(conversion.Format, "") : expected.Track.CodecId ?? "";
-                // Un Codec ID con varianti, come A_AAC/MPEG4/LC, vale per la sua famiglia
-                string format = s_mediaInfoFormats.GetValueOrDefault(codecId) ?? s_mediaInfoFormats.GetValueOrDefault(codecId.Split('/')[0]) ??
+                string format = FormatName(codecId) ??
                     (expected.Kind == "video" && profile != null ? profile.Codec : expected.Track.Codec ?? "");
                 MkvMetadataTrackInfo track = new MkvMetadataTrackInfo
                 {

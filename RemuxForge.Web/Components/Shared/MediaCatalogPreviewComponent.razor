@@ -3,11 +3,11 @@
 @* Anteprima di quello che il catalogo scrive in un file, con il modello del titolo del segmento *@
 <div class="form-stack">
     <div class="form-row">
-        <RadzenLabel class="form-label" Text="@AppText.T("web.mediaCatalogMatch.titleTemplate")" Component="@Context.FieldName("CatalogMatchTemplate")" />
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.titleTemplate", PlainLabels)" Component="@Context.FieldName("CatalogMatchTemplate")" />
         <RadzenTextBox Name="@Context.FieldName("CatalogMatchTemplate")" Value="@Context.TitleTemplate" ValueChanged="@((string value) => Context.SetTitleTemplate(value))" Immediate="true" Disabled="@Context.Disabled" />
     </div>
     <div class="form-row">
-        <RadzenLabel class="form-label" Text="@AppText.T("web.mediaCatalogMatch.fileLabel")" Component="@Context.FieldName("CatalogMatchPreviewFile")" />
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.fileLabel", PlainLabels)" Component="@Context.FieldName("CatalogMatchPreviewFile")" />
         <RadzenDropDown TValue="string" Name="@Context.FieldName("CatalogMatchPreviewFile")" Data="@_files" @bind-Value="_previewFile">
             <Template Context="file">@System.IO.Path.GetFileName((string)file)</Template>
             <ValueTemplate Context="file">@System.IO.Path.GetFileName((string)file)</ValueTemplate>
@@ -43,6 +43,11 @@
     /// Contesto del pannello
     /// </summary>
     [Parameter] public PanelContext Context { get; set; }
+
+    /// <summary>
+    /// True nelle pagine che mettono le etichette in una colonna: le etichette perdono i due punti
+    /// </summary>
+    [CascadingParameter(Name = FormLabels.PLAIN)] public bool PlainLabels { get; set; }
 
     #endregion
 

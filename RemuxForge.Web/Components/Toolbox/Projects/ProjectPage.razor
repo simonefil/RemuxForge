@@ -104,425 +104,425 @@
                 @NavStep(RENAME, "", AppText.T("web.toolbox.project.finishingRename"), true, errors)
                 @NavStep(RUN, "7.", AppText.T("web.toolbox.project.runTitle"), false, errors)
             </nav>
-            <main class="rf-remux-content rf-project-content">
-                <section class="@SectionClass(GENERAL)">
-                    <div class="rf-project-head"><h2>@AppText.T("web.toolbox.project.section.general")</h2></div>
-                    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelProject")" AllowCollapse="false">
-                        <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.name")" Component="ProjectName">
-                            <RadzenTextBox Name="ProjectName" class="rf-project-w-l" Disabled="@busy" Value="@project.Name"
-                                           Change="@((string value) => Orchestrator.Update(item => item.Name = (value ?? "").Trim()))" />
-                        </RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.kind")" Component="ProjectKind">
-                            <RadzenDropDown TValue="ProjectKind" Name="ProjectKind" Data="@s_kinds" class="rf-project-w-m" Disabled="@busy" Value="@project.Kind"
-                                            Change="@((object value) => Orchestrator.Update(item => item.Kind = (ProjectKind)value))">
-                                <Template Context="kind">@KindLabel((ProjectKind)kind)</Template>
-                                <ValueTemplate Context="kind">@KindLabel((ProjectKind)kind)</ValueTemplate>
-                            </RadzenDropDown>
-                        </RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.aiContext")" Component="ProjectAiContext">
-                            <RadzenTextArea Name="ProjectAiContext" Rows="4" class="rf-project-full" Disabled="@busy" Value="@project.AiContext"
-                                            Change="@((string value) => Orchestrator.Update(item => item.AiContext = value ?? ""))" />
-                        </RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.destination")" Component="ProjectDestination">
-                            <RadzenTextBox Name="ProjectDestination" class="rf-project-full" Disabled="@busy" Value="@project.DestinationFolder"
-                                           Change="@((string value) => Orchestrator.Update(item => item.DestinationFolder = (value ?? "").Trim()))" />
-                            <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
-                                          title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@BrowseDestinationAsync" />
-                        </RemuxFieldComponent>
-                    </RadzenPanel>
-                </section>
+            @* Le etichette dei pannelli riusati stanno nella colonna delle etichette della pagina, senza i due punti *@
+            <CascadingValue Name="@FormLabels.PLAIN" Value="true" IsFixed="true">
+                <main class="rf-remux-content rf-project-content">
+                    <section class="@SectionClass(GENERAL)">
+                        <div class="rf-project-head"><h2>@AppText.T("web.toolbox.project.section.general")</h2></div>
+                        <RadzenPanel Text="@AppText.T("web.toolbox.project.panelProject")" AllowCollapse="false">
+                            <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.name")" Component="ProjectName">
+                                <RadzenTextBox Name="ProjectName" class="rf-project-w-l" Disabled="@busy" Value="@project.Name"
+                                               Change="@((string value) => Orchestrator.Update(item => item.Name = (value ?? "").Trim()))" />
+                            </RemuxFieldComponent>
+                            <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.kind")" Component="ProjectKind">
+                                <RadzenDropDown TValue="ProjectKind" Name="ProjectKind" Data="@s_kinds" class="rf-project-w-m" Disabled="@busy" Value="@project.Kind"
+                                                Change="@((object value) => Orchestrator.Update(item => item.Kind = (ProjectKind)value))">
+                                    <Template Context="kind">@KindLabel((ProjectKind)kind)</Template>
+                                    <ValueTemplate Context="kind">@KindLabel((ProjectKind)kind)</ValueTemplate>
+                                </RadzenDropDown>
+                            </RemuxFieldComponent>
+                            <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.aiContext")" Component="ProjectAiContext">
+                                <RadzenTextArea Name="ProjectAiContext" Rows="4" class="rf-project-full" Disabled="@busy" Value="@project.AiContext"
+                                                Change="@((string value) => Orchestrator.Update(item => item.AiContext = value ?? ""))" />
+                            </RemuxFieldComponent>
+                            <RemuxFieldComponent Label="@AppText.T("web.remux.label.destination")" Component="ProjectDestination">
+                                <RadzenTextBox Name="ProjectDestination" class="rf-project-full" Disabled="@busy" Value="@project.DestinationFolder"
+                                               Change="@((string value) => Orchestrator.Update(item => item.DestinationFolder = (value ?? "").Trim()))" />
+                                <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
+                                              title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@BrowseDestinationAsync" />
+                            </RemuxFieldComponent>
+                        </RadzenPanel>
+                    </section>
 
-                <section class="@SectionClass(SOURCES)">
-                    @{
-                        int matched = project.Elements.Count(element => project.Langs.TrueForAll(lang => element.MatchOf(lang.Id)?.LangPath.Length > 0));
-                        // La prima riga della tabella porta il file o la cartella di ogni input sopra la sua colonna
-                        List<SourceLine> sourceLines = new List<SourceLine> { new SourceLine(null) };
-                        sourceLines.AddRange(project.Elements.Select(element => new SourceLine(element)));
-                    }
-                    <div class="rf-project-head">
-                        <h2>@AppText.T("web.toolbox.project.section.sources")</h2>
-                        <div class="rf-project-head-right">
-                            <span class="rf-project-muted">@AppText.F("web.toolbox.project.pairsSummary", project.Elements.Count, matched, project.Elements.Count - matched)</span>
-                            <RadzenButton Text="@AppText.T("web.toolbox.project.refresh")" Icon="refresh" Disabled="@busy" Click="@Refresh" />
-                        </div>
-                    </div>
-                    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelReading")" AllowCollapse="false">
-                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.matchPattern")" Component="ProjectPattern">
-                            <RadzenTextBox Name="ProjectPattern" class="rf-project-w-m rf-project-mono" Disabled="@busy" Value="@project.MatchPattern"
-                                           Change="@((string value) => Orchestrator.Update(item => item.MatchPattern = value ?? ""))" />
-                        </RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.subfolders")" Component="ProjectRecursive">
-                            <RadzenSwitch Name="ProjectRecursive" Disabled="@busy" Value="@project.Recursive"
-                                          Change="@((bool value) => Orchestrator.Update(item => item.Recursive = value))" />
-                            <RadzenLabel Text="@AppText.T("web.remux.label.recursive")" Component="ProjectRecursive" />
-                        </RemuxFieldComponent>
-                    </RadzenPanel>
-                    <div class="rf-project-table-title">@AppText.T("web.toolbox.project.columnEpisodes")</div>
-                    @* La griglia aggiunge in coda le colonne nuove: cambiando le Lang si ricrea, per tenerle nel loro ordine *@
-                    <RadzenDataGrid TItem="SourceLine"
-                                    @key="@string.Join("|", project.Langs.Select(lang => lang.Id))"
-                                    Data="@sourceLines"
-                                    class="rf-data-grid"
-                                    AllowAlternatingRows="false"
-                                    AllowPaging="false"
-                                    AllowSorting="false"
-                                    Density="Density.Compact"
-                                    GridLines="DataGridGridLines.Horizontal"
-                                    RowRender="@((RowRenderEventArgs<SourceLine> args) => args.Attributes["class"] = args.Data.Element == null ? "rz-data-row rf-project-input-row" : args.Data.Element.Included ? "rz-data-row" : "rz-data-row rf-project-not-included")">
-                        <Columns>
-                            <RadzenDataGridColumn TItem="SourceLine" Width="3rem" TextAlign="TextAlign.Center">
-                                <HeaderTemplate>
-                                    @if (project.Elements.Count > 0)
-                                    {
-                                        <RadzenCheckBox TValue="bool?" Value="@(included == 0 ? false : included == project.Elements.Count ? true : null)" Disabled="@busy"
-                                                        AriaLabel="@AppText.T("web.toolbox.project.includeAll")"
-                                                        Change="@((bool? value) => Orchestrator.SetAllIncluded(included < project.Elements.Count))" />
-                                    }
-                                </HeaderTemplate>
-                                <Template Context="line">
-                                    @if (line.Element != null)
-                                    {
-                                        ProjectElement element = line.Element;
-                                        <RadzenCheckBox TValue="bool" Value="@element.Included" Disabled="@busy"
-                                                        AriaLabel="@AppText.F("web.toolbox.project.includeEpisode", Path.GetFileName(element.SourcePath))"
-                                                        Change="@((bool value) => Orchestrator.SetIncluded(element.Id, value))" />
-                                    }
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="6.5rem">
-                                <Template Context="line">
-                                    @if (line.Element != null)
-                                    {
-                                        string episode = project.EpisodeLabel(line.Element);
-                                        <strong>@(episode.Length > 0 ? episode : "—")</strong>
-                                    }
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="SourceLine" Title="Source">
-                                <Template Context="line">
-                                    @if (line.Element == null)
-                                    {
-                                        <div class="rf-project-input-head">
-                                            <span class="rf-remux-origin rf-project-origin"><RadzenIcon Icon="movie" aria-hidden="true" />Source</span>
-                                        </div>
-                                        <div class="rf-project-inline">
-                                            <RadzenTextBox Name="ProjectSource" Disabled="@busy" Value="@project.SourcePath" AriaLabel="@AppText.T("web.remux.label.source")"
-                                                           Change="@((string value) => Orchestrator.Update(item => item.SourcePath = (value ?? "").Trim()))" />
-                                            <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
-                                                          title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@BrowseSourceAsync" />
-                                        </div>
-                                    }
-                                    else
-                                    {
-                                        <span class="rf-project-file" title="@line.Element.SourcePath">@Path.GetFileName(line.Element.SourcePath)</span>
-                                    }
-                                </Template>
-                            </RadzenDataGridColumn>
-                            @foreach (ProjectLang lang in project.Langs)
-                            {
-                                List<LangChoice> choices = Orchestrator.LangFiles(lang.Id).ConvertAll(path => new LangChoice(path, Path.GetFileName(path)));
-                                <RadzenDataGridColumn TItem="SourceLine" Title="@project.LangLabel(lang)" Width="@((project.Langs.Count == 1 ? 30 : 46 / project.Langs.Count) + "%")">
-                                    <Template Context="line">
-                                        @if (line.Element == null)
-                                        {
-                                            <div class="rf-project-input-head">
-                                                <span class="rf-remux-origin rf-project-origin rf-project-origin-lang"><RadzenIcon Icon="content_copy" aria-hidden="true" />@project.LangLabel(lang)</span>
-                                                <RadzenButton Text="@AppText.T("web.toolbox.project.removeLangShort")" Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.ExtraSmall"
-                                                              Disabled="@busy" title="@AppText.T("web.toolbox.project.removeLang")" Click="@(() => Orchestrator.RemoveLang(lang.Id))" />
-                                            </div>
-                                            <div class="rf-project-inline">
-                                                <RadzenTextBox Disabled="@busy" Value="@lang.Path" AriaLabel="@AppText.T("web.remux.label.lang")"
-                                                               Change="@((string value) => Orchestrator.Update(item => SetLangPath(item, lang.Id, value)))" />
-                                                <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
-                                                              title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@(() => BrowseLangAsync(lang))" />
-                                            </div>
-                                        }
-                                        else
-                                        {
-                                            ProjectElement element = line.Element;
-                                            ProjectLangMatch match = element.MatchOf(lang.Id);
-                                            string matchPath = match?.LangPath ?? "";
-                                            // Il file abbinato a mano fuori dalla cartella della Lang resta fra quelli proposti
-                                            List<LangChoice> rowChoices = choices;
-                                            if (matchPath.Length > 0 && !choices.Exists(choice => choice.Path == matchPath))
-                                            {
-                                                rowChoices = new List<LangChoice>(choices);
-                                                rowChoices.Insert(0, new LangChoice(matchPath, Path.GetFileName(matchPath)));
-                                            }
-                                            <RadzenDropDown TValue="string" Data="@rowChoices" TextProperty="Name" ValueProperty="Path"
-                                                            Value="@(matchPath.Length > 0 ? matchPath : null)" Disabled="@busy" AllowFiltering="true"
-                                                            FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Placeholder="@AppText.T("web.toolbox.project.noLangFile")" class="rf-project-full"
-                                                            AriaLabel="@AppText.F("web.toolbox.project.chooseLang", Path.GetFileName(element.SourcePath))"
-                                                            Change="@((object value) => Orchestrator.SetManualMatch(element.Id, lang.Id, value as string))">
-                                                <FooterTemplate>
-                                                    <RadzenButton Text="@AppText.T("web.toolbox.project.browseLang")" Icon="folder_open" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
-                                                                  Click="@(() => BrowseMatchAsync(element, lang))" />
-                                                </FooterTemplate>
-                                            </RadzenDropDown>
-                                        }
-                                    </Template>
-                                </RadzenDataGridColumn>
-                            }
-                            @if (project.Langs.Count > 0)
-                            {
-                                <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnMatch")" Width="12rem">
-                                    <Template Context="line">
-                                        @if (line.Element != null)
-                                        {
-                                            // Lo stato guarda tutte le Lang: senza abbinamento se ne manca uno, a mano se uno lo è
-                                            List<ProjectLangMatch> matches = project.Langs.ConvertAll(lang => line.Element.MatchOf(lang.Id));
-                                            @if (matches.Exists(item => item == null || item.LangPath.Length == 0))
-                                            {
-                                                <span class="rf-project-state rf-project-state-missing"><RadzenIcon Icon="link_off" aria-hidden="true" />@AppText.T("web.toolbox.project.unmatched")</span>
-                                            }
-                                            else if (matches.Exists(item => item.Manual))
-                                            {
-                                                <span class="rf-project-state"><RadzenIcon Icon="pan_tool" aria-hidden="true" />@AppText.T("web.toolbox.project.matchedManual")</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="rf-project-state rf-project-state-ok"><RadzenIcon Icon="link" aria-hidden="true" />@AppText.T("web.remux.matched")</span>
-                                            }
-                                        }
-                                    </Template>
-                                </RadzenDataGridColumn>
-                            }
-                            <RadzenDataGridColumn TItem="SourceLine" Width="11rem" TextAlign="TextAlign.Right">
-                                <Template Context="line">
-                                    @if (line.Element == null)
-                                    {
-                                        <div class="rf-project-input-head rf-project-add-lang">
-                                            <RadzenButton Text="@AppText.T("web.toolbox.project.addLang")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
-                                                          Disabled="@busy" Click="@Orchestrator.AddLang" />
-                                        </div>
-                                    }
-                                </Template>
-                            </RadzenDataGridColumn>
-                        </Columns>
-                    </RadzenDataGrid>
-                </section>
-
-                <section class="@SectionClass(TRACKS)">
-                    <div class="rf-project-head">
-                        <h2>@AppText.T("web.toolbox.project.section.tracks")</h2>
-                        <div class="rf-project-head-right">
-                            <span class="rf-project-muted">@AppText.F(included == 1 ? "web.toolbox.project.includedOne" : "web.toolbox.project.includedMany", included)</span>
-                        </div>
-                    </div>
-                    @if (inventory != null && inventory.Complete && inventory.EpisodeCount > 0)
-                    {
-                        <ProjectTracksComponent Project="@project" Inventory="@inventory" Disabled="@busy" OnOpenSection="@((string section) => _section = section)" />
-                    }
-                </section>
-
-                @foreach (ProjectLang lang in project.Langs)
-                {
-                    ProjectPanelContext panel = panels.Find(item => item.Kind == ProjectPanelKind.Lang && item.Id == lang.Id);
-                    string title = AppText.T("web.toolbox.project.section.sync") + " · " + project.LangLabel(lang);
-                    <section class="@SectionClass(SYNC + lang.Id)" @key="lang.Id">
-                        <div class="rf-project-head"><h2>@title</h2></div>
-                        @if (panel != null)
-                        {
-                            <ProjectPanelComponent @key="panel.Key" Context="@panel" Title="@title" JsModule="@JsModule" />
+                    <section class="@SectionClass(SOURCES)">
+                        @{
+                            int matched = project.Elements.Count(element => project.Langs.TrueForAll(lang => element.MatchOf(lang.Id)?.LangPath.Length > 0));
+                            // La prima riga della tabella porta il file o la cartella di ogni input sopra la sua colonna
+                            List<SourceLine> sourceLines = new List<SourceLine> { new SourceLine(null) };
+                            sourceLines.AddRange(project.Elements.Select(element => new SourceLine(element)));
                         }
-                    </section>
-                }
-
-                @foreach (ProjectPanelContext panel in translations)
-                {
-                    string title = AppText.T("web.toolbox.project.section.translation") + " · " + TranslationLabel(project, panel.TranslationRow, inventory);
-                    <section class="@SectionClass(TRANSLATION + panel.Id)" @key="panel.Key">
-                        <div class="rf-project-head"><h2>@title</h2></div>
-                        <ProjectPanelComponent Context="@panel" Title="@title" JsModule="@JsModule" />
-                    </section>
-                }
-
-                <section class="@SectionClass(TITLE)">
-                    <div class="rf-project-head">
-                        <h2>@AppText.T("web.toolbox.project.titleSection")</h2>
-                        <div class="rf-project-head-right"><span class="rf-project-muted">@ProjectCatalogComponent.Summary(project)</span></div>
-                    </div>
-                    <ProjectCatalogComponent @key="project.Id" Project="@project" Disabled="@busy" />
-                </section>
-
-                @foreach ((string section, ProjectPanelKind kind, bool enabled, Action<Project, bool> enable) in new (string, ProjectPanelKind, bool, Action<Project, bool>)[]
-                {
-                    (CATALOG, ProjectPanelKind.Catalog, project.CatalogEnabled, (item, value) => item.CatalogEnabled = value),
-                    (PRESET, ProjectPanelKind.Preset, project.PresetEnabled, (item, value) => item.PresetEnabled = value),
-                    (RENAME, ProjectPanelKind.Rename, project.RenameEnabled, (item, value) => item.RenameEnabled = value)
-                })
-                {
-                    ProjectPanelContext panel = panels.Find(item => item.Kind == kind);
-                    string title = AppText.T("web.toolbox.project.finishing" + kind);
-                    string switchName = "ProjectRun" + kind;
-                    <section class="@SectionClass(section)" @key="section">
                         <div class="rf-project-head">
-                            <h2>@title</h2>
+                            <h2>@AppText.T("web.toolbox.project.section.sources")</h2>
                             <div class="rf-project-head-right">
-                                <span class="rf-project-switch">
-                                    <RadzenSwitch Name="@switchName" Disabled="@busy" Value="@enabled" Change="@((bool value) => Orchestrator.Update(item => enable(item, value)))" />
-                                    <RadzenLabel Text="@AppText.T("web.toolbox.project.runStep")" Component="@switchName" />
-                                </span>
+                                <span class="rf-project-muted">@AppText.F("web.toolbox.project.pairsSummary", project.Elements.Count, matched, project.Elements.Count - matched)</span>
+                                <RadzenButton Text="@AppText.T("web.toolbox.project.refresh")" Icon="refresh" Disabled="@busy" Click="@Refresh" />
                             </div>
                         </div>
-                        @if (panel != null)
-                        {
-                            <ProjectPanelComponent @key="panel.Key" Context="@panel" Title="@title" JsModule="@JsModule" />
-                        }
-                    </section>
-                }
-
-                <section class="@SectionClass(RUN)">
-                    <div class="rf-project-head">
-                        <h2>@AppText.T("web.toolbox.project.runTitle")</h2>
-                        @if (project.RunState != ProjectRunState.NotStarted)
-                        {
-                            <div class="rf-project-head-right">@RunStateBadge(project.RunState)</div>
-                        }
-                    </div>
-                    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelContinuation")" AllowCollapse="false">
-                        <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.autoRemux")" Component="ProjectAutoRemux">
-                            <RadzenSwitch Name="ProjectAutoRemux" Value="@project.AutoRemux" Change="@((bool value) => Orchestrator.SetAutoRemux(value))" />
-                        </RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.autoTranslation")" Component="ProjectAutoTranslation">
-                            <RadzenSwitch Name="ProjectAutoTranslation" Value="@project.AutoTranslation" Disabled="@(!project.Rows.Exists(row => row.Kind == ProjectRowKind.Translation))"
-                                          Change="@((bool value) => Orchestrator.SetAutoTranslation(value))" />
-                        </RemuxFieldComponent>
-                    </RadzenPanel>
-                    @if (project.RunState != ProjectRunState.NotStarted && projectRun != null)
-                    {
-                        List<ProjectResultRow> translationRows = TranslationRows(project);
-                        List<ProjectStepKind> finishingSteps = new[] { ProjectStepKind.Catalog, ProjectStepKind.Preset, ProjectStepKind.Rename }
-                            .Where(step => project.Elements.Exists(element => element.FindState(step, "") != null)).ToList();
-                        bool sourcePieces = project.Elements.Exists(element => element.FindState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID) != null);
+                        <RadzenPanel Text="@AppText.T("web.toolbox.project.panelReading")" AllowCollapse="false">
+                            <RemuxFieldComponent Label="@AppText.T("web.remux.label.matchPattern")" Component="ProjectPattern">
+                                <RadzenTextBox Name="ProjectPattern" class="rf-project-w-m rf-project-mono" Disabled="@busy" Value="@project.MatchPattern"
+                                               Change="@((string value) => Orchestrator.Update(item => item.MatchPattern = value ?? ""))" />
+                            </RemuxFieldComponent>
+                            <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.subfolders")" Component="ProjectRecursive">
+                                <RadzenSwitch Name="ProjectRecursive" Disabled="@busy" Value="@project.Recursive"
+                                              Change="@((bool value) => Orchestrator.Update(item => item.Recursive = value))" />
+                                <RadzenLabel Text="@AppText.T("web.remux.label.recursive")" Component="ProjectRecursive" />
+                            </RemuxFieldComponent>
+                        </RadzenPanel>
                         <div class="rf-project-table-title">@AppText.T("web.toolbox.project.columnEpisodes")</div>
-                        @* La griglia aggiunge in coda le colonne nuove: cambiando le colonne si ricrea, per tenerle nel loro ordine *@
-                        <RadzenDataGrid TItem="ProjectElement"
-                                        @key="@string.Join("|", project.Langs.Select(lang => lang.Id).Concat(translationRows.Select(row => row.Id)).Concat(finishingSteps.Select(step => step.ToString())).Append(sourcePieces.ToString()))"
-                                        Data="@project.Elements.Where(element => element.Included).ToList()"
-                                        class="rf-data-grid rf-project-run"
+                        @* La griglia aggiunge in coda le colonne nuove: cambiando le Lang si ricrea, per tenerle nel loro ordine *@
+                        <RadzenDataGrid TItem="SourceLine"
+                                        @key="@string.Join("|", project.Langs.Select(lang => lang.Id))"
+                                        Data="@sourceLines"
+                                        class="rf-data-grid"
                                         AllowAlternatingRows="false"
                                         AllowPaging="false"
                                         AllowSorting="false"
                                         Density="Density.Compact"
                                         GridLines="DataGridGridLines.Horizontal"
-                                        RowRender="@((RowRenderEventArgs<ProjectElement> args) => args.Attributes["class"] = ProjectRun.IsExcluded(args.Data) ? "rz-data-row rf-project-run-excluded" : "rz-data-row")">
+                                        RowRender="@((RowRenderEventArgs<SourceLine> args) => args.Attributes["class"] = args.Data.Element == null ? "rz-data-row rf-project-input-row" : args.Data.Element.Included ? "rz-data-row" : "rz-data-row rf-project-not-included")">
                             <Columns>
-                                <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")">
-                                    <Template Context="element">
-                                        @{ ProjectStepState stuck = ProjectRun.StuckState(element); }
-                                        <span class="rf-project-episode">
-                                            @projectRun.ElementLabel(element)
-                                            @if (ProjectRun.IsExcluded(element))
-                                            {
-                                                <RadzenBadge IsPill="true" BadgeStyle="BadgeStyle.Base" Text="@AppText.T("web.toolbox.project.status.Excluded")" />
-                                            }
-                                        </span>
-                                        <span class="rf-project-file-sub" title="@element.SourcePath">@Path.GetFileName(element.SourcePath)</span>
-                                        @if (stuck != null && stuck.Reason.Length > 0)
+                                <RadzenDataGridColumn TItem="SourceLine" Width="2.5rem" TextAlign="TextAlign.Center">
+                                    <HeaderTemplate>
+                                        @if (project.Elements.Count > 0)
                                         {
-                                            <span class="@(stuck.Status == ProjectStepStatus.Error ? "rf-project-wait rf-project-wait-error" : "rf-project-wait")">@AppText.F("web.toolbox.project.stepReason",
-                                                ProjectRun.IsResultStep(stuck.Step) ? AppText.T("web.toolbox.project.stepName." + stuck.Step) : project.InputLabel(stuck.InputId), stuck.Reason)</span>
+                                            <RadzenCheckBox TValue="bool?" Value="@(included == 0 ? false : included == project.Elements.Count ? true : null)" Disabled="@busy"
+                                                            AriaLabel="@AppText.T("web.toolbox.project.includeAll")"
+                                                            Change="@((bool? value) => Orchestrator.SetAllIncluded(included < project.Elements.Count))" />
+                                        }
+                                    </HeaderTemplate>
+                                    <Template Context="line">
+                                        @if (line.Element != null)
+                                        {
+                                            ProjectElement element = line.Element;
+                                            <RadzenCheckBox TValue="bool" Value="@element.Included" Disabled="@busy"
+                                                            AriaLabel="@AppText.F("web.toolbox.project.includeEpisode", Path.GetFileName(element.SourcePath))"
+                                                            Change="@((bool value) => Orchestrator.SetIncluded(element.Id, value))" />
                                         }
                                     </Template>
                                 </RadzenDataGridColumn>
-                                @if (sourcePieces)
-                                {
-                                    <RadzenDataGridColumn TItem="ProjectElement" Title="Source" Width="9rem">
-                                        <Template Context="element">@StepCell(element, element.FindState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID))</Template>
-                                    </RadzenDataGridColumn>
-                                }
+                                <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="6.5rem">
+                                    <Template Context="line">
+                                        @if (line.Element != null)
+                                        {
+                                            string episode = project.EpisodeLabel(line.Element);
+                                            <strong>@(episode.Length > 0 ? episode : "—")</strong>
+                                        }
+                                    </Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn TItem="SourceLine" Title="Source">
+                                    <Template Context="line">
+                                        @if (line.Element == null)
+                                        {
+                                            <div class="rf-project-input-head">
+                                                <span class="rf-remux-origin rf-project-origin"><RadzenIcon Icon="movie" aria-hidden="true" />Source</span>
+                                            </div>
+                                            <div class="rf-project-inline">
+                                                <RadzenTextBox Name="ProjectSource" Disabled="@busy" Value="@project.SourcePath" AriaLabel="@AppText.T("web.remux.label.source")"
+                                                               Change="@((string value) => Orchestrator.Update(item => item.SourcePath = (value ?? "").Trim()))" />
+                                                <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
+                                                              title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@BrowseSourceAsync" />
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="rf-project-file" title="@line.Element.SourcePath">@Path.GetFileName(line.Element.SourcePath)</span>
+                                        }
+                                    </Template>
+                                </RadzenDataGridColumn>
                                 @foreach (ProjectLang lang in project.Langs)
                                 {
-                                    <RadzenDataGridColumn TItem="ProjectElement" Title="@project.LangLabel(lang)" Width="14rem">
-                                        <Template Context="element">
-                                            @{
-                                                // Una sincronizzazione fatta mostra i suoi pezzi
-                                                ProjectStepState syncState = element.FindState(ProjectStepKind.Synchronization, lang.Id);
-                                                ProjectStepState shownState = syncState?.Status == ProjectStepStatus.Done ? element.FindState(ProjectStepKind.Pieces, lang.Id) ?? syncState : syncState;
+                                    List<LangChoice> choices = Orchestrator.LangFiles(lang.Id).ConvertAll(path => new LangChoice(path, Path.GetFileName(path)));
+                                    <RadzenDataGridColumn TItem="SourceLine" Title="@project.LangLabel(lang)" Width="@((project.Langs.Count == 1 ? 28 : 40 / project.Langs.Count) + "%")">
+                                        <Template Context="line">
+                                            @if (line.Element == null)
+                                            {
+                                                <div class="rf-project-input-head">
+                                                    <span class="rf-remux-origin rf-project-origin rf-project-origin-lang"><RadzenIcon Icon="content_copy" aria-hidden="true" />@project.LangLabel(lang)</span>
+                                                    <RadzenButton Text="@AppText.T("web.toolbox.project.removeLangShort")" Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.ExtraSmall"
+                                                                  Disabled="@busy" title="@AppText.T("web.toolbox.project.removeLang")" Click="@(() => Orchestrator.RemoveLang(lang.Id))" />
+                                                </div>
+                                                <div class="rf-project-inline">
+                                                    <RadzenTextBox Disabled="@busy" Value="@lang.Path" AriaLabel="@AppText.T("web.remux.label.lang")"
+                                                                   Change="@((string value) => Orchestrator.Update(item => SetLangPath(item, lang.Id, value)))" />
+                                                    <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
+                                                                  title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@(() => BrowseLangAsync(lang))" />
+                                                </div>
                                             }
-                                            <span class="rf-project-you">
-                                                @StepCell(element, shownState)
-                                                @if (!ProjectRun.IsExcluded(element) && shownState?.Status == ProjectStepStatus.WaitingForUser && lang.MuxKind != RemuxMuxKind.Simple && Orchestrator.RecordOf(element.Id, lang.Id) != null)
+                                            else
+                                            {
+                                                ProjectElement element = line.Element;
+                                                ProjectLangMatch match = element.MatchOf(lang.Id);
+                                                string matchPath = match?.LangPath ?? "";
+                                                // Il file abbinato a mano fuori dalla cartella della Lang resta fra quelli proposti
+                                                List<LangChoice> rowChoices = choices;
+                                                if (matchPath.Length > 0 && !choices.Exists(choice => choice.Path == matchPath))
                                                 {
-                                                    <RadzenButton Text="EditMap" Icon="edit" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
-                                                                  Disabled="@busy" Click="@(() => Orchestrator.OpenEditMap(element.Id, lang.Id))" />
+                                                    rowChoices = new List<LangChoice>(choices);
+                                                    rowChoices.Insert(0, new LangChoice(matchPath, Path.GetFileName(matchPath)));
                                                 }
-                                            </span>
-                                        </Template>
-                                    </RadzenDataGridColumn>
-                                }
-                                @foreach (ProjectResultRow row in translationRows)
-                                {
-                                    ProjectResultRow origin = project.Rows.Find(item => item.Id == row.TranslatedRowId);
-                                    <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.F("web.toolbox.project.columnTranslation", origin != null ? inventory?.GroupOf(origin)?.Group.Language ?? "" : "", row.Language)" Width="15rem">
-                                        <Template Context="element">
-                                            @{
-                                                // Finché il sottotitolo da tradurre non è estratto si vede l'estrazione
-                                                ProjectStepState extraction = element.FindState(ProjectStepKind.Extraction, row.InputId, row.Id);
-                                                ProjectStepState translation = element.FindState(ProjectStepKind.Translation, row.InputId, row.Id);
-                                                bool extracted = extraction?.Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded;
-                                                ProjectStepState shownState = extracted || translation?.Status == ProjectStepStatus.Excluded ? translation : extraction;
-                                                bool choose = translation != null && translation.Status != ProjectStepStatus.Excluded &&
-                                                    (extraction?.Status == ProjectStepStatus.Error || translation.Status == ProjectStepStatus.Error);
-                                                bool waiting = !ProjectRun.IsExcluded(element) && shownState == translation && translation?.Status == ProjectStepStatus.WaitingForUser;
+                                                <RadzenDropDown TValue="string" Data="@rowChoices" TextProperty="Name" ValueProperty="Path"
+                                                                Value="@(matchPath.Length > 0 ? matchPath : null)" Disabled="@busy" AllowFiltering="true"
+                                                                FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Placeholder="@AppText.T("web.toolbox.project.noLangFile")" class="rf-project-full"
+                                                                AriaLabel="@AppText.F("web.toolbox.project.chooseLang", Path.GetFileName(element.SourcePath))"
+                                                                Change="@((object value) => Orchestrator.SetManualMatch(element.Id, lang.Id, value as string))">
+                                                    <FooterTemplate>
+                                                        <RadzenButton Text="@AppText.T("web.toolbox.project.browseLang")" Icon="folder_open" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                                      Click="@(() => BrowseMatchAsync(element, lang))" />
+                                                    </FooterTemplate>
+                                                </RadzenDropDown>
                                             }
-                                            <span class="rf-project-you">
-                                                @StepCell(element, shownState)
-                                                @if (waiting && translation.Reason == AppText.T("web.toolbox.project.translationGlossaryPending"))
-                                                {
-                                                    <RadzenButton Text="@AppText.T("web.toolbox.project.glossaryAction")" Icon="menu_book" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
-                                                                  Disabled="@busy" Click="@(() => Orchestrator.OpenTranslation(element.Id, row.Id))" />
-                                                }
-                                                else if (waiting && translation.Reason == AppText.T("web.toolbox.project.translationReviewPending"))
-                                                {
-                                                    <RadzenButton Text="@AppText.T("web.toolbox.project.reviewAction")" Icon="rate_review" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
-                                                                  Disabled="@busy" Click="@(() => Orchestrator.OpenTranslation(element.Id, row.Id))" />
-                                                }
-                                                else if (choose && !ProjectRun.IsExcluded(element))
-                                                {
-                                                    <RadzenButton Text="@AppText.T("web.toolbox.project.chooseAction")" Icon="arrow_drop_down" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
-                                                                  Disabled="@busy" Click="@((MouseEventArgs args) => OpenChooseMenu(args, element, row))" />
-                                                }
-                                            </span>
                                         </Template>
                                     </RadzenDataGridColumn>
                                 }
-                                <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.stepName.Assembly")" Width="9rem">
-                                    <Template Context="element">@StepCell(element, element.FindState(ProjectStepKind.Assembly, ""))</Template>
-                                </RadzenDataGridColumn>
-                                @foreach (ProjectStepKind step in finishingSteps)
+                                @if (project.Langs.Count > 0)
                                 {
-                                    <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.stepName." + step)" Width="9rem">
-                                        <Template Context="element">
-                                            @{ ProjectStepState finishing = element.FindState(step, ""); }
-                                            <span class="rf-project-you">
-                                                @StepCell(element, finishing)
-                                                @if (!ProjectRun.IsExcluded(element) && finishing?.Status == ProjectStepStatus.WaitingForUser && step == ProjectStepKind.Catalog)
+                                    <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnMatch")" Width="9rem" CssClass="rf-project-wrap">
+                                        <Template Context="line">
+                                            @if (line.Element != null)
+                                            {
+                                                // Lo stato guarda tutte le Lang: senza abbinamento se ne manca uno, a mano se uno lo è
+                                                List<ProjectLangMatch> matches = project.Langs.ConvertAll(lang => line.Element.MatchOf(lang.Id));
+                                                @if (matches.Exists(item => item == null || item.LangPath.Length == 0))
                                                 {
-                                                    <RadzenButton Text="@AppText.T("web.toolbox.project.matchAction")" Icon="travel_explore" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
-                                                                  class="rf-project-open" Disabled="@busy" Click="@(() => OpenInterventionAsync(step))" />
+                                                    <span class="rf-project-state rf-project-state-missing"><RadzenIcon Icon="link_off" aria-hidden="true" />@AppText.T("web.toolbox.project.unmatched")</span>
                                                 }
-                                                else if (!ProjectRun.IsExcluded(element) && finishing?.Status == ProjectStepStatus.WaitingForUser && step == ProjectStepKind.Rename)
+                                                else if (matches.Exists(item => item.Manual))
                                                 {
-                                                    <RadzenButton Text="@AppText.T("web.toolbox.project.conflictAction")" Icon="drive_file_rename_outline" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
-                                                                  class="rf-project-open" Disabled="@busy" Click="@(() => OpenInterventionAsync(step))" />
+                                                    <span class="rf-project-state"><RadzenIcon Icon="pan_tool" aria-hidden="true" />@AppText.T("web.toolbox.project.matchedManual")</span>
                                                 }
-                                            </span>
+                                                else
+                                                {
+                                                    <span class="rf-project-state rf-project-state-ok"><RadzenIcon Icon="link" aria-hidden="true" />@AppText.T("web.remux.matched")</span>
+                                                }
+                                            }
                                         </Template>
                                     </RadzenDataGridColumn>
                                 }
-                                <RadzenDataGridColumn TItem="ProjectElement" Width="8rem" TextAlign="TextAlign.Right">
-                                    <Template Context="element">
-                                        <RadzenButton Text="@AppText.T("web.toolbox.project.actions")" Icon="arrow_drop_down" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
-                                                      aria-label="@AppText.T("web.toolbox.project.rowActions")" Click="@((MouseEventArgs args) => OpenRowMenu(args, element))" />
+                                <RadzenDataGridColumn TItem="SourceLine" Width="10rem" TextAlign="TextAlign.Right">
+                                    <Template Context="line">
+                                        @if (line.Element == null)
+                                        {
+                                            <div class="rf-project-input-head rf-project-add-lang">
+                                                <RadzenButton Text="@AppText.T("web.toolbox.project.addLang")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                                              Disabled="@busy" Click="@Orchestrator.AddLang" />
+                                            </div>
+                                        }
                                     </Template>
                                 </RadzenDataGridColumn>
                             </Columns>
                         </RadzenDataGrid>
+                    </section>
+
+                    <section class="@SectionClass(TRACKS)">
+                        <div class="rf-project-head">
+                            <h2>@AppText.T("web.toolbox.project.section.tracks")</h2>
+                            <div class="rf-project-head-right">
+                                <span class="rf-project-muted">@AppText.F(included == 1 ? "web.toolbox.project.includedOne" : "web.toolbox.project.includedMany", included)</span>
+                            </div>
+                        </div>
+                        @if (inventory != null && inventory.Complete && inventory.EpisodeCount > 0)
+                        {
+                            <ProjectTracksComponent Project="@project" Inventory="@inventory" Disabled="@busy" OnOpenSection="@((string section) => _section = section)" />
+                        }
+                    </section>
+
+                    @foreach (ProjectLang lang in project.Langs)
+                    {
+                        ProjectPanelContext panel = panels.Find(item => item.Kind == ProjectPanelKind.Lang && item.Id == lang.Id);
+                        string title = AppText.T("web.toolbox.project.section.sync") + " · " + project.LangLabel(lang);
+                        <section class="@SectionClass(SYNC + lang.Id)" @key="lang.Id">
+                            <div class="rf-project-head"><h2>@title</h2></div>
+                            @if (panel != null)
+                            {
+                                <ProjectPanelComponent @key="panel.Key" Context="@panel" Title="@title" JsModule="@JsModule" />
+                            }
+                        </section>
                     }
-                </section>
-            </main>
+
+                    @foreach (ProjectPanelContext panel in translations)
+                    {
+                        string title = AppText.T("web.toolbox.project.section.translation") + " · " + TranslationLabel(project, panel.TranslationRow, inventory);
+                        <section class="@SectionClass(TRANSLATION + panel.Id)" @key="panel.Key">
+                            <div class="rf-project-head"><h2>@title</h2></div>
+                            <ProjectPanelComponent Context="@panel" Title="@title" JsModule="@JsModule" />
+                        </section>
+                    }
+
+                    <section class="@SectionClass(TITLE)">
+                        <div class="rf-project-head">
+                            <h2>@AppText.T("web.toolbox.project.titleSection")</h2>
+                            <div class="rf-project-head-right"><span class="rf-project-muted">@ProjectCatalogComponent.Summary(project)</span></div>
+                        </div>
+                        <ProjectCatalogComponent @key="project.Id" Project="@project" Disabled="@busy" />
+                    </section>
+
+                    @foreach ((string section, ProjectPanelKind kind, bool enabled, Action<Project, bool> enable) in new (string, ProjectPanelKind, bool, Action<Project, bool>)[]
+                    {
+                        (CATALOG, ProjectPanelKind.Catalog, project.CatalogEnabled, (item, value) => item.CatalogEnabled = value),
+                        (PRESET, ProjectPanelKind.Preset, project.PresetEnabled, (item, value) => item.PresetEnabled = value),
+                        (RENAME, ProjectPanelKind.Rename, project.RenameEnabled, (item, value) => item.RenameEnabled = value)
+                    })
+                    {
+                        ProjectPanelContext panel = panels.Find(item => item.Kind == kind);
+                        string title = AppText.T("web.toolbox.project.finishing" + kind);
+                        string switchName = "ProjectRun" + kind;
+                        <section class="@SectionClass(section)" @key="section">
+                            <div class="rf-project-head">
+                                <h2>@title</h2>
+                                <div class="rf-project-head-right">
+                                    <span class="rf-project-switch">
+                                        <RadzenSwitch Name="@switchName" Disabled="@busy" Value="@enabled" Change="@((bool value) => Orchestrator.Update(item => enable(item, value)))" />
+                                        <RadzenLabel Text="@AppText.T("web.toolbox.project.runStep")" Component="@switchName" />
+                                    </span>
+                                </div>
+                            </div>
+                            <ProjectPanelComponent @key="panel.Key" Context="@panel" Title="@title" JsModule="@JsModule" />
+                        </section>
+                    }
+
+                    <section class="@SectionClass(RUN)">
+                        <div class="rf-project-head">
+                            <h2>@AppText.T("web.toolbox.project.runTitle")</h2>
+                            @if (project.RunState != ProjectRunState.NotStarted)
+                            {
+                                <div class="rf-project-head-right">@RunStateBadge(project.RunState)</div>
+                            }
+                        </div>
+                        <RadzenPanel Text="@AppText.T("web.toolbox.project.panelContinuation")" AllowCollapse="false">
+                            <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.autoRemux")" Component="ProjectAutoRemux">
+                                <RadzenSwitch Name="ProjectAutoRemux" Value="@project.AutoRemux" Change="@((bool value) => Orchestrator.SetAutoRemux(value))" />
+                            </RemuxFieldComponent>
+                            <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.autoTranslation")" Component="ProjectAutoTranslation">
+                                <RadzenSwitch Name="ProjectAutoTranslation" Value="@project.AutoTranslation" Disabled="@(!project.Rows.Exists(row => row.Kind == ProjectRowKind.Translation))"
+                                              Change="@((bool value) => Orchestrator.SetAutoTranslation(value))" />
+                            </RemuxFieldComponent>
+                        </RadzenPanel>
+                        @if (project.RunState != ProjectRunState.NotStarted && projectRun != null)
+                        {
+                            List<ProjectResultRow> translationRows = TranslationRows(project);
+                            List<ProjectStepKind> finishingSteps = new[] { ProjectStepKind.Catalog, ProjectStepKind.Preset, ProjectStepKind.Rename }
+                                .Where(step => project.Elements.Exists(element => element.FindState(step, "") != null)).ToList();
+                            bool sourcePieces = project.Elements.Exists(element => element.FindState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID) != null);
+                            <div class="rf-project-table-title">@AppText.T("web.toolbox.project.columnEpisodes")</div>
+                            @* La griglia aggiunge in coda le colonne nuove: cambiando le colonne si ricrea, per tenerle nel loro ordine *@
+                            <RadzenDataGrid TItem="ProjectElement"
+                                            @key="@string.Join("|", project.Langs.Select(lang => lang.Id).Concat(translationRows.Select(row => row.Id)).Concat(finishingSteps.Select(step => step.ToString())).Append(sourcePieces.ToString()))"
+                                            Data="@project.Elements.Where(element => element.Included).ToList()"
+                                            class="rf-data-grid rf-project-run"
+                                            AllowAlternatingRows="false"
+                                            AllowPaging="false"
+                                            AllowSorting="false"
+                                            Density="Density.Compact"
+                                            GridLines="DataGridGridLines.Horizontal"
+                                            RowRender="@((RowRenderEventArgs<ProjectElement> args) => args.Attributes["class"] = ProjectRun.IsExcluded(args.Data) ? "rz-data-row rf-project-run-excluded" : "rz-data-row")">
+                                <Columns>
+                                    <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="20%">
+                                        <Template Context="element">
+                                            @{ ProjectStepState stuck = ProjectRun.StuckState(element); }
+                                            <span class="rf-project-episode">
+                                                @projectRun.ElementLabel(element)
+                                                @if (ProjectRun.IsExcluded(element))
+                                                {
+                                                    <RadzenBadge IsPill="true" BadgeStyle="BadgeStyle.Base" Text="@AppText.T("web.toolbox.project.status.Excluded")" />
+                                                }
+                                            </span>
+                                            <span class="rf-project-file-sub" title="@element.SourcePath">@Path.GetFileName(element.SourcePath)</span>
+                                            @if (stuck != null && stuck.Reason.Length > 0)
+                                            {
+                                                <span class="@(stuck.Status == ProjectStepStatus.Error ? "rf-project-wait rf-project-wait-error" : "rf-project-wait")">@AppText.F("web.toolbox.project.stepReason",
+                                                    ProjectRun.IsResultStep(stuck.Step) ? AppText.T("web.toolbox.project.stepName." + stuck.Step) : project.InputLabel(stuck.InputId), stuck.Reason)</span>
+                                            }
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                    @if (sourcePieces)
+                                    {
+                                        <RadzenDataGridColumn TItem="ProjectElement" Title="Source">
+                                            <Template Context="element">@StepCell(element, element.FindState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID))</Template>
+                                        </RadzenDataGridColumn>
+                                    }
+                                    @foreach (ProjectLang lang in project.Langs)
+                                    {
+                                        <RadzenDataGridColumn TItem="ProjectElement" Title="@project.LangLabel(lang)">
+                                            <Template Context="element">
+                                                @{
+                                                    // Una sincronizzazione fatta mostra i suoi pezzi
+                                                    ProjectStepState syncState = element.FindState(ProjectStepKind.Synchronization, lang.Id);
+                                                    ProjectStepState shownState = syncState?.Status == ProjectStepStatus.Done ? element.FindState(ProjectStepKind.Pieces, lang.Id) ?? syncState : syncState;
+                                                }
+                                                <span class="rf-project-you">
+                                                    @StepCell(element, shownState)
+                                                    @if (!ProjectRun.IsExcluded(element) && shownState?.Status == ProjectStepStatus.WaitingForUser && lang.MuxKind != RemuxMuxKind.Simple && Orchestrator.RecordOf(element.Id, lang.Id) != null)
+                                                    {
+                                                        <RadzenButton Text="EditMap" Icon="edit" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                                      Disabled="@busy" Click="@(() => Orchestrator.OpenEditMap(element.Id, lang.Id))" />
+                                                    }
+                                                </span>
+                                            </Template>
+                                        </RadzenDataGridColumn>
+                                    }
+                                    @foreach (ProjectResultRow row in translationRows)
+                                    {
+                                        ProjectResultRow origin = project.Rows.Find(item => item.Id == row.TranslatedRowId);
+                                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.F("web.toolbox.project.columnTranslation", origin != null ? inventory?.GroupOf(origin)?.Group.Language ?? "" : "", row.Language)">
+                                            <Template Context="element">
+                                                @{
+                                                    // Finché il sottotitolo da tradurre non è estratto si vede l'estrazione
+                                                    ProjectStepState extraction = element.FindState(ProjectStepKind.Extraction, row.InputId, row.Id);
+                                                    ProjectStepState translation = element.FindState(ProjectStepKind.Translation, row.InputId, row.Id);
+                                                    bool extracted = extraction?.Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings or ProjectStepStatus.Excluded;
+                                                    ProjectStepState shownState = extracted || translation?.Status == ProjectStepStatus.Excluded ? translation : extraction;
+                                                    bool choose = translation != null && translation.Status != ProjectStepStatus.Excluded &&
+                                                        (extraction?.Status == ProjectStepStatus.Error || translation.Status == ProjectStepStatus.Error);
+                                                    bool waiting = !ProjectRun.IsExcluded(element) && shownState == translation && translation?.Status == ProjectStepStatus.WaitingForUser;
+                                                }
+                                                <span class="rf-project-you">
+                                                    @StepCell(element, shownState)
+                                                    @if (waiting && translation.Reason == AppText.T("web.toolbox.project.translationGlossaryPending"))
+                                                    {
+                                                        <RadzenButton Text="@AppText.T("web.toolbox.project.glossaryAction")" Icon="menu_book" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                                      Disabled="@busy" Click="@(() => Orchestrator.OpenTranslation(element.Id, row.Id))" />
+                                                    }
+                                                    else if (waiting && translation.Reason == AppText.T("web.toolbox.project.translationReviewPending"))
+                                                    {
+                                                        <RadzenButton Text="@AppText.T("web.toolbox.project.reviewAction")" Icon="rate_review" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                                      Disabled="@busy" Click="@(() => Orchestrator.OpenTranslation(element.Id, row.Id))" />
+                                                    }
+                                                    else if (choose && !ProjectRun.IsExcluded(element))
+                                                    {
+                                                        <RadzenButton Text="@AppText.T("web.toolbox.project.chooseAction")" Icon="arrow_drop_down" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
+                                                                      Disabled="@busy" Click="@((MouseEventArgs args) => OpenChooseMenu(args, element, row))" />
+                                                    }
+                                                </span>
+                                            </Template>
+                                        </RadzenDataGridColumn>
+                                    }
+                                    <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.stepName.Assembly")">
+                                        <Template Context="element">@StepCell(element, element.FindState(ProjectStepKind.Assembly, ""))</Template>
+                                    </RadzenDataGridColumn>
+                                    @foreach (ProjectStepKind step in finishingSteps)
+                                    {
+                                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.stepName." + step)">
+                                            <Template Context="element">
+                                                @{ ProjectStepState finishing = element.FindState(step, ""); }
+                                                <span class="rf-project-you">
+                                                    @StepCell(element, finishing)
+                                                    @if (!ProjectRun.IsExcluded(element) && finishing?.Status == ProjectStepStatus.WaitingForUser && step == ProjectStepKind.Catalog)
+                                                    {
+                                                        <RadzenButton Text="@AppText.T("web.toolbox.project.matchAction")" Icon="travel_explore" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                                      class="rf-project-open" Disabled="@busy" Click="@(() => OpenInterventionAsync(step))" />
+                                                    }
+                                                    else if (!ProjectRun.IsExcluded(element) && finishing?.Status == ProjectStepStatus.WaitingForUser && step == ProjectStepKind.Rename)
+                                                    {
+                                                        <RadzenButton Text="@AppText.T("web.toolbox.project.conflictAction")" Icon="drive_file_rename_outline" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                                      class="rf-project-open" Disabled="@busy" Click="@(() => OpenInterventionAsync(step))" />
+                                                    }
+                                                </span>
+                                            </Template>
+                                        </RadzenDataGridColumn>
+                                    }
+                                    <RadzenDataGridColumn TItem="ProjectElement" Width="7rem" TextAlign="TextAlign.Right">
+                                        <Template Context="element">
+                                            <RadzenButton Text="@AppText.T("web.toolbox.project.actions")" Icon="arrow_drop_down" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                                          aria-label="@AppText.T("web.toolbox.project.rowActions")" Click="@((MouseEventArgs args) => OpenRowMenu(args, element))" />
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                </Columns>
+                            </RadzenDataGrid>
+                        }
+                    </section>
+                </main>
+            </CascadingValue>
         </div>
     }
 </div>

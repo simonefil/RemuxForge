@@ -1,6 +1,6 @@
 @* Preset Metadata scelto dalla libreria per nome e, dove il pannello li ha, anteprima delle sue modifiche sui file *@
 <div class="metadata-toolbar-field metadata-toolbar-preset-field">
-    <RadzenLabel class="metadata-toolbar-label" Text="@AppText.T("web.metadata.presetLabel")" Component="@Context.FieldName("MetadataToolbarPreset")" />
+    <RadzenLabel class="metadata-toolbar-label" Text="@FormLabels.Text("web.metadata.presetLabel", PlainLabels)" Component="@Context.FieldName("MetadataToolbarPreset")" />
     <RadzenDropDown TValue="string" Name="@Context.FieldName("MetadataToolbarPreset")" class="@(PresetMissing ? "metadata-preset-select rf-project-invalid" : "metadata-preset-select")" Data="@PresetChoices"
                     Value="@(string.IsNullOrEmpty(Context.PresetName) ? null : Context.PresetName)" Change="@((object value) => Context.SetPresetAsync(value as string ?? ""))"
                     AllowClear="true" Placeholder="@AppText.T("web.metadata.noPreset")" Disabled="@Context.Disabled" />
@@ -47,6 +47,11 @@
     /// Contesto del pannello
     /// </summary>
     [Parameter] public PanelContext Context { get; set; }
+
+    /// <summary>
+    /// True nelle pagine che mettono le etichette in una colonna: le etichette perdono i due punti
+    /// </summary>
+    [CascadingParameter(Name = FormLabels.PLAIN)] public bool PlainLabels { get; set; }
 
     /// <summary>
     /// File mostrato nell'anteprima, il primo finché non se ne sceglie un altro

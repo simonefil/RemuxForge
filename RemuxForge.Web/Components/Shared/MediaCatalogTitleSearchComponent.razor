@@ -5,7 +5,7 @@
 
 <div class="form-stack">
     <div class="form-row">
-        <RadzenLabel class="form-label" Text="@AppText.T("web.mediaCatalogMatch.catalog")" Component="CatalogMatchProvider" />
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.catalog", PlainLabels)" Component="CatalogMatchProvider" />
         <RadzenDropDown TValue="MediaCatalogProvider" Name="CatalogMatchProvider" Data="@s_providers" @bind-Value="State.Provider">
             <Template Context="provider">@MediaCatalogProviderNames.GetCatalogName((MediaCatalogProvider)provider)</Template>
             <ValueTemplate Context="provider">@MediaCatalogProviderNames.GetCatalogName((MediaCatalogProvider)provider)</ValueTemplate>
@@ -14,7 +14,7 @@
     @if (KindEditable)
     {
         <div class="form-row">
-            <RadzenLabel class="form-label" Text="@AppText.T("web.mediaCatalogMatch.kind")" Component="CatalogMatchKind" />
+            <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.kind", PlainLabels)" Component="CatalogMatchKind" />
             <RadzenDropDown TValue="MediaCatalogKind" Name="CatalogMatchKind" Data="@s_kinds" @bind-Value="State.Kind" @bind-Value:after="@(() => Changed.InvokeAsync())">
                 <Template Context="kind">@GetKindLabel((MediaCatalogKind)kind)</Template>
                 <ValueTemplate Context="kind">@GetKindLabel((MediaCatalogKind)kind)</ValueTemplate>
@@ -22,7 +22,7 @@
         </div>
     }
     <div class="form-row">
-        <RadzenLabel class="form-label" Text="@AppText.T("web.mediaCatalogMatch.url")" Component="CatalogMatchUrl" />
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.url", PlainLabels)" Component="CatalogMatchUrl" />
         <div class="form-field catalog-match-url">
             <RadzenTextBox Name="CatalogMatchUrl" @bind-Value="State.Url" Immediate="true" Placeholder="https://thetvdb.com/series/…" />
             <RadzenButton Text="@AppText.T("web.mediaCatalogMatch.openUrl")" Icon="link" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
@@ -30,15 +30,15 @@
         </div>
     </div>
     <div class="form-row">
-        <RadzenLabel class="form-label" Text="@AppText.T("web.mediaCatalogMatch.query")" Component="CatalogMatchQuery" />
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.query", PlainLabels)" Component="CatalogMatchQuery" />
         <RadzenTextBox Name="CatalogMatchQuery" @bind-Value="State.Query" Immediate="true" />
     </div>
     <div class="form-row">
-        <RadzenLabel class="form-label" Text="@AppText.T("web.mediaCatalogMatch.yearLabel")" Component="CatalogMatchYear" />
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.yearLabel", PlainLabels)" Component="CatalogMatchYear" />
         <RadzenNumeric TValue="int?" Name="CatalogMatchYear" @bind-Value="State.Year" Min="1870" Max="2200" ShowUpDown="false" />
     </div>
     <div class="form-row">
-        <span class="form-label">@AppText.T("web.mediaCatalogMatch.languageLabel")</span>
+        <span class="form-label">@FormLabels.Text("web.mediaCatalogMatch.languageLabel", PlainLabels)</span>
         <div class="form-field">
             <LanguageChipsComponent Multiple="false" Label="@AppText.T("web.mediaCatalogMatch.language")" Value="@State.Language" ValueChanged="@(value => State.Language = value)" />
         </div>
@@ -102,6 +102,11 @@
     /// Cambio dello stato che l'ospite mostra: tipo di titolo, inizio e fine di una ricerca
     /// </summary>
     [Parameter] public EventCallback Changed { get; set; }
+
+    /// <summary>
+    /// True nelle pagine che mettono le etichette in una colonna: le etichette perdono i due punti
+    /// </summary>
+    [CascadingParameter(Name = FormLabels.PLAIN)] public bool PlainLabels { get; set; }
 
     /// <summary>
     /// Etichetta del tipo di titolo

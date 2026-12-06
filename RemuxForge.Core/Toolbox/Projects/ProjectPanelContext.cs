@@ -114,8 +114,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
-        /// Pannelli pertinenti: uno per Lang, uno per riga «traduci» il cui gruppo d'origine è negli episodi inclusi, poi Catalogo,
-        /// Preset Metadata e Rinomina se attivi. Senza un inventario completo non ce ne sono
+        /// Pannelli pertinenti: uno per Lang e uno per riga «traduci» il cui gruppo d'origine è negli episodi inclusi, che chiedono un
+        /// inventario completo, poi sempre Catalogo, Preset Metadata e Rinomina, attivi o no
         /// </summary>
         /// <returns>Pannelli nell'ordine delle fasi</returns>
         public List<ProjectPanelContext> Panels()
@@ -129,12 +129,12 @@ namespace RemuxForge.Core.Toolbox.Projects
                 keys.AddRange(project.Rows.Where(row => row.Kind == ProjectRowKind.Translation)
                     .Where(row => project.Rows.Find(origin => origin.Id == row.TranslatedRowId) is ProjectResultRow origin && inventory.GroupOf(origin) != null)
                     .Select(row => (ProjectPanelKind.Translation, row.Id)));
-                if (project.CatalogEnabled && project.Catalog != null)
-                    keys.Add((ProjectPanelKind.Catalog, ""));
-                if (project.PresetEnabled)
-                    keys.Add((ProjectPanelKind.Preset, ""));
-                if (project.RenameEnabled)
-                    keys.Add((ProjectPanelKind.Rename, ""));
+            }
+            if (project != null)
+            {
+                keys.Add((ProjectPanelKind.Catalog, ""));
+                keys.Add((ProjectPanelKind.Preset, ""));
+                keys.Add((ProjectPanelKind.Rename, ""));
             }
 
             List<ProjectPanelContext> panels = new List<ProjectPanelContext>();
@@ -569,10 +569,12 @@ namespace RemuxForge.Core.Toolbox.Projects
             get { return ProjectExpectedFile.Build(this._set.Project, this._set.Inventory).Select(file => file.ToMetadataRecord()).ToList(); }
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// True mentre il Project non accetta modifiche, e nel Catalogo senza un titolo abbinato: il modello del titolo si salva con l'abbinamento
+        /// </summary>
         public override bool Disabled
         {
-            get { return this._set.Busy; }
+            get { return this._set.Busy || (this.Kind == ProjectPanelKind.Catalog && this._set.Project.Catalog == null); }
         }
 
         /// <inheritdoc />
@@ -703,8 +705,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         {
             get
             {
+                // Senza un titolo abbinato l'anteprima non ha file su cui il catalogo scrive
                 Dictionary<string, string> paths = ProjectExpectedFile.Build(this._set.Project, this._set.Inventory).ToDictionary(file => file.Element.Id, file => file.Path, StringComparer.Ordinal);
-                return this._set.Project.Catalog?.ToMatch(id => paths.GetValueOrDefault(id, ""));
+                return this._set.Project.Catalog?.ToMatch(id => paths.GetValueOrDefault(id, "")) ?? new MediaCatalogMatch(MediaCatalogProvider.Tvdb, (MediaCatalogSeries)null, new List<MediaCatalogMatchRow>());
             }
         }
 
