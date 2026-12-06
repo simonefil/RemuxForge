@@ -28,7 +28,7 @@
 }
 else if (Context.Kind == ProjectPanelKind.Translation)
 {
-    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelTranslationJob")" AllowCollapse="false" class="rf-project-translation">
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelTranslationJob")" AllowCollapse="false">
         <SubtitleTranslationPanel Context="@Context" JsModule="@JsModule" />
     </RadzenPanel>
 }
@@ -46,48 +46,42 @@ else if (Context.Kind == ProjectPanelKind.Preset)
 }
 else
 {
-    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelRenameMethod")" AllowCollapse="false" class="rf-project-rename">
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelRenameMethod")" AllowCollapse="false">
         <RenameMethodsComponent Context="@Context" OnChanged="@StateHasChanged" />
     </RadzenPanel>
     <div class="rf-project-table-title">@AppText.T("web.toolbox.project.preview")</div>
-    <RadzenTable GridLines="DataGridGridLines.Horizontal" class="rf-project-rename-preview">
-        <RadzenTableHeader>
-            <RadzenTableHeaderRow>
-                <RadzenTableHeaderCell>@AppText.T("web.rename.originalName")</RadzenTableHeaderCell>
-                <RadzenTableHeaderCell>@AppText.T("web.rename.newName")</RadzenTableHeaderCell>
-            </RadzenTableHeaderRow>
-        </RadzenTableHeader>
-        <RadzenTableBody>
-            @foreach (RenamePreviewItem item in Context.RenamePreview())
-            {
-                <RadzenTableRow>
-                    <RadzenTableCell><CellText Text="@item.OriginalName" /></RadzenTableCell>
+    <RadzenDataGrid TItem="RenamePreviewItem" Data="@Context.RenamePreview()" class="rf-data-grid" AllowAlternatingRows="false" AllowPaging="false" AllowSorting="false"
+                    Density="Density.Compact" GridLines="DataGridGridLines.Horizontal">
+        <Columns>
+            <RadzenDataGridColumn TItem="RenamePreviewItem" Title="@AppText.T("web.rename.originalName")" Width="45%">
+                <Template Context="item"><CellText Text="@item.OriginalName" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="RenamePreviewItem" Title="@AppText.T("web.rename.newName")">
+                <Template Context="item">
                     @if (item.Skipped || item.HasError)
                     {
-                        <RadzenTableCell><CellText Text="@item.ErrorMessage" /></RadzenTableCell>
+                        <CellText Text="@item.ErrorMessage" />
                     }
                     else
                     {
                         @* Un segnaposto che si conosce solo dal file finito si mostra con il testo attenuato al suo posto *@
                         string[] parts = item.NewName.Split(RenameMediaPlaceholders.PENDING);
                         string pending = AppText.T("web.toolbox.project.renamePending");
-                        <RadzenTableCell>
-                            <span title="@string.Join(pending, parts)">
-                                @for (int i = 0; i < parts.Length; i++)
+                        <span title="@string.Join(pending, parts)">
+                            @for (int i = 0; i < parts.Length; i++)
+                            {
+                                @if (i > 0)
                                 {
-                                    @if (i > 0)
-                                    {
-                                        <span class="rf-tool-muted">@pending</span>
-                                    }
-                                    @parts[i]
+                                    <span class="rf-tool-muted">@pending</span>
                                 }
-                            </span>
-                        </RadzenTableCell>
+                                @parts[i]
+                            }
+                        </span>
                     }
-                </RadzenTableRow>
-            }
-        </RadzenTableBody>
-    </RadzenTable>
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
 }
 
 @code {

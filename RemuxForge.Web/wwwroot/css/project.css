@@ -438,3 +438,14 @@
 .rf-project .rf-project-open {
     color: var(--rz-info);
 }
+
+/* Lingua scelta nella cella stretta dell'elaborazione: il chip resta su una riga */
+.rf-project .rf-project-proc-choice .rz-chip {
+    max-width: 100%;
+}
+
+.rf-project .rf-project-proc-choice .rz-chip-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
