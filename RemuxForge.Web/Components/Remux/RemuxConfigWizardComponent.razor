@@ -165,8 +165,8 @@
                         </RemuxFieldComponent>
                         @if (Draft.Advanced && InventoryReady)
                         {
-                            <RemuxTrackPicklistComponent Inventory="Draft" Type="audio" Title="Audio" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" OnChanged="TracksChanged" />
-                            <RemuxTrackPicklistComponent Inventory="Draft" Type="subtitles" Title="@AppText.T("web.detail.subtitlesLabel")" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" OnChanged="TracksChanged" />
+                            <RemuxTrackPicklistComponent Draft="Draft" Type="audio" Title="Audio" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" OnChanged="TracksChanged" />
+                            <RemuxTrackPicklistComponent Draft="Draft" Type="subtitles" Title="@AppText.T("web.detail.subtitlesLabel")" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" OnChanged="TracksChanged" />
                         }
                         else if (!Draft.Advanced)
                         {

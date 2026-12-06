@@ -11,7 +11,7 @@ using System.Text.Json;
 namespace RemuxForge.Web.Services
 {
     /// <summary>Stato di editing privato al wizard; gli insiemi gruppo sono presentazione, non filtri del motore.</summary>
-    public sealed class RemuxConfigurationDraft : ITrackGroupInventory
+    public sealed class RemuxConfigurationDraft
     {
         public Options Options { get; private set; }
         public RemuxMuxKind MuxKind { get; private set; }
@@ -248,15 +248,6 @@ namespace RemuxForge.Web.Services
             if (this.Snapshot != null)
                 foreach (RemuxTrackGroup group in this.Snapshot.Groups.Where(g => g.Side == RemuxTrackSide.Source)) this.ResultGroups.Add(group.Key);
         }
-
-        public IReadOnlyList<RemuxTrackGroup> TrackGroups => this.HasCurrentSnapshot ? this.Snapshot.Groups : Array.Empty<RemuxTrackGroup>();
-        public bool CanChooseGroups => this.InventoryReady;
-        public bool ShowsResult => true;
-        public string AvailableTitle => AppText.T("web.remux.availableLang");
-        public bool IsAvailable(RemuxTrackGroup group) => group.Side == RemuxTrackSide.Lang;
-        public bool IsInResult(RemuxTrackGroup group) => this.ResultGroups.Contains(group.Key);
-        public bool IsExcluded(RemuxTrackGroup group) => this.ExcludedGroups.Contains(group.Key);
-        public string OriginOf(RemuxTrackGroup group) => group.Side.ToString();
 
         public void CopyGroup(RemuxTrackGroup group)
         {

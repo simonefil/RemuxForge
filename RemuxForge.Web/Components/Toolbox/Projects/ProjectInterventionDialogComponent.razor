@@ -10,6 +10,9 @@
         {
             @if (Step == ProjectStepKind.Catalog)
             {
+                <div class="rf-project-head">
+                    <div class="rf-project-head-right"><span class="rf-project-muted">@ProjectCatalogComponent.Summary(project)</span></div>
+                </div>
                 <ProjectCatalogComponent Project="@project" Disabled="@Orchestrator.IsBusy" />
             }
             else if (_rename != null)

@@ -1,118 +1,11 @@
-/* Project: elenco dei Project salvati e Definizione con le Lang, la griglia degli abbinamenti e il titolo del catalogo */
-
-.rf-project .rf-project-section {
-    display: flex;
-    align-items: center;
-    gap: var(--rz-gap);
-    padding: calc(var(--rz-gap) * 0.5) var(--rz-gap);
-    font-weight: 600;
-}
-
-.rf-project .rf-project-grid {
-    flex: none;
-}
-
-.rf-project .rf-project-grid .rz-grid-table td .rz-cell-data {
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
+/* Project: elenco dei Project salvati e Project aperto con la navigazione a sezioni nello stile del wizard Remux */
 
 .rf-project .rf-project-muted {
     color: var(--rz-text-secondary-color);
 }
 
-.rf-project .rf-project-path {
-    font-weight: 400;
-}
-
-.rf-project tr.rf-project-excluded > td {
-    opacity: 0.7;
-}
-
-.rf-project .rf-project-inline {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--rz-gap) * 0.5);
-}
-
-.rf-project .rf-project-inline .rz-textbox {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-.rf-project .rf-project-pattern {
-    width: 14rem;
-}
-
 .rf-project .rz-badge {
     white-space: nowrap;
-}
-
-.rf-project .rf-project-catalog {
-    padding: 0 var(--rz-gap) var(--rz-gap);
-}
-
-.rf-project .rf-project-catalog .catalog-match-loading .rz-button {
-    align-self: flex-start;
-}
-
-.rf-project .rf-project-result {
-    display: flex;
-    flex-direction: column;
-    gap: var(--rz-gap);
-    padding: 0 var(--rz-gap) var(--rz-gap);
-}
-
-.rf-project .rf-project-picklists {
-    display: flex;
-    flex-direction: column;
-    gap: var(--rz-gap);
-}
-
-.rf-project .rf-remux-track-tables {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-}
-
-.rf-project .rf-project-track {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--rz-gap) * 0.25);
-    min-width: 0;
-}
-
-.rf-project .rf-project-track-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.rf-project .rf-project-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: calc(var(--rz-gap) * 0.5);
-}
-
-.rf-project .rf-project-format {
-    width: 8rem;
-}
-
-.rf-project .rf-project-gain {
-    width: 10rem;
-}
-
-.rf-project .rf-project-db {
-    width: 5.5rem;
-}
-
-.rf-project .rf-project-translate {
-    flex: 1 1 10rem;
-    min-width: 0;
-}
-
-.rf-project .rf-project-profile {
-    width: 16rem;
 }
 
 .rf-project .rf-project-invalid,
@@ -121,58 +14,421 @@
     border-color: var(--rz-danger);
 }
 
-/* Pannelli delle fasi sotto la Definizione: campi del wizard Remux e pannelli delle card, uno sotto l'altro */
-.rf-project .rf-project-phase {
+/* Pagina e navigazione: una colonna di voci a sinistra, la sezione scelta a destra */
+.rf-project.rf-remux-wizard {
+    width: calc(100% - var(--rz-gap) * 1.5);
+    height: calc(100% - var(--rz-gap) * 0.75);
+    margin: calc(var(--rz-gap) * 0.75) calc(var(--rz-gap) * 0.75) 0;
+}
+
+.rf-project .rf-project-layout {
+    display: grid;
+    grid-template-columns: 16rem minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.rf-project .rf-project-nav {
     display: flex;
     flex-direction: column;
-    gap: var(--rz-gap);
-    padding: 0 var(--rz-gap) var(--rz-gap);
+    gap: 0.25rem;
+    padding: 1rem 0.75rem;
+}
+
+.rf-project .rf-project-nav .rf-remux-step {
+    min-height: 2.5rem;
+    padding: 0.45rem 0.75rem;
+}
+
+.rf-project .rf-project-nav .rf-remux-step.rf-project-step-child {
+    min-height: 2.25rem;
+}
+
+.rf-project .rf-project-nav .rf-remux-step-content {
+    align-items: center;
+}
+
+.rf-project .rf-project-nav-group {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: 0.5rem;
+    padding: 0.75rem 0.75rem 0.15rem;
+    font-size: 1rem;
+}
+
+.rf-project .rf-project-step-extra {
+    display: inline-flex;
+    justify-content: flex-end;
+}
+
+.rf-project .rf-project-step-extra .rz-badge {
+    font-size: 0.75rem;
+}
+
+/* Sezioni: tutte montate, si vede solo quella scelta */
+.rf-project .rf-project-content {
+    padding: 1rem 1.5rem 1.5rem;
+}
+
+.rf-project .rf-project-section {
+    display: none;
+    flex-direction: column;
+    gap: 1rem;
     min-width: 0;
 }
 
-.rf-project .rf-project-phase .renamer-body {
+.rf-project .rf-project-section.rf-project-active {
+    display: flex;
+}
+
+.rf-project .rf-project-head {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-height: 2.5rem;
+}
+
+.rf-project .rf-project-head h2 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+.rf-project .rf-project-head-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.rf-project .rf-project-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-table-title {
+    font-weight: 600;
+    margin-top: 0.25rem;
+}
+
+/* Pannelli e campi: una sola colonna di etichette in tutta la pagina */
+.rf-project .rf-project-content .rz-panel-titlebar {
+    font-size: 1rem;
+    margin-bottom: 0.75rem;
+}
+
+.rf-project .rf-project-content .rz-panel-content {
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-content .rf-remux-field {
+    grid-template-columns: 15rem minmax(0, 1fr);
+    min-height: var(--rz-input-height);
+}
+
+.rf-project .rf-project-content .rf-remux-field > .rz-label {
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-content .rf-remux-field-controls {
+    flex-wrap: nowrap;
+}
+
+.rf-project .rf-project-content .rf-remux-field-controls > .rz-dropdown,
+.rf-project .rf-project-content .rf-remux-field-controls > .rz-textbox {
+    flex: 0 0 auto;
+}
+
+.rf-project .rf-project-content .rf-remux-field-controls > .rf-project-full {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+}
+
+.rf-project .rf-project-content .rf-project-w-m {
+    width: 16rem;
+}
+
+.rf-project .rf-project-content .rf-project-w-l {
+    width: 32rem;
+}
+
+.rf-project .rf-project-content .rf-remux-field:has(textarea) {
+    align-items: start;
+}
+
+.rf-project .rf-project-content .rf-remux-field:has(textarea) > .rz-label {
+    padding-top: 0.45rem;
+}
+
+.rf-project .rf-project-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.875rem;
+}
+
+/* Le schede del tipo di sincronizzazione stanno da sole nel loro pannello */
+.rf-project .rf-project-mux-kind .rf-remux-field {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.rf-project .rf-project-mux-kind .rf-remux-field > .rz-label {
+    display: none;
+}
+
+/* Analisi: velocità e ritagli nella larghezza dei campi della pagina */
+.rf-project .rf-project-sync .rf-remux-field-controls {
+    max-width: 32rem;
+}
+
+/* Tabelle: stanno nella pagina, una riga per voce */
+.rf-project .rf-project-content .rz-data-grid {
     flex: none;
-    padding: 0;
+    height: auto;
+    min-height: 0;
+}
+
+.rf-project .rf-project-content .rz-data-grid-data {
+    height: auto;
     overflow: visible;
 }
 
-.rf-project .rf-project-phase .rf-translation-commands {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: calc(var(--rz-gap) * 0.5);
+.rf-project .rf-project-content .rz-grid-table td {
+    vertical-align: middle;
 }
 
-
-/* Vista d'esecuzione: interruttori AUTO sopra la griglia degli episodi con gli stati di ogni input */
-.rf-project .rf-project-switches {
-    display: flex;
-    gap: calc(var(--rz-gap) * 2);
-    align-items: center;
+.rf-project .rf-project-content .rz-grid-table td .rz-cell-data {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-.rf-project .rf-project-switches .rf-tool-field {
+.rf-project .rf-project-content .rz-grid-table td .rz-cell-data:has(.rz-textbox, .rz-dropdown, .rf-project-proc, .rf-project-inline) {
+    overflow: visible;
+}
+
+.rf-project .rf-project-content .rz-grid-table th {
+    white-space: nowrap;
+}
+
+.rf-project .rf-project-content th .rz-column-title {
+    padding-inline: 0.25rem;
+}
+
+.rf-project .rf-project-full {
+    width: 100%;
+}
+
+.rf-project .rf-project-file {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Sorgenti: la prima riga porta file e cartelle degli input sopra le loro colonne */
+.rf-project tr.rf-project-input-row > td {
+    background: color-mix(in srgb, var(--rz-text-color) 4%, transparent);
+    vertical-align: top;
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+}
+
+.rf-project .rf-project-input-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 1.75rem;
+    margin-bottom: 0.35rem;
+}
+
+.rf-project .rf-project-add-lang {
+    justify-content: flex-end;
+}
+
+.rf-project .rf-project-inline {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-inline .rz-textbox {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.rf-project tr.rf-project-not-included > td strong,
+.rf-project tr.rf-project-not-included .rf-project-file {
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-state {
     display: inline-flex;
     align-items: center;
-    gap: calc(var(--rz-gap) * 0.5);
+    gap: 0.4rem;
+}
+
+.rf-project .rf-project-state .rzi,
+.rf-project .rf-project-type .rzi {
+    font-size: 1.1rem;
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-state-ok .rzi {
+    color: var(--rz-success);
+}
+
+.rf-project .rf-project-state-missing,
+.rf-project .rf-project-state-missing .rzi {
+    color: var(--rz-warning);
+}
+
+/* Tracce */
+.rf-project .rf-project-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.rf-project .rf-project-origin {
+    font-size: 0.8125rem;
+    padding: 1px 6px;
+    gap: 4px;
+}
+
+.rf-project .rf-project-origin .rzi {
+    font-size: 13px;
+}
+
+.rf-project .rf-project-origin-lang {
+    border-color: var(--rz-primary);
+}
+
+.rf-project .rf-project-origin-lang .rzi {
+    color: var(--rz-primary);
+}
+
+.rf-project .rf-project-handle {
+    display: inline-flex;
+    cursor: grab;
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-coverage {
+    font-variant-numeric: tabular-nums;
+}
+
+.rf-project .rf-project-coverage-partial {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--rz-warning);
+}
+
+.rf-project .rf-project-coverage-partial .rzi {
+    font-size: 1rem;
+}
+
+.rf-project .rf-project-proc {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+}
+
+.rf-project .rf-project-proc-label {
+    flex: 0 0 auto;
+    width: 5.75rem;
+    padding: 0;
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-proc-choice {
+    flex: 0 0 auto;
+    width: 9rem;
+}
+
+.rf-project .rf-project-proc-choice .rz-dropdown {
+    width: 100%;
+}
+
+.rf-project .rf-project-link .rz-button-text {
+    color: var(--rz-primary);
+    font-weight: 400;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.rf-project .rf-project-row-action .rz-button-text {
+    font-weight: 400;
+}
+
+.rf-project tr.rf-project-chapters-row > td {
+    border-top: 1px dashed var(--rz-base-600);
+}
+
+.rf-project .rf-project-detail {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 1.75rem;
+    padding: 0.25rem 0.5rem 0.5rem;
+}
+
+.rf-project .rf-project-detail-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-gain {
+    width: 13rem;
+}
+
+.rf-project .rf-project-db {
+    width: 6rem;
+}
+
+/* Esecuzione: episodio con il suo file e il motivo della fermata, stato di ogni passo */
+.rf-project .rf-project-run .rz-grid-table td .rz-cell-data {
+    white-space: normal;
 }
 
 .rf-project .rf-project-episode {
+    display: block;
     font-weight: 600;
+}
+
+.rf-project .rf-project-episode .rz-badge {
+    margin-left: 0.5rem;
+    vertical-align: middle;
+}
+
+.rf-project .rf-project-file-sub {
+    display: block;
+    overflow: hidden;
+    color: var(--rz-text-secondary-color);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .rf-project .rf-project-wait {
     display: block;
     color: var(--rz-warning);
-    white-space: normal;
-    font-weight: 400;
+    font-size: 0.8125rem;
+}
+
+.rf-project .rf-project-wait-error {
+    color: var(--rz-danger);
+}
+
+.rf-project tr.rf-project-run-excluded .rf-project-episode {
+    color: var(--rz-text-secondary-color);
 }
 
 .rf-project .rf-project-you {
     display: inline-flex;
     align-items: center;
-    gap: calc(var(--rz-gap) * 0.25);
-    flex-wrap: wrap;
+    gap: 0.25rem;
 }
 
 .rf-project .rf-project-you .rz-button {

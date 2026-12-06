@@ -1,0 +1,537 @@
+@using RemuxForge.Core.Toolbox.Projects
+@using System.Globalization
+@using System.Linq
+@using System.Threading.Tasks
+@inject ProjectOrchestrator Orchestrator
+
+@{
+    // Tracce del file nell'ordine della tabella: il video, i gruppi tenuti e i tradotti dei gruppi presenti negli episodi inclusi, poi i
+    // capitoli. Fra le tracce non incluse stanno i gruppi non tenuti. Ogni riga resta la stessa istanza fra un disegno e l'altro, così
+    // le sue opzioni aperte restano aperte
+    List<TrackLine> kept = new List<TrackLine>();
+    List<TrackLine> excluded = new List<TrackLine>();
+    foreach (ProjectResultRow row in Project.Rows)
+    {
+        ProjectResultRow origin = row.Kind == ProjectRowKind.Translation ? Project.Rows.Find(item => item.Id == row.TranslatedRowId) : row;
+        ProjectTrackGroup group = row.Kind != ProjectRowKind.Video && origin != null ? Inventory.GroupOf(origin) : null;
+        if (row.Kind != ProjectRowKind.Video && group == null)
+            continue;
+        (row.Kind == ProjectRowKind.Group && !row.Kept ? excluded : kept).Add(LineOf(row.Id, row, group));
+    }
+    kept.Add(LineOf("", null, null));
+    List<InputChoice> inputs = new List<InputChoice> { new InputChoice(Project.SOURCE_INPUT_ID, "Source") };
+    inputs.AddRange(Project.Langs.Select(lang => new InputChoice(lang.Id, Project.LangLabel(lang))));
+}
+<div class="rf-project-table-title">@AppText.T("web.toolbox.project.tracksKept")</div>
+<RadzenDataGrid @ref="_grid"
+                TItem="TrackLine"
+                Data="@kept"
+                class="rf-data-grid rf-project-tracks"
+                AllowAlternatingRows="false"
+                AllowPaging="false"
+                AllowSorting="false"
+                Density="Density.Compact"
+                GridLines="DataGridGridLines.Horizontal"
+                ExpandMode="DataGridExpandMode.Multiple"
+                ShowExpandColumn="false"
+                RowRender="@RenderRow">
+    <Template Context="line">
+        @{
+            AudioConversion conversion = line.Row?.Conversion;
+            string rowId = line.Row?.Id ?? "";
+        }
+        @if (conversion != null)
+        {
+            @* Opzioni della conversione: la riduzione a 16 bit vale solo per FLAC e LPCM *@
+            <div class="rf-project-detail">
+                @if (conversion.Format == "flac" || conversion.Format == "lpcm")
+                {
+                    <span class="rf-project-detail-field">
+                        <RadzenSwitch Name="@("Downsample" + rowId)" Value="@conversion.Downsample24To16" Disabled="@Disabled"
+                                      Change="@((bool value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, value, item.PeakNormalize, item.PeakTargetDb, item.FixedGain, item.FixedGainDb)))" />
+                        <RadzenLabel Text="@AppText.T("web.config.toggle.audio24")" Component="@("Downsample" + rowId)" />
+                    </span>
+                }
+                <span class="rf-project-detail-field">
+                    <RadzenLabel class="rf-project-muted" Text="@AppText.T("web.config.label.audioGain")" Component="@("Gain" + rowId)" />
+                    <RadzenDropDown TValue="string" Name="@("Gain" + rowId)" Data="@RemuxConfigWizardComponent.GainModes" Value="@(conversion.PeakNormalize ? "peak" : conversion.FixedGain ? "fixed" : "none")"
+                                    Disabled="@Disabled" class="rf-project-gain"
+                                    Change="@((object value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, (string)value == "peak", item.PeakTargetDb, (string)value == "fixed", item.FixedGainDb)))">
+                        <Template Context="gain">@RemuxConfigWizardComponent.GainModeLabel((string)gain)</Template>
+                        <ValueTemplate Context="gain">@RemuxConfigWizardComponent.GainModeLabel((string)gain)</ValueTemplate>
+                    </RadzenDropDown>
+                </span>
+                @if (conversion.PeakNormalize)
+                {
+                    <span class="rf-project-detail-field">
+                        <RadzenLabel class="rf-project-muted" Text="@AppText.T("web.remux.label.peakTarget")" Component="@("Peak" + rowId)" />
+                        <RadzenNumeric TValue="double" Name="@("Peak" + rowId)" Value="@conversion.PeakTargetDb" Disabled="@Disabled" class="rf-project-db"
+                                       Change="@((double value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, item.PeakNormalize, value, item.FixedGain, item.FixedGainDb)))" />
+                        <span class="rf-project-muted">dB</span>
+                    </span>
+                }
+                @if (conversion.FixedGain)
+                {
+                    <span class="rf-project-detail-field">
+                        <RadzenLabel class="rf-project-muted" Text="@AppText.T("web.config.option.fixedGain")" Component="@("Fixed" + rowId)" />
+                        <RadzenNumeric TValue="double" Name="@("Fixed" + rowId)" Value="@conversion.FixedGainDb" Disabled="@Disabled" class="rf-project-db"
+                                       Change="@((double value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, item.PeakNormalize, item.PeakTargetDb, item.FixedGain, value)))" />
+                        <span class="rf-project-muted">dB</span>
+                    </span>
+                }
+            </div>
+        }
+    </Template>
+    <Columns>
+        <RadzenDataGridColumn TItem="TrackLine" Width="2rem" TextAlign="TextAlign.Center">
+            <Template Context="line">
+                @if (line.Row != null && line.Row.Kind != ProjectRowKind.Video)
+                {
+                    string rowId = line.Row.Id;
+                    <span class="rf-project-handle" title="@AppText.T("web.toolbox.project.dragHint")" draggable="@(Disabled ? "false" : "true")"
+                          @ondragstart="@(() => _dragRowId = rowId)" @ondragend="@(() => _dragRowId = "")">
+                        <RadzenIcon Icon="drag_indicator" aria-hidden="true" />
+                    </span>
+                }
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="#" Width="2.5rem" TextAlign="TextAlign.Right">
+            <Template Context="line">@(line.Row != null ? kept.IndexOf(line).ToString(CultureInfo.CurrentCulture) : "")</Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnType")" Width="9.5rem">
+            <Template Context="line">@TypeCell(line)</Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnOrigin")" Width="8.5rem">
+            <Template Context="line">
+                @if (line.Row == null)
+                {
+                    <RadzenDropDown TValue="string" Data="@inputs" TextProperty="Label" ValueProperty="Id" Value="@Project.ChaptersInputId" Disabled="@Disabled"
+                                    class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.chapters")"
+                                    Change="@((object value) => Orchestrator.Update(project => project.ChaptersInputId = value as string ?? Project.SOURCE_INPUT_ID))" />
+                }
+                else
+                {
+                    @OriginChip(line.Row.InputId)
+                }
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnLanguage")" Width="5rem">
+            <Template Context="line">@Language(line)</Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="Codec" Width="12.5rem">
+            <Template Context="line"><CellText Text="@Codec(line)" /></Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnEpisodes")" Width="5.5rem" TextAlign="TextAlign.Right">
+            <Template Context="line">@CoverageCell(line)</Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.name")">
+            <Template Context="line">
+                @if (line.Row != null)
+                {
+                    string rowId = line.Row.Id;
+                    <RadzenTextBox Value="@line.Row.Name" Disabled="@Disabled" class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.name")"
+                                   Change="@((string value) => ChangeRow(rowId, row => row.Name = (value ?? "").Trim()))" />
+                }
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDefault")" Width="7rem" TextAlign="TextAlign.Center">
+            <Template Context="line">
+                @if (line.Row != null)
+                {
+                    string rowId = line.Row.Id;
+                    <RadzenCheckBox TValue="bool" Value="@line.Row.Default" Disabled="@Disabled" AriaLabel="@AppText.T("web.toolbox.project.columnDefault")"
+                                    Change="@((bool value) => ChangeRow(rowId, row => row.Default = value))" />
+                }
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnForced")" Width="6rem" TextAlign="TextAlign.Center">
+            <Template Context="line">
+                @if (line.Row != null && (line.Row.Kind == ProjectRowKind.Translation || (line.Group != null && line.Group.Group.Type == "subtitles")))
+                {
+                    string rowId = line.Row.Id;
+                    <RadzenCheckBox TValue="bool" Value="@line.Row.Forced" Disabled="@Disabled" AriaLabel="@AppText.T("web.toolbox.project.columnForced")"
+                                    Change="@((bool value) => ChangeRow(rowId, row => row.Forced = value))" />
+                }
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="25rem">
+            <Template Context="line">
+                @if (line.Row?.Kind == ProjectRowKind.Video)
+                {
+                    List<string> profiles = AppSettingsService.Instance.Settings.EncodingProfiles.Select(profile => profile.Name).ToList();
+                    bool profileMissing = Project.Reencode && !profiles.Contains(Project.EncodingProfileName);
+                    // Un profilo tolto dalla libreria resta fra le scelte, segnato come errore
+                    if (profileMissing && Project.EncodingProfileName.Length > 0)
+                        profiles.Insert(0, Project.EncodingProfileName);
+                    <span class="rf-project-proc">
+                        <RadzenLabel class="rf-project-proc-label" Text="@AppText.T("web.toolbox.project.reencode")" Component="ProjectReencode" />
+                        <RadzenDropDown TValue="string" Name="ProjectReencode" Data="@profiles" Disabled="@Disabled" AllowClear="true"
+                                        Value="@(Project.Reencode && Project.EncodingProfileName.Length > 0 ? Project.EncodingProfileName : null)"
+                                        Placeholder="@(profileMissing ? "—" : AppText.T("web.toolbox.project.none"))"
+                                        class="@(profileMissing ? "rf-project-proc-choice rf-project-invalid" : "rf-project-proc-choice")"
+                                        Change="@((object value) => Orchestrator.Update(project =>
+                                        {
+                                            // Senza profilo il video resta com'è
+                                            project.Reencode = value is string;
+                                            if (value is string name)
+                                                project.EncodingProfileName = name;
+                                        }))" />
+                    </span>
+                }
+                else if (line.Row?.Kind == ProjectRowKind.Translation)
+                {
+                    string section = "translation|" + line.Row.Id;
+                    <span class="rf-project-proc">
+                        <span class="rf-project-proc-label">@AppText.T("web.toolbox.project.translation")</span>
+                        <RadzenButton Text="@ProjectPage.TranslationLabel(Project, line.Row, Inventory)" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                      class="rf-project-link" Click="@(() => OnOpenSection.InvokeAsync(section))" />
+                    </span>
+                }
+                else if (line.Group?.Group.Type == "audio")
+                {
+                    AudioConversion conversion = line.Row.Conversion;
+                    bool required = Project.IsConversionRequired(line.Row, line.Group);
+                    string rowId = line.Row.Id;
+                    <span class="rf-project-proc">
+                        <RadzenLabel class="rf-project-proc-label" Text="@AppText.T("web.toolbox.project.convert")" Component="@("Convert" + rowId)" />
+                        <RadzenDropDown TValue="string" Name="@("Convert" + rowId)" Data="@RemuxConfigWizardComponent.AudioFormats" Value="@conversion?.Format"
+                                        Disabled="@Disabled" AllowClear="@(!required)" Placeholder="@(required ? "—" : AppText.T("web.toolbox.project.none"))"
+                                        class="@(required && conversion == null ? "rf-project-proc-choice rf-project-invalid" : "rf-project-proc-choice")"
+                                        Change="@((object value) => ChangeRow(rowId, row =>
+                                        {
+                                            // Senza formato l'audio resta com'è; la riduzione a 16 bit vale solo per FLAC e LPCM
+                                            string format = value as string;
+                                            AudioConversion current = row.Conversion ?? AudioConversion.FromOptions(new Options());
+                                            row.Conversion = string.IsNullOrEmpty(format) ? null : new AudioConversion(format, current.Downsample24To16 && (format == "flac" || format == "lpcm"),
+                                                current.PeakNormalize, current.PeakTargetDb, current.FixedGain, current.FixedGainDb);
+                                        }))">
+                            <Template Context="format">@(((string)format).ToUpperInvariant())</Template>
+                            <ValueTemplate Context="format">@(((string)format).ToUpperInvariant())</ValueTemplate>
+                        </RadzenDropDown>
+                        @if (conversion != null)
+                        {
+                            bool open = _grid?.IsRowExpanded(line) == true;
+                            <RadzenButton Text="@AppText.T("web.toolbox.project.options")" Icon="@(open ? "expand_less" : "expand_more")" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
+                                          Size="ButtonSize.Small" aria-expanded="@(open ? "true" : "false")" Click="@(() => _grid.ExpandRow(line))" />
+                        }
+                    </span>
+                }
+                else if (line.Row != null)
+                {
+                    @TranslateCell(line)
+                }
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="TrackLine" Width="7.5rem" TextAlign="TextAlign.Right">
+            <Template Context="line">
+                @if (line.Row != null && line.Row.Kind != ProjectRowKind.Video)
+                {
+                    ProjectResultRow row = line.Row;
+                    <RadzenButton Text="@AppText.T("web.remux.exclude")" Icon="remove_circle_outline" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                  class="rf-project-row-action" Disabled="@Disabled"
+                                  Click="@(() => Orchestrator.Update(project =>
+                                  {
+                                      // Il tradotto si toglie togliendo la traduzione dal suo gruppo
+                                      if (row.Kind == ProjectRowKind.Translation)
+                                          project.SetTranslation(row.TranslatedRowId, "");
+                                      else if (project.Rows.Find(item => item.Id == row.Id) is ProjectResultRow target)
+                                          target.Kept = false;
+                                  }))" />
+                }
+            </Template>
+        </RadzenDataGridColumn>
+    </Columns>
+</RadzenDataGrid>
+@if (excluded.Count > 0)
+{
+    <div class="rf-project-table-title">@AppText.T("web.toolbox.project.tracksExcluded")</div>
+    <RadzenDataGrid TItem="TrackLine"
+                    Data="@excluded"
+                    class="rf-data-grid rf-project-tracks"
+                    AllowAlternatingRows="false"
+                    AllowPaging="false"
+                    AllowSorting="false"
+                    Density="Density.Compact"
+                    GridLines="DataGridGridLines.Horizontal">
+        <Columns>
+            <RadzenDataGridColumn TItem="TrackLine" Width="2rem" />
+            <RadzenDataGridColumn TItem="TrackLine" Title="#" Width="2.5rem" TextAlign="TextAlign.Right" />
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnType")" Width="9.5rem">
+                <Template Context="line">@TypeCell(line)</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnOrigin")" Width="8.5rem">
+                <Template Context="line">@OriginChip(line.Row.InputId)</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnLanguage")" Width="5rem">
+                <Template Context="line">@Language(line)</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TrackLine" Title="Codec" Width="12.5rem">
+                <Template Context="line">
+                    <CellText Text="@(Codec(line) + (line.Group.Group.ForcedTrack ? " · " + AppText.T("web.toolbox.project.forcedTrack") : ""))" />
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnEpisodes")" Width="5.5rem" TextAlign="TextAlign.Right">
+                <Template Context="line">@CoverageCell(line)</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.name")">
+                <Template Context="line"><span class="rf-project-muted" title="@line.Row.Name">@line.Row.Name</span></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDefault")" Width="7rem" TextAlign="TextAlign.Center" />
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnForced")" Width="6rem" TextAlign="TextAlign.Center" />
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="25rem">
+                <Template Context="line">@TranslateCell(line)</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TrackLine" Width="7.5rem" TextAlign="TextAlign.Right">
+                <Template Context="line">
+                    @{ string rowId = line.Row.Id; }
+                    <RadzenButton Text="@AppText.T("web.toolbox.project.includeTrack")" Icon="add_circle_outline" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                  class="rf-project-row-action" Disabled="@Disabled" Click="@(() => ChangeRow(rowId, row => row.Kept = true))" />
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+}
+
+@code {
+    #region Tipi
+
+    /// <summary>
+    /// Riga mostrata: una riga della tabella con il gruppo da cui viene, oppure la riga Capitoli
+    /// </summary>
+    private sealed class TrackLine
+    {
+        /// <summary>
+        /// Riga della tabella, null per i capitoli
+        /// </summary>
+        public ProjectResultRow Row { get; set; }
+
+        /// <summary>
+        /// Gruppo della riga o del gruppo tradotto, null per video e capitoli
+        /// </summary>
+        public ProjectTrackGroup Group { get; set; }
+    }
+
+    /// <summary>
+    /// Input che può dare i capitoli
+    /// </summary>
+    /// <param name="Id">Identificativo dell'input</param>
+    /// <param name="Label">Nome dell'input</param>
+    private sealed record InputChoice(string Id, string Label);
+
+    #endregion
+
+    #region Variabili di classe
+
+    /// <summary>
+    /// Tabella delle tracce del file, per le opzioni dell'audio convertito
+    /// </summary>
+    private RadzenDataGrid<TrackLine> _grid;
+
+    /// <summary>
+    /// Righe mostrate per riga della tabella, vuota per i capitoli
+    /// </summary>
+    private readonly Dictionary<string, TrackLine> _lines = new Dictionary<string, TrackLine>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Riga trascinata, vuota senza trascinamento
+    /// </summary>
+    private string _dragRowId = "";
+
+    #endregion
+
+    #region Parametri
+
+    /// <summary>
+    /// Project aperto
+    /// </summary>
+    [Parameter] public Project Project { get; set; }
+
+    /// <summary>
+    /// Inventario degli episodi inclusi
+    /// </summary>
+    [Parameter] public ProjectInventory Inventory { get; set; }
+
+    /// <summary>
+    /// True mentre il Project è al lavoro
+    /// </summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>
+    /// Apre una sezione della pagina: il collegamento del tradotto porta alla sua Traduzione
+    /// </summary>
+    [Parameter] public EventCallback<string> OnOpenSection { get; set; }
+
+    #endregion
+
+    #region Metodi privati
+
+    /// <summary>
+    /// Riga mostrata di una riga della tabella, la stessa a ogni disegno
+    /// </summary>
+    /// <param name="key">Riga della tabella, vuota per i capitoli</param>
+    /// <param name="row">Riga della tabella, null per i capitoli</param>
+    /// <param name="group">Gruppo della riga o del gruppo tradotto</param>
+    /// <returns>Riga mostrata</returns>
+    private TrackLine LineOf(string key, ProjectResultRow row, ProjectTrackGroup group)
+    {
+        if (!this._lines.TryGetValue(key, out TrackLine line))
+        {
+            line = new TrackLine();
+            this._lines[key] = line;
+        }
+        line.Row = row;
+        line.Group = group;
+        return line;
+    }
+
+    /// <summary>
+    /// Il video e la riga Capitoli restano al loro posto; le altre righe si trascinano dalla maniglia al posto di un'altra
+    /// </summary>
+    /// <param name="args">Riga da disegnare</param>
+    private void RenderRow(RowRenderEventArgs<TrackLine> args)
+    {
+        ProjectResultRow row = args.Data.Row;
+        args.Expandable = row?.Conversion != null;
+        if (row == null)
+            args.Attributes["class"] = "rz-data-row rf-project-chapters-row";
+        if (Disabled || row == null || row.Kind == ProjectRowKind.Video)
+            return;
+
+        args.Attributes["ondragover"] = "event.preventDefault()";
+        args.Attributes["ondrop"] = EventCallback.Factory.Create<DragEventArgs>(this, () =>
+        {
+            string moved = _dragRowId;
+            _dragRowId = "";
+            if (moved.Length > 0)
+                Orchestrator.Update(project => project.MoveRow(moved, row.Id));
+        });
+    }
+
+    /// <summary>
+    /// Cambia una riga della tabella e salva
+    /// </summary>
+    /// <param name="rowId">Riga</param>
+    /// <param name="change">Modifica</param>
+    private void ChangeRow(string rowId, Action<ProjectResultRow> change)
+    {
+        Orchestrator.Update(project =>
+        {
+            ProjectResultRow row = project.Rows.Find(item => item.Id == rowId);
+            if (row != null)
+                change(row);
+        });
+    }
+
+    /// <summary>
+    /// Cambia la conversione dell'audio di una riga che ne ha una
+    /// </summary>
+    /// <param name="rowId">Riga</param>
+    /// <param name="change">Conversione nuova da quella attuale</param>
+    private void ChangeConversion(string rowId, Func<AudioConversion, AudioConversion> change)
+    {
+        ChangeRow(rowId, row =>
+        {
+            if (row.Conversion != null)
+                row.Conversion = change(row.Conversion);
+        });
+    }
+
+    /// <summary>
+    /// Tipo della riga con la sua icona
+    /// </summary>
+    /// <param name="line">Riga mostrata</param>
+    /// <returns>Cella</returns>
+    private static RenderFragment TypeCell(TrackLine line)
+    {
+        (string icon, string text) = line.Row == null ? ("bookmarks", AppText.T("web.toolbox.project.chapters")) :
+            line.Row.Kind == ProjectRowKind.Video ? ("movie", AppText.T("web.toolbox.project.video")) :
+            line.Row.Kind == ProjectRowKind.Group && line.Group.Group.Type == "audio" ? ("volume_up", AppText.T("web.toolbox.project.audio")) :
+            ("subtitles", AppText.T("web.toolbox.project.subtitles"));
+        return @<span class="rf-project-type"><RadzenIcon Icon="@icon" aria-hidden="true" />@text</span>;
+    }
+
+    /// <summary>
+    /// Input da cui viene la traccia, come etichetta
+    /// </summary>
+    /// <param name="inputId">Input</param>
+    /// <returns>Etichetta</returns>
+    private RenderFragment OriginChip(string inputId)
+    {
+        bool source = inputId == Project.SOURCE_INPUT_ID;
+        return @<span class="@(source ? "rf-remux-origin rf-project-origin" : "rf-remux-origin rf-project-origin rf-project-origin-lang")"><RadzenIcon Icon="@(source ? "movie" : "content_copy")" aria-hidden="true" />@Project.InputLabel(inputId)</span>;
+    }
+
+    /// <summary>
+    /// Lingua della traccia: del video Source, del gruppo o d'arrivo del tradotto
+    /// </summary>
+    /// <param name="line">Riga mostrata</param>
+    /// <returns>Lingua, vuota per i capitoli</returns>
+    private string Language(TrackLine line)
+    {
+        if (line.Row == null)
+            return "";
+        if (line.Row.Kind == ProjectRowKind.Video)
+            return Inventory.SourceVideo?.Language ?? "";
+        return line.Row.Kind == ProjectRowKind.Translation ? line.Row.Language : line.Group.Group.Language;
+    }
+
+    /// <summary>
+    /// Codec della traccia: del video Source con la sua risoluzione, del gruppo con i canali dell'audio
+    /// </summary>
+    /// <param name="line">Riga mostrata</param>
+    /// <returns>Codec, vuoto per i capitoli</returns>
+    private string Codec(TrackLine line)
+    {
+        if (line.Row == null)
+            return "";
+        if (line.Row.Kind == ProjectRowKind.Video)
+        {
+            TrackInfo video = Inventory.SourceVideo;
+            return video == null ? "" : string.IsNullOrEmpty(video.PixelDimensions) ? video.Codec : video.Codec + " " + video.PixelDimensions.Replace('x', '×');
+        }
+        RemuxTrackGroup group = line.Group.Group;
+        return group.Type == "audio" ? group.Codec + " " + group.Channels.ToString(CultureInfo.CurrentCulture) + "ch" : group.Codec;
+    }
+
+    /// <summary>
+    /// In quanti episodi inclusi c'è la traccia; una traccia che manca in qualche episodio si segnala
+    /// </summary>
+    /// <param name="line">Riga mostrata</param>
+    /// <returns>Cella, vuota per i capitoli</returns>
+    private RenderFragment CoverageCell(TrackLine line)
+    {
+        if (line.Row == null)
+            return null;
+        if (line.Row.Kind == ProjectRowKind.Video)
+            return @<span class="rf-project-coverage">@Inventory.SourceVideos.Count/@Inventory.EpisodeCount</span>;
+
+        RemuxTrackGroup group = line.Group.Group;
+        string coverage = RemuxTrackPicklistComponent.Coverage(group);
+        return group.IsPartial
+            ? @<span class="rf-project-coverage rf-project-coverage-partial" title="@coverage"><RadzenIcon Icon="warning" aria-hidden="true" />@group.CoveredPairs/@group.TotalPairs</span>
+            : @<span class="rf-project-coverage" title="@coverage">@group.CoveredPairs/@group.TotalPairs</span>;
+    }
+
+    /// <summary>
+    /// «Traduci in» di un gruppo di sottotitoli traducibile, «—» per gli altri gruppi
+    /// </summary>
+    /// <param name="line">Riga mostrata di un gruppo</param>
+    /// <returns>Cella</returns>
+    private RenderFragment TranslateCell(TrackLine line)
+    {
+        if (!line.Group.IsTranslatable)
+            return @<span class="rf-project-muted">—</span>;
+
+        string rowId = line.Row.Id;
+        return @<span class="rf-project-proc">
+            <span class="rf-project-proc-label">@AppText.T("web.toolbox.project.translate")</span>
+            <span class="rf-project-proc-choice">
+                <LanguageChipsComponent Multiple="false" Value="@(Project.TranslationOf(rowId)?.Language ?? "")" Label="@AppText.T("web.toolbox.project.translate")"
+                                        Placeholder="—" Disabled="@Disabled"
+                                        ValueChanged="@((string value) => Orchestrator.Update(project => project.SetTranslation(rowId, value)))" />
+            </span>
+        </span>;
+    }
+
+    #endregion
+}

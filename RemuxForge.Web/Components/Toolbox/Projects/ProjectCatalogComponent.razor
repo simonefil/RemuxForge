@@ -8,18 +8,10 @@
 @inject NotificationService NotificationService
 
 @{
-    ProjectCatalogMatch catalog = Project.Catalog;
     bool series = Project.Kind == ProjectKind.Series;
     bool locked = Disabled || _loading;
 }
-<div class="rf-project-section">
-    <span>@AppText.T("web.toolbox.project.titleSection")</span>
-    @if (catalog != null && (catalog.Series != null || catalog.Movie != null))
-    {
-        <span class="rf-project-muted rf-project-path">@CatalogSummary(catalog)</span>
-    }
-</div>
-<div class="catalog-match-body rf-project-catalog">
+<RadzenPanel Text="@AppText.T("web.mediaCatalogMatch.step.Search")" AllowCollapse="false">
     <MediaCatalogTitleSearchComponent State="@_state" KindEditable="false" HitSelected="@SelectHitAsync" Changed="@StateHasChanged" />
     @if (_loading)
     {
@@ -33,19 +25,21 @@
             <RadzenButton Text="@AppText.T("web.common.cancel")" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small" Click="@CancelLoading" />
         </div>
     }
-    @if (series && _state.Series != null)
-    {
+</RadzenPanel>
+@if (series && _state.Series != null)
+{
+    <RadzenPanel Text="@AppText.T("web.mediaCatalogMatch.step.Episodes")" AllowCollapse="false">
         <MediaCatalogEpisodesComponent State="@_state" Disabled="@locked" LoadEpisodes="@LoadEpisodesAsync" Changed="@StateHasChanged" />
         <div>
-            <RadzenButton Text="@AppText.T("web.toolbox.project.matchEpisodes")" Icon="link" Variant="Variant.Outlined" Size="ButtonSize.Small"
+            <RadzenButton Text="@AppText.T("web.toolbox.project.matchEpisodes")" Icon="link" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
                           Disabled="@(locked || _state.SelectedEpisodes.Count == 0 || !Project.Elements.Exists(element => element.Included))" Click="@MatchEpisodesAsync" />
         </div>
         @if (_state.Rows.Count > 0)
         {
             <MediaCatalogEpisodeMatchComponent State="@_state" Disabled="@locked" Changed="@SaveSeries" />
         }
-    }
-</div>
+    </RadzenPanel>
+}
 
 @code {
     /// <summary>
@@ -135,19 +129,23 @@
     /// <summary>
     /// Titolo abbinato con catalogo, lingua e, per una serie, gli episodi del Project abbinati
     /// </summary>
-    /// <param name="catalog">Abbinamento salvato</param>
-    /// <returns>Riepilogo</returns>
-    private string CatalogSummary(ProjectCatalogMatch catalog)
+    /// <param name="project">Project aperto</param>
+    /// <returns>Riepilogo, vuoto senza titolo abbinato</returns>
+    public static string Summary(Project project)
     {
+        ProjectCatalogMatch catalog = project.Catalog;
+        if (catalog == null || (catalog.Series == null && catalog.Movie == null))
+            return "";
+
         List<string> parts = new List<string>
         {
             catalog.Movie != null ? MediaCatalogMatchState.FormatTitleWithYear(catalog.Movie.Title, catalog.Movie.Year) : MediaCatalogMatchState.FormatTitleWithYear(catalog.Series.Title, catalog.Series.Year),
             MediaCatalogProviderNames.GetCatalogName(catalog.Provider),
             catalog.Language
         };
-        if (catalog.Series != null && this.Project.Kind == ProjectKind.Series)
+        if (catalog.Series != null && project.Kind == ProjectKind.Series)
         {
-            List<ProjectElement> included = this.Project.Elements.Where(element => element.Included).ToList();
+            List<ProjectElement> included = project.Elements.Where(element => element.Included).ToList();
             int matched = included.Count(element => catalog.Rows.Exists(row => row.ElementId == element.Id && row.Episodes.Count > 0));
             parts.Add(AppText.F("web.toolbox.project.catalogMatched", matched, included.Count));
         }

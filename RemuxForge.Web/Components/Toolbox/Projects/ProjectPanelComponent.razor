@@ -3,77 +3,92 @@
 @using RemuxForge.Web.Components.Toolbox.SubtitleTranslation
 @inject NotificationService NotificationService
 
-@* Pannello di configurazione di una fase del Project, sui valori salvati del suo input o della sua rifinitura *@
-<div class="rf-project-section">
-    <span>@Title</span>
-</div>
-<div class="rf-project-phase">
-    @if (Context.Kind == ProjectPanelKind.Lang)
-    {
+@* Pannelli di una sezione del Project, sui valori salvati del suo input o della sua rifinitura *@
+@if (Context.Kind == ProjectPanelKind.Lang)
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelSyncKind")" AllowCollapse="false" class="rf-project-mux-kind">
         <RemuxMuxKindComponent Context="@Context" />
+    </RadzenPanel>
+    <RadzenPanel Text="@AppText.T(Context.MuxKind == RemuxMuxKind.Simple ? "web.toolbox.project.panelDelay" : "web.toolbox.project.panelAnalysis")" AllowCollapse="false" class="rf-project-sync">
         <RemuxSynchronizationComponent Context="@Context" OnCropChanged="@CropChanged" />
-        <RemuxSourceFillComponent Context="@Context" @bind-Enabled="_sourceFill" />
-        <RemuxSubtitleCanvasComponent Context="@Context" />
-    }
-    else if (Context.Kind == ProjectPanelKind.Translation)
+    </RadzenPanel>
+    @* Riempimento e canvas compaiono con le tracce tenute della Lang che li usano *@
+    @if (Context.SourceFillState != PanelFieldState.Absent)
     {
+        <RadzenPanel Text="@AppText.T("web.toolbox.project.panelFill")" AllowCollapse="false">
+            <RemuxSourceFillComponent Context="@Context" @bind-Enabled="_sourceFill" />
+        </RadzenPanel>
+    }
+    @if (Context.CanvasState != PanelFieldState.Absent)
+    {
+        <RadzenPanel Text="@AppText.T("web.detail.subtitlesLabel")" AllowCollapse="false">
+            <RemuxSubtitleCanvasComponent Context="@Context" />
+        </RadzenPanel>
+    }
+}
+else if (Context.Kind == ProjectPanelKind.Translation)
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelTranslationJob")" AllowCollapse="false" class="rf-project-translation">
         <SubtitleTranslationPanel Context="@Context" JsModule="@JsModule" />
-    }
-    else if (Context.Kind == ProjectPanelKind.Catalog)
-    {
+    </RadzenPanel>
+}
+else if (Context.Kind == ProjectPanelKind.Catalog)
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelCatalog")" AllowCollapse="false">
         <MediaCatalogPreviewComponent Context="@Context" />
-    }
-    else if (Context.Kind == ProjectPanelKind.Preset)
-    {
+    </RadzenPanel>
+}
+else if (Context.Kind == ProjectPanelKind.Preset)
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelPreset")" AllowCollapse="false">
         <MetadataPresetPanelComponent Context="@Context" />
-    }
-    else
-    {
-        <div class="renamer-body">
-            <div class="renamer-file-list">
-                <RadzenTable GridLines="DataGridGridLines.Horizontal">
-                    <RadzenTableHeader>
-                        <RadzenTableHeaderRow>
-                            <RadzenTableHeaderCell>@AppText.T("web.rename.originalName")</RadzenTableHeaderCell>
-                            <RadzenTableHeaderCell>@AppText.T("web.rename.newName")</RadzenTableHeaderCell>
-                        </RadzenTableHeaderRow>
-                    </RadzenTableHeader>
-                    <RadzenTableBody>
-                        @foreach (RenamePreviewItem item in Context.RenamePreview())
-                        {
-                            <RadzenTableRow>
-                                <RadzenTableCell><CellText Text="@item.OriginalName" /></RadzenTableCell>
-                                @if (item.Skipped || item.HasError)
+    </RadzenPanel>
+}
+else
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelRenameMethod")" AllowCollapse="false" class="rf-project-rename">
+        <RenameMethodsComponent Context="@Context" OnChanged="@StateHasChanged" />
+    </RadzenPanel>
+    <div class="rf-project-table-title">@AppText.T("web.toolbox.project.preview")</div>
+    <RadzenTable GridLines="DataGridGridLines.Horizontal" class="rf-project-rename-preview">
+        <RadzenTableHeader>
+            <RadzenTableHeaderRow>
+                <RadzenTableHeaderCell>@AppText.T("web.rename.originalName")</RadzenTableHeaderCell>
+                <RadzenTableHeaderCell>@AppText.T("web.rename.newName")</RadzenTableHeaderCell>
+            </RadzenTableHeaderRow>
+        </RadzenTableHeader>
+        <RadzenTableBody>
+            @foreach (RenamePreviewItem item in Context.RenamePreview())
+            {
+                <RadzenTableRow>
+                    <RadzenTableCell><CellText Text="@item.OriginalName" /></RadzenTableCell>
+                    @if (item.Skipped || item.HasError)
+                    {
+                        <RadzenTableCell><CellText Text="@item.ErrorMessage" /></RadzenTableCell>
+                    }
+                    else
+                    {
+                        @* Un segnaposto che si conosce solo dal file finito si mostra con il testo attenuato al suo posto *@
+                        string[] parts = item.NewName.Split(RenameMediaPlaceholders.PENDING);
+                        string pending = AppText.T("web.toolbox.project.renamePending");
+                        <RadzenTableCell>
+                            <span title="@string.Join(pending, parts)">
+                                @for (int i = 0; i < parts.Length; i++)
                                 {
-                                    <RadzenTableCell><CellText Text="@item.ErrorMessage" /></RadzenTableCell>
+                                    @if (i > 0)
+                                    {
+                                        <span class="rf-tool-muted">@pending</span>
+                                    }
+                                    @parts[i]
                                 }
-                                else
-                                {
-                                    @* Un segnaposto che si conosce solo dal file finito si mostra con il testo attenuato al suo posto *@
-                                    string[] parts = item.NewName.Split(RenameMediaPlaceholders.PENDING);
-                                    string pending = AppText.T("web.toolbox.project.renamePending");
-                                    <RadzenTableCell>
-                                        <span title="@string.Join(pending, parts)">
-                                            @for (int i = 0; i < parts.Length; i++)
-                                            {
-                                                @if (i > 0)
-                                                {
-                                                    <span class="rf-tool-muted">@pending</span>
-                                                }
-                                                @parts[i]
-                                            }
-                                        </span>
-                                    </RadzenTableCell>
-                                }
-                            </RadzenTableRow>
-                        }
-                    </RadzenTableBody>
-                </RadzenTable>
-            </div>
-            <RenameMethodsComponent Context="@Context" OnChanged="@StateHasChanged" />
-        </div>
-    }
-</div>
+                            </span>
+                        </RadzenTableCell>
+                    }
+                </RadzenTableRow>
+            }
+        </RadzenTableBody>
+    </RadzenTable>
+}
 
 @code {
     #region Parametri
@@ -84,7 +99,7 @@
     [Parameter] public ProjectPanelContext Context { get; set; }
 
     /// <summary>
-    /// Titolo del pannello
+    /// Nome della sezione, titolo dei toast
     /// </summary>
     [Parameter] public string Title { get; set; } = "";
 
