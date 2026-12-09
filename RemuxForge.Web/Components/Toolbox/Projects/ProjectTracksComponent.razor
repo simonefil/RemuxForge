@@ -21,9 +21,13 @@
     kept.Add(LineOf("", null, null));
     List<InputChoice> inputs = new List<InputChoice> { new InputChoice(Project.SOURCE_INPUT_ID, "Source") };
     inputs.AddRange(Project.Langs.Select(lang => new InputChoice(lang.Id, Project.LangLabel(lang))));
+    // Il Delay serve solo alle tracce esterne: la colonna c'è solo con un ingresso di tracce esterne
+    bool delays = Project.Externals.Count > 0;
 }
 <div class="rf-project-table-title">@AppText.T("web.toolbox.project.tracksKept")</div>
+@* La griglia aggiunge in coda le colonne nuove: con o senza Delay si ricrea, per tenerle nel loro ordine *@
 <RadzenDataGrid @ref="_grid"
+                @key="@delays"
                 TItem="TrackLine"
                 Data="@kept"
                 class="rf-data-grid"
@@ -166,16 +170,19 @@
                 }
             </Template>
         </RadzenDataGridColumn>
-        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDelay")" Width="5.5rem" CssClass="rf-project-wrap">
-            <Template Context="line">
-                @if (line.Row?.Kind == ProjectRowKind.Group && Project.IsExternal(line.Row.InputId))
-                {
-                    string rowId = line.Row.Id;
-                    <RadzenNumeric TValue="int" Value="@line.Row.Delay" Disabled="@Disabled" ShowUpDown="false" class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.columnDelay")"
-                                   Change="@((int value) => ChangeRow(rowId, row => row.Delay = value))" />
-                }
-            </Template>
-        </RadzenDataGridColumn>
+        @if (delays)
+        {
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDelay")" Width="5.5rem" CssClass="rf-project-wrap">
+                <Template Context="line">
+                    @if (line.Row?.Kind == ProjectRowKind.Group && Project.IsExternal(line.Row.InputId))
+                    {
+                        string rowId = line.Row.Id;
+                        <RadzenNumeric TValue="int" Value="@line.Row.Delay" Disabled="@Disabled" ShowUpDown="false" class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.columnDelay")"
+                                       Change="@((int value) => ChangeRow(rowId, row => row.Delay = value))" />
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+        }
         <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="10.5rem">
             <Template Context="line">
                 @if (line.Row?.Kind == ProjectRowKind.Video)
@@ -269,6 +276,7 @@
 {
     <div class="rf-project-table-title">@AppText.T("web.toolbox.project.tracksExcluded")</div>
     <RadzenDataGrid TItem="TrackLine"
+                    @key="@delays"
                     Data="@excluded"
                     class="rf-data-grid"
                     AllowAlternatingRows="false"
@@ -301,7 +309,10 @@
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDefault")" Width="5rem" TextAlign="TextAlign.Center" />
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnForced")" Width="3.5rem" TextAlign="TextAlign.Center" />
-            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDelay")" Width="5.5rem" CssClass="rf-project-wrap" />
+            @if (delays)
+            {
+                <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDelay")" Width="5.5rem" CssClass="rf-project-wrap" />
+            }
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="10.5rem">
                 <Template Context="line">@TranslateCell(line)</Template>
             </RadzenDataGridColumn>

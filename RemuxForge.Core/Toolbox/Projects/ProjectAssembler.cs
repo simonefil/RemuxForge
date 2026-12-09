@@ -100,7 +100,17 @@ namespace RemuxForge.Core.Toolbox.Projects
                             return AppText.F("toolbox.project.trackMissing", track.Kind + " " + track.Language, this._project.InputLabel(row.InputId));
                         piece = element.Pieces.Find(item => item.Kind == ProjectPieceKind.SourceAudio && item.RowId == row.Id &&
                             Path.GetFileNameWithoutExtension(item.Path) == row.Id + "-t" + track.Track.Id);
-                        placed.Add((track, piece?.Path ?? file, piece != null ? 0 : track.Track.Id, "", row.Delay));
+                        // Un sottotitolo esterno di testo entra come nel Remux: UTF-8 o con BOM, altrimenti si ferma col motivo
+                        ExternalSubtitle subtitle = new ExternalSubtitle { FilePath = file, Codec = ExternalSubtitle.CodecForExtension(Path.GetExtension(file)) };
+                        try
+                        {
+                            subtitle.Validate();
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                        {
+                            return ex.Message;
+                        }
+                        placed.Add((track, piece?.Path ?? file, piece != null ? 0 : track.Track.Id, subtitle.CommandCharset(), row.Delay));
                     }
                     else if (row.InputId == Project.SOURCE_INPUT_ID || this._project.IsExternal(row.InputId))
                     {
