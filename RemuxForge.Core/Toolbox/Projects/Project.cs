@@ -818,7 +818,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectRowKind Kind { get; set; }
 
         /// <summary>
-        /// Input che fornisce la traccia: il Source, una Lang
+        /// Input che fornisce la traccia: il Source o una Lang
         /// </summary>
         public string InputId { get; set; }
 

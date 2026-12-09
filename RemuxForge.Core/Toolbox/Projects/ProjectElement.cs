@@ -261,7 +261,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectPieceKind Kind { get; set; }
 
         /// <summary>
-        /// Input del pezzo: il Source, una Lang
+        /// Input del pezzo: il Source o una Lang
         /// </summary>
         public string InputId { get; set; } = "";
 

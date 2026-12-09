@@ -247,10 +247,12 @@
     padding-bottom: 0.5rem;
 }
 
-/* «Aggiungi Lang» sulla riga di chip e percorsi, su una riga sola e alto quanto i campi */
-.rf-project .rf-project-add-lang {
-    min-height: var(--rz-input-height);
-    white-space: nowrap;
+/* «Aggiungi Lang» sulla riga del titolo della tabella degli episodi, allineato a destra */
+.rf-project .rf-project-table-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
 }
 
 .rf-project .rf-project-inline {
@@ -347,6 +349,11 @@
     align-items: flex-start;
     gap: 0.125rem;
     width: 100%;
+}
+
+/* Delay e codifica di una traccia sfusa sotto la sua elaborazione */
+.rf-project .rf-project-proc + .rf-project-proc {
+    margin-top: 0.375rem;
 }
 
 .rf-project .rf-project-proc-label {

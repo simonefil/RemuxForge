@@ -160,7 +160,11 @@
                                 <RadzenLabel Text="@AppText.T("web.remux.label.recursive")" Component="ProjectRecursive" />
                             </RemuxFieldComponent>
                         </RadzenPanel>
-                        <div class="rf-project-table-title">@AppText.T("web.toolbox.project.columnEpisodes")</div>
+                        <div class="rf-project-table-head">
+                            <div class="rf-project-table-title">@AppText.T("web.toolbox.project.columnEpisodes")</div>
+                            <RadzenButton Text="@AppText.T("web.toolbox.project.addLang")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                          Disabled="@busy" Click="@Orchestrator.AddLang" />
+                        </div>
                         @* La griglia aggiunge in coda le colonne nuove: cambiando le Lang si ricrea, per tenerle nel loro ordine *@
                         <RadzenDataGrid TItem="SourceLine"
                                         @key="@string.Join("|", project.Langs.Select(lang => lang.Id))"
@@ -290,15 +294,6 @@
                                         </Template>
                                     </RadzenDataGridColumn>
                                 }
-                                <RadzenDataGridColumn TItem="SourceLine" Width="11rem" TextAlign="TextAlign.Right">
-                                    <Template Context="line">
-                                        @if (line.Element == null)
-                                        {
-                                            <RadzenButton Text="@AppText.T("web.toolbox.project.addLang")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
-                                                          class="rf-project-add-lang" Disabled="@busy" Click="@Orchestrator.AddLang" />
-                                        }
-                                    </Template>
-                                </RadzenDataGridColumn>
                             </Columns>
                         </RadzenDataGrid>
                     </section>

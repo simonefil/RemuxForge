@@ -79,7 +79,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     /// Gruppo di tracce di un input del Project: la chiave è quella di CreateGroupKey, i membri hanno come chiave l'identificativo
     /// dell'episodio
     /// </summary>
-    /// <param name="InputId">Input che fornisce le tracce: il Source, una Lang</param>
+    /// <param name="InputId">Input che fornisce le tracce: il Source o una Lang</param>
     /// <param name="Group">Tracce con le stesse caratteristiche negli episodi inclusi</param>
     public sealed record ProjectTrackGroup(string InputId, RemuxTrackGroup Group)
     {
@@ -90,8 +90,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         {
             get
             {
-                TrackExtractionFormat format = TrackExtractionFormat.FromMatroskaCodecId(this.Group.Members[0].Track.CodecId);
-                return this.Group.Type == "subtitles" && format != null && TranslationFilePreparer.TryGetFormat(format.Extension, out _);
+                TrackInfo track = this.Group.Members[0].Track;
+                TrackExtractionFormat format = TrackExtractionFormat.FromMatroskaCodecId(track.CodecId);
+                // Un sottotitolo sfuso letto da mkvmerge non ha codec ID: vale il nome del codec
+                bool text = format != null ? TranslationFilePreparer.TryGetFormat(format.Extension, out _) : new ExternalSubtitle { Codec = track.Codec ?? "" }.IsText;
+                return this.Group.Type == "subtitles" && text;
             }
         }
     }
