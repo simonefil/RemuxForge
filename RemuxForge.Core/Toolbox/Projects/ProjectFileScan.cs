@@ -4,13 +4,15 @@ using RemuxForge.Core.Pipeline;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 
 namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
-    /// Lettura dei file di un Project: gli episodi Source e il file che il pattern abbina in ogni Lang, con lo scanner del remux. La
-    /// fusione negli episodi del Project conserva identità, inclusione e abbinamenti scelti a mano
+    /// Lettura dei file di un Project: gli episodi Source e il file che il pattern abbina in ogni Lang, con lo scanner del remux, e in
+    /// ogni ingresso di tracce esterne. La fusione negli episodi del Project conserva identità, inclusione, abbinamenti scelti a mano ed
+    /// esclusioni da un ingresso di tracce esterne
     /// </summary>
     public sealed class ProjectFileScan
     {
@@ -30,7 +32,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
-        /// Legge i file Source e, per ogni Lang, il file abbinato dal pattern a ogni episodio
+        /// Legge i file Source e, per ogni Lang e ogni ingresso di tracce esterne, il file abbinato dal pattern a ogni episodio. Come per le
+        /// Lang, due file dello stesso episodio in un ingresso di tracce esterne sono un conflitto e l'episodio resta senza abbinamento
         /// </summary>
         /// <param name="project">Project con Source, Lang, pattern e ricorsione</param>
         /// <param name="cancellationToken">Token di annullamento</param>
@@ -58,27 +61,46 @@ namespace RemuxForge.Core.Toolbox.Projects
                     if (bySource.TryGetValue(record.SourceFilePath, out ProjectScannedEpisode episode) && record.Status == FileStatus.Pending)
                         episode.LangPaths[lang.Id] = record.LangFilePath ?? "";
                 }
-                scan.LangFiles[lang.Id] = ListLangFiles(lang, project.Recursive);
+                scan.LangFiles[lang.Id] = ListFiles(lang.Path, project.Recursive, MediaContainerFormats.Extensions);
+            }
+
+            bool sourceFile = File.Exists(project.SourcePath);
+            foreach (ProjectExternal external in project.Externals)
+            {
+                List<string> files = ListFiles(external.Path, project.Recursive, ProjectExternal.Extensions);
+                scan.LangFiles[external.Id] = files;
+                foreach (ProjectScannedEpisode episode in scan.Episodes)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    // Un Source a file singolo prende l'unico file; gli altri il file dello stesso episodio, se è uno solo
+                    List<string> candidates = sourceFile ? files : files.FindAll(file => episode.EpisodeId.Length > 0 &&
+                        string.Equals(PipelineFileScanner.GetEpisodeIdentifier(Path.GetFileName(file), project.MatchPattern), episode.EpisodeId, StringComparison.Ordinal));
+                    if (candidates.Count == 1)
+                        episode.LangPaths[external.Id] = candidates[0];
+                }
             }
 
             return scan;
         }
 
         /// <summary>
-        /// File di una Lang fra cui scegliere l'abbinamento a mano, per nome; un file Lang singolo è l'unica scelta
+        /// File di una Lang o di un ingresso di tracce esterne fra cui scegliere l'abbinamento a mano, per nome; un file singolo è l'unica
+        /// scelta
         /// </summary>
-        /// <param name="lang">Lang</param>
+        /// <param name="path">File o cartella dell'input</param>
         /// <param name="recursive">Cerca anche nelle sottocartelle</param>
+        /// <param name="extensions">Estensioni accettate</param>
         /// <returns>Percorsi, vuoto se il percorso non si legge</returns>
-        public static List<string> ListLangFiles(ProjectLang lang, bool recursive)
+        public static List<string> ListFiles(string path, bool recursive, IReadOnlyCollection<string> extensions)
         {
             List<string> files = new List<string>();
             try
             {
-                if (File.Exists(lang.Path))
-                    files.Add(lang.Path);
-                else if (Directory.Exists(lang.Path))
-                    files.AddRange(MediaContainerFormats.EnumerateSupported(lang.Path, recursive));
+                if (File.Exists(path))
+                    files.Add(path);
+                else if (Directory.Exists(path))
+                    files.AddRange(Directory.GetFiles(path, "*", recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)
+                        .Where(file => extensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)));
             }
             catch (Exception ex)
             {
@@ -92,9 +114,10 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Fonde la lettura negli episodi del Project. Un episodio già presente conserva identificativo, stato e lavoro; un abbinamento
-        /// scelto a mano resta finché il suo file esiste. Un episodio nuovo è incluso se almeno una Lang lo abbina, o se il Project non ha
-        /// Lang. Un episodio già presente entra quando una Lang comincia ad abbinarlo ed esce quando nessuna Lang lo abbina più. Le Lang
-        /// valgono tutte insieme, in qualunque ordine. Gli episodi senza più il file Source escono dal Project
+        /// scelto a mano resta finché il suo file esiste, l'esclusione da un ingresso di tracce esterne resta finché non si abbina a mano. Un
+        /// episodio nuovo è incluso se almeno una Lang lo abbina, o se il Project non ha Lang. Un episodio già presente entra quando una Lang
+        /// comincia ad abbinarlo ed esce quando nessuna Lang lo abbina più; le tracce esterne non cambiano l'inclusione. Le Lang valgono
+        /// tutte insieme, in qualunque ordine. Gli episodi senza più il file Source escono dal Project
         /// </summary>
         /// <param name="project">Project da aggiornare</param>
         public void MergeInto(Project project)
@@ -132,6 +155,14 @@ namespace RemuxForge.Core.Toolbox.Projects
                 }
 
                 bool anyMatched = matches.Exists(match => match.LangPath.Length > 0);
+                foreach (ProjectExternal external in project.Externals)
+                {
+                    ProjectLangMatch old = element.MatchOf(external.Id);
+                    if (old != null && (old.Excluded || (old.Manual && File.Exists(old.LangPath))))
+                        matches.Add(new ProjectLangMatch { LangId = external.Id, LangPath = old.LangPath, Manual = old.Manual, Excluded = old.Excluded });
+                    else
+                        matches.Add(new ProjectLangMatch { LangId = external.Id, LangPath = episode.LangPaths.GetValueOrDefault(external.Id, ""), Manual = false });
+                }
                 if (!known)
                     element.Included = project.Langs.Count == 0 || anyMatched;
                 else if (appeared)
@@ -160,7 +191,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public List<ProjectScannedEpisode> Episodes { get; }
 
         /// <summary>
-        /// File di ogni Lang fra cui scegliere l'abbinamento a mano, per identificativo della Lang
+        /// File di ogni Lang e di ogni ingresso di tracce esterne fra cui scegliere l'abbinamento a mano, per identificativo dell'input
         /// </summary>
         public Dictionary<string, List<string>> LangFiles { get; }
 
@@ -168,7 +199,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Episodio Source letto dal disco con il file abbinato dal pattern in ogni Lang
+    /// Episodio Source letto dal disco con il file abbinato dal pattern in ogni Lang e in ogni ingresso di tracce esterne
     /// </summary>
     public sealed class ProjectScannedEpisode
     {
@@ -201,7 +232,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string EpisodeId { get; }
 
         /// <summary>
-        /// File abbinato in ogni Lang, per identificativo della Lang; manca per una Lang senza abbinamento
+        /// File abbinato in ogni input, per identificativo della Lang o dell'ingresso di tracce esterne; manca per un input senza
+        /// abbinamento
         /// </summary>
         public Dictionary<string, string> LangPaths { get; }
 

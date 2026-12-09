@@ -33,7 +33,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
-        /// File di episodi: il Source e i file abbinati di ogni Lang
+        /// File di episodi: il Source e i file abbinati di ogni Lang e di ogni ingresso di tracce esterne
         /// </summary>
         /// <param name="elements">Episodi</param>
         /// <returns>Percorsi distinti, nell'ordine degli episodi</returns>
@@ -79,7 +79,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     /// Gruppo di tracce di un input del Project: la chiave è quella di CreateGroupKey, i membri hanno come chiave l'identificativo
     /// dell'episodio
     /// </summary>
-    /// <param name="InputId">Input che fornisce le tracce: il Source o una Lang</param>
+    /// <param name="InputId">Input che fornisce le tracce: il Source, una Lang o un ingresso di tracce esterne</param>
     /// <param name="Group">Tracce con le stesse caratteristiche negli episodi inclusi</param>
     public sealed record ProjectTrackGroup(string InputId, RemuxTrackGroup Group)
     {
@@ -97,8 +97,8 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Inventario delle tracce degli episodi inclusi: gruppi di audio e sottotitoli del Source e di ogni Lang, con gli episodi che
-    /// contengono ciascun gruppo. È completo solo se tutti i file degli episodi inclusi sono stati letti
+    /// Inventario delle tracce degli episodi inclusi: gruppi di audio e sottotitoli del Source, di ogni Lang e di ogni ingresso di tracce
+    /// esterne, con gli episodi che contengono ciascun gruppo. È completo solo se tutti i file degli episodi inclusi sono stati letti
     /// </summary>
     public sealed class ProjectInventory
     {
@@ -152,16 +152,16 @@ namespace RemuxForge.Core.Toolbox.Projects
             List<RemuxTrackMember> sourceMembers = included.SelectMany(element => reading.Files[element.SourcePath].Tracks
                 .Select(track => new RemuxTrackMember(element.Id, RemuxTrackSide.Source, track))).ToList();
             groups.AddRange(RemuxConfigurationPreviewService.BuildGroups(sourceMembers, included.Count).Select(group => new ProjectTrackGroup(Project.SOURCE_INPUT_ID, group)));
-            foreach (ProjectLang lang in project.Langs)
+            foreach (string inputId in project.Langs.Select(lang => lang.Id).Concat(project.Externals.Select(external => external.Id)))
             {
                 List<RemuxTrackMember> langMembers = new List<RemuxTrackMember>();
                 foreach (ProjectElement element in included)
                 {
-                    ProjectLangMatch match = element.MatchOf(lang.Id);
+                    ProjectLangMatch match = element.MatchOf(inputId);
                     if (match != null && match.LangPath.Length > 0)
                         langMembers.AddRange(reading.Files[match.LangPath].Tracks.Select(track => new RemuxTrackMember(element.Id, RemuxTrackSide.Lang, track)));
                 }
-                groups.AddRange(RemuxConfigurationPreviewService.BuildGroups(langMembers, included.Count).Select(group => new ProjectTrackGroup(lang.Id, group)));
+                groups.AddRange(RemuxConfigurationPreviewService.BuildGroups(langMembers, included.Count).Select(group => new ProjectTrackGroup(inputId, group)));
             }
 
             foreach (ProjectElement element in included)
@@ -200,7 +200,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Proprietà
 
         /// <summary>
-        /// Gruppi del Source, poi di ogni Lang nell'ordine del Project
+        /// Gruppi del Source, poi di ogni Lang e di ogni ingresso di tracce esterne nell'ordine del Project
         /// </summary>
         public List<ProjectTrackGroup> Groups { get; }
 

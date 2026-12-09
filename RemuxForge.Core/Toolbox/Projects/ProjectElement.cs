@@ -78,7 +78,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>Capitoli di una Lang allineati al Source</summary>
         Chapters,
 
-        /// <summary>Audio Source convertito di una riga</summary>
+        /// <summary>Audio convertito di una riga del Source o di un ingresso di tracce esterne</summary>
         SourceAudio,
 
         /// <summary>Sottotitolo estratto da tradurre di una riga</summary>
@@ -131,7 +131,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public bool Included { get; set; }
 
         /// <summary>
-        /// File abbinato di ogni Lang
+        /// File abbinato di ogni Lang e di ogni ingresso di tracce esterne
         /// </summary>
         public List<ProjectLangMatch> Matches { get; set; } = new List<ProjectLangMatch>();
 
@@ -160,10 +160,10 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
-        /// Abbinamento dell'episodio con una Lang
+        /// Abbinamento dell'episodio con una Lang o un ingresso di tracce esterne
         /// </summary>
-        /// <param name="langId">Lang</param>
-        /// <returns>Abbinamento, null se la Lang non è mai stata abbinata</returns>
+        /// <param name="langId">Lang o ingresso di tracce esterne</param>
+        /// <returns>Abbinamento, null se l'input non è mai stato abbinato</returns>
         public ProjectLangMatch MatchOf(string langId)
         {
             return this.Matches.Find(match => match.LangId == langId);
@@ -219,19 +219,19 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// File di una Lang abbinato a un episodio
+    /// File di una Lang o di un ingresso di tracce esterne abbinato a un episodio
     /// </summary>
     public class ProjectLangMatch
     {
         #region Proprietà
 
         /// <summary>
-        /// Lang
+        /// Lang o ingresso di tracce esterne
         /// </summary>
         public string LangId { get; set; } = "";
 
         /// <summary>
-        /// File Lang, vuoto senza abbinamento
+        /// File abbinato, vuoto senza abbinamento
         /// </summary>
         public string LangPath { get; set; } = "";
 
@@ -239,6 +239,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Abbinamento scelto dall'utente: una rilettura dei file lo conserva finché il file esiste
         /// </summary>
         public bool Manual { get; set; }
+
+        /// <summary>
+        /// Episodio escluso dall'ingresso di tracce esterne: prosegue senza quelle tracce finché non gli si abbina a mano un file
+        /// </summary>
+        public bool Excluded { get; set; }
 
         #endregion
     }
@@ -256,7 +261,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectPieceKind Kind { get; set; }
 
         /// <summary>
-        /// Input del pezzo: il Source o una Lang
+        /// Input del pezzo: il Source, una Lang o un ingresso di tracce esterne
         /// </summary>
         public string InputId { get; set; } = "";
 

@@ -252,8 +252,14 @@ namespace RemuxForge.Core.Toolbox.Projects
                         element.SetState(ProjectStepKind.Synchronization, lang.Id, missing ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
                             missing ? AppText.T("toolbox.project.missingLang") : "");
                     }
-                    if (this.SourceTracksOf(element).Count > 0)
+                    if (this.InputTracksOf(element, Project.SOURCE_INPUT_ID).Count > 0)
                         element.SetState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID, ProjectStepStatus.Pending, "");
+                    foreach (ProjectExternal external in this.ExternalsOf(element))
+                    {
+                        bool missing = element.MatchOf(external.Id) is not { LangPath.Length: > 0 };
+                        element.SetState(ProjectStepKind.Pieces, external.Id, missing ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
+                            missing ? AppText.T("toolbox.project.missingExternal") : "");
+                    }
                     element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Pending, "");
                     foreach (ProjectStepKind step in this.FinishingSteps())
                         element.SetState(step, "", ProjectStepStatus.Pending, "");
@@ -382,9 +388,9 @@ namespace RemuxForge.Core.Toolbox.Projects
                     if ((valid || done) && !HeldForTranslation(element, lang.Id))
                         this.WriteLangPieces(lang, element, cancellationToken);
                 }
-                if (this.SourceTracksOf(element).Count > 0 &&
-                    element.StateOf(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID).Status is ProjectStepStatus.Error or ProjectStepStatus.Pending or ProjectStepStatus.Superseded)
-                    this.WriteSourcePieces(element, cancellationToken);
+                foreach (string inputId in this.ConvertedInputsOf(element).Where(inputId =>
+                    element.StateOf(ProjectStepKind.Pieces, inputId).Status is ProjectStepStatus.Error or ProjectStepStatus.Pending or ProjectStepStatus.Superseded))
+                    this.WriteInputPieces(element, inputId, cancellationToken);
                 this.AssembleAndFinish(cancellationToken);
                 this.Finish(this.IdleRunState(), false);
             }
@@ -725,7 +731,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                     bool changed = false;
                     List<ProjectResultRow> rows = translations.Where(row => this.TranslationTrackOf(element, row) != null).ToList();
                     List<ProjectLang> langs = this.LangsOf(element);
-                    List<string> sourceRows = this.SourceTracksOf(element).Select(item => item.Row.Id).Distinct().ToList();
+                    List<string> sourceRows = this.InputTracksOf(element, Project.SOURCE_INPUT_ID).Select(item => item.Row.Id).Distinct().ToList();
+                    List<ProjectExternal> externals = this.ExternalsOf(element);
 
                     // Il lavoro a mano e la sincronizzazione in memoria valgono per il file Lang su cui sono stati fatti: con un altro file
                     // il lavoro a mano si azzera, come al primo avvio, e la sincronizzazione si rifà
@@ -742,7 +749,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                     {
                         ProjectStepKind.Extraction or ProjectStepKind.Translation => rows.Exists(row => row.Id == state.RowId && row.InputId == state.InputId),
                         ProjectStepKind.Synchronization => langs.Exists(lang => lang.Id == state.InputId),
-                        ProjectStepKind.Pieces => state.InputId == Project.SOURCE_INPUT_ID ? sourceRows.Count > 0 : langs.Exists(lang => lang.Id == state.InputId),
+                        ProjectStepKind.Pieces => state.InputId == Project.SOURCE_INPUT_ID ? sourceRows.Count > 0 :
+                            langs.Exists(lang => lang.Id == state.InputId) || externals.Exists(external => external.Id == state.InputId),
                         ProjectStepKind.Assembly => true,
                         _ => finishing.Contains(state.Step)
                     })) > 0;
@@ -750,7 +758,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     {
                         ProjectPieceKind.Extracted or ProjectPieceKind.Translated => element.FindState(ProjectStepKind.Translation, piece.InputId, piece.RowId) == null,
                         ProjectPieceKind.LangMedia or ProjectPieceKind.Chapters => element.FindState(ProjectStepKind.Synchronization, piece.InputId) == null,
-                        ProjectPieceKind.SourceAudio => sourceRows.Count == 0,
+                        ProjectPieceKind.SourceAudio => piece.InputId == Project.SOURCE_INPUT_ID ? sourceRows.Count == 0 : !externals.Exists(external => external.Id == piece.InputId),
                         _ => false
                     }) > 0;
 
@@ -760,6 +768,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                         (ProjectStepKind.Extraction, row.InputId, row.Id), (ProjectStepKind.Translation, row.InputId, row.Id)
                     }).Concat(langs.Select(lang => (ProjectStepKind.Synchronization, lang.Id, "")))
                         .Concat(sourceRows.Count > 0 ? new[] { (ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID, "") } : Array.Empty<(ProjectStepKind, string, string)>())
+                        .Concat(externals.Select(external => (ProjectStepKind.Pieces, external.Id, "")))
                         .Append((ProjectStepKind.Assembly, "", "")).Concat(finishing.Select(step => (step, "", "")))
                         .Where(item => element.FindState(item.Item1, item.Item2, item.Item3) == null).ToList();
                     foreach ((ProjectStepKind step, string inputId, string rowId) in added)
@@ -774,25 +783,27 @@ namespace RemuxForge.Core.Toolbox.Projects
                     foreach (ProjectStepState state in element.States.ToList())
                     {
                         string current = this.FingerprintOf(element, state.Step, state.InputId, state.RowId);
-                        bool missing = state.Step == ProjectStepKind.Synchronization && element.MatchOf(state.InputId) is not { LangPath.Length: > 0 };
+                        bool external = state.Step == ProjectStepKind.Pieces && this._project.IsExternal(state.InputId);
+                        bool missing = (state.Step == ProjectStepKind.Synchronization || external) && element.MatchOf(state.InputId) is not { LangPath.Length: > 0 };
                         bool started = state.Status != ProjectStepStatus.Pending || (state.Step == ProjectStepKind.Translation &&
                             this._project.Rows.Find(row => row.Id == state.RowId)?.Translation?.TaskId.Length > 0);
                         bool same = state.Fingerprint == current || (state.Step == ProjectStepKind.Pieces && state.Fingerprint == current + CHAPTERS_MARK);
                         if (missing && (state.Status != ProjectStepStatus.WaitingForUser || !same))
                         {
-                            // Il file Lang tolto ferma l'episodio finché non se ne abbina un altro
+                            // Il file Lang o esterno tolto ferma l'episodio finché non se ne abbina un altro, o finché non lo si esclude
+                            // dall'ingresso di tracce esterne
                             this.SupersedeFrom(element, state);
-                            element.SetState(state.Step, state.InputId, ProjectStepStatus.WaitingForUser, AppText.T("toolbox.project.missingLang"));
+                            element.SetState(state.Step, state.InputId, ProjectStepStatus.WaitingForUser, AppText.T(external ? "toolbox.project.missingExternal" : "toolbox.project.missingLang"));
                             state.Fingerprint = current;
                             changed = true;
                         }
                         else if (!missing && started && !same && state.Fingerprint.Length > 0)
                         {
-                            // Dei pezzi del Source si rifanno solo quelli delle righe cambiate
-                            if (state.Step == ProjectStepKind.Pieces && state.InputId == Project.SOURCE_INPUT_ID)
+                            // Dei pezzi del Source e di un ingresso di tracce esterne si rifanno solo quelli delle righe cambiate
+                            if (state.Step == ProjectStepKind.Pieces && (state.InputId == Project.SOURCE_INPUT_ID || external))
                             {
                                 List<string> unchanged = state.Fingerprint.Split(';').Intersect(current.Split(';')).ToList();
-                                foreach (ProjectPiece piece in element.Pieces.Where(piece => piece.Kind == ProjectPieceKind.SourceAudio &&
+                                foreach (ProjectPiece piece in element.Pieces.Where(piece => piece.Kind == ProjectPieceKind.SourceAudio && piece.InputId == state.InputId &&
                                     !unchanged.Exists(part => part.StartsWith(piece.RowId + "=", StringComparison.Ordinal))))
                                     piece.State = ProjectPieceState.Superseded;
                             }
@@ -827,7 +838,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public List<ProjectLang> LangsOf(ProjectElement element)
         {
             List<ProjectLang> result = new List<ProjectLang>();
-            foreach (ProjectLang lang in this._project.Langs.Where(item => this.HasResultRows(item)))
+            foreach (ProjectLang lang in this._project.Langs.Where(item => this.HasResultRows(item.Id)))
             {
                 ProjectLangMatch match = element.MatchOf(lang.Id);
                 if (match == null || match.LangPath.Length == 0 || this.SelectionOf(element, lang, match.LangPath).IsProcessable)
@@ -913,7 +924,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Cartella dei pezzi di un input di un episodio
         /// </summary>
         /// <param name="elementId">Episodio</param>
-        /// <param name="inputId">Source o Lang</param>
+        /// <param name="inputId">Source, Lang o ingresso di tracce esterne</param>
         /// <returns>Percorso completo</returns>
         private string WorkFolder(string elementId, string inputId)
         {
@@ -1094,10 +1105,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                     else
                         rewrite.AddRange(this.TranslateAndExport(row, cancellationToken));
                 }
-                // Un tradotto del Source corretto entra nel file risultato con un nuovo Assemblaggio
+                // Un tradotto del Source o di tracce esterne corretto entra nel file risultato con un nuovo Assemblaggio
                 lock (this._lock)
                 {
-                    foreach ((ProjectElement element, string _) in rewrite.Where(item => item.InputId == Project.SOURCE_INPUT_ID))
+                    foreach ((ProjectElement element, string _) in rewrite.Where(item => item.InputId == Project.SOURCE_INPUT_ID || this._project.IsExternal(item.InputId)))
                         this.SupersedeResult(element);
                 }
                 foreach (ProjectLang lang in this.PreparedLangs())
@@ -1123,9 +1134,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                         this._log(AppText.F("toolbox.project.piecesDone", this._project.LangLabel(lang), ready.Count - failed, failed));
                     }
                 }
-                foreach (ProjectElement element in this._project.Elements.Where(item => item.Included && !IsExcluded(item) && this.SourceTracksOf(item).Count > 0 &&
-                    item.StateOf(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID).Status is ProjectStepStatus.Pending or ProjectStepStatus.Superseded).ToList())
-                    this.WriteSourcePieces(element, cancellationToken);
+                foreach ((ProjectElement element, string inputId) in this._project.Elements.Where(item => item.Included && !IsExcluded(item))
+                    .SelectMany(item => this.ConvertedInputsOf(item).Select(inputId => (item, inputId)))
+                    .Where(item => item.item.StateOf(ProjectStepKind.Pieces, item.inputId).Status is ProjectStepStatus.Pending or ProjectStepStatus.Superseded).ToList())
+                    this.WriteInputPieces(element, inputId, cancellationToken);
                 this.AssembleAndFinish(cancellationToken);
 
                 this.Finish(this.IdleRunState(), true);
@@ -1305,7 +1317,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     settings = new TranslationTaskSettings
                     {
                         Name = row.Translation.Name,
-                        SourceLanguage = this.Inventory.GroupOf(origin).Group.Language,
+                        SourceLanguage = origin.Language.Length > 0 ? origin.Language : this.Inventory.GroupOf(origin).Group.Language,
                         TargetLanguage = row.Language,
                         Context = this._project.AiContext,
                         ReviewMode = row.Translation.ReviewMode,
@@ -1627,16 +1639,17 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Righe «converti» del Source con le tracce dell'episodio
+        /// Righe «converti» del Source o di un ingresso di tracce esterne con le tracce dell'episodio
         /// </summary>
         /// <param name="element">Episodio</param>
+        /// <param name="inputId">Source o ingresso di tracce esterne</param>
         /// <returns>Riga e traccia, nell'ordine della tabella</returns>
-        private List<(ProjectResultRow Row, TrackInfo Track)> SourceTracksOf(ProjectElement element)
+        private List<(ProjectResultRow Row, TrackInfo Track)> InputTracksOf(ProjectElement element, string inputId)
         {
             List<(ProjectResultRow, TrackInfo)> result = new List<(ProjectResultRow, TrackInfo)>();
             if (this.Inventory == null)
                 return result;
-            foreach (ProjectResultRow row in this._project.Rows.Where(item => item.Kind == ProjectRowKind.Group && item.Kept && item.InputId == Project.SOURCE_INPUT_ID &&
+            foreach (ProjectResultRow row in this._project.Rows.Where(item => item.Kind == ProjectRowKind.Group && item.Kept && item.InputId == inputId &&
                 item.Conversion != null))
             {
                 ProjectTrackGroup group = this.Inventory.GroupOf(row);
@@ -1648,6 +1661,29 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
+        /// Ingressi di tracce esterne di un episodio: quelli con una riga tenuta o una riga «traduci» nella tabella, da cui l'episodio non è
+        /// stato escluso; uno senza file abbinato aspetta l'utente
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <returns>Ingressi nell'ordine del Project</returns>
+        private List<ProjectExternal> ExternalsOf(ProjectElement element)
+        {
+            return this._project.Externals.Where(external => this.HasResultRows(external.Id) && element.MatchOf(external.Id)?.Excluded != true).ToList();
+        }
+
+        /// <summary>
+        /// Input i cui pezzi sono l'audio convertito: il Source con una riga «converti», ogni ingresso di tracce esterne dell'episodio
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <returns>Input nell'ordine del Project</returns>
+        private List<string> ConvertedInputsOf(ProjectElement element)
+        {
+            List<string> inputs = this.InputTracksOf(element, Project.SOURCE_INPUT_ID).Count > 0 ? new List<string> { Project.SOURCE_INPUT_ID } : new List<string>();
+            inputs.AddRange(this.ExternalsOf(element).Select(external => external.Id));
+            return inputs;
+        }
+
+        /// <summary>
         /// Lang con almeno una riga tenuta o una riga «traduci» nella tabella, o con la riga Capitoli che punta a lei
         /// </summary>
         /// <returns>Lang nell'ordine del Project</returns>
@@ -1655,19 +1691,20 @@ namespace RemuxForge.Core.Toolbox.Projects
         {
             lock (this._lock)
             {
-                return this._project.Langs.Where(lang => this.HasResultRows(lang)).ToList();
+                return this._project.Langs.Where(lang => this.HasResultRows(lang.Id)).ToList();
             }
         }
 
         /// <summary>
-        /// True se una Lang dà qualcosa al risultato: una riga tenuta, il tradotto di una riga «traduci» o i capitoli della riga Capitoli
+        /// True se una Lang o un ingresso di tracce esterne dà qualcosa al risultato: una riga tenuta, il tradotto di una riga «traduci» o
+        /// i capitoli della riga Capitoli
         /// </summary>
-        /// <param name="lang">Lang</param>
-        /// <returns>True con una riga tenuta o «traduci» della Lang, o con la riga Capitoli che punta a lei</returns>
-        private bool HasResultRows(ProjectLang lang)
+        /// <param name="inputId">Lang o ingresso di tracce esterne</param>
+        /// <returns>True con una riga tenuta o «traduci» dell'input, o con la riga Capitoli che punta a lui</returns>
+        private bool HasResultRows(string inputId)
         {
-            return this._project.ChaptersInputId == lang.Id ||
-                this._project.Rows.Exists(row => row.InputId == lang.Id && ((row.Kind == ProjectRowKind.Group && row.Kept) || (row.Kind == ProjectRowKind.Translation && row.Translation != null)));
+            return this._project.ChaptersInputId == inputId ||
+                this._project.Rows.Exists(row => row.InputId == inputId && ((row.Kind == ProjectRowKind.Group && row.Kept) || (row.Kind == ProjectRowKind.Translation && row.Translation != null)));
         }
 
         /// <summary>
@@ -1911,24 +1948,28 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Scrive l'audio del Source convertito delle righe «converti» che non hanno il pezzo valido: un file per traccia dell'episodio,
-        /// nel formato della sua riga. I pezzi delle altre righe restano. Una traccia già nel formato chiesto, senza nulla da cambiare,
-        /// resta nel Source senza pezzo
+        /// Scrive l'audio convertito del Source o di un ingresso di tracce esterne per le righe «converti» che non hanno il pezzo valido:
+        /// un file per traccia dell'episodio, nel formato della sua riga. I pezzi delle altre righe restano. Una traccia già nel formato
+        /// chiesto, senza nulla da cambiare, resta nel suo file senza pezzo; un ingresso di tracce esterne senza righe «converti» è subito
+        /// pronto
         /// </summary>
         /// <param name="element">Episodio</param>
+        /// <param name="inputId">Source o ingresso di tracce esterne</param>
         /// <param name="cancellationToken">Stop dell'utente</param>
-        private void WriteSourcePieces(ProjectElement element, CancellationToken cancellationToken)
+        private void WriteInputPieces(ProjectElement element, string inputId, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             List<(ProjectResultRow Row, TrackInfo Track)> tracks;
             HashSet<string> kept;
-            string folder = this.WorkFolder(element.Id, Project.SOURCE_INPUT_ID);
+            string inputPath;
+            string folder = this.WorkFolder(element.Id, inputId);
             lock (this._lock)
             {
-                element.Pieces.RemoveAll(piece => piece.Kind == ProjectPieceKind.SourceAudio && piece.State != ProjectPieceState.Valid);
-                kept = element.Pieces.Where(piece => piece.Kind == ProjectPieceKind.SourceAudio).Select(piece => piece.Path).ToHashSet(StringComparer.Ordinal);
-                tracks = this.SourceTracksOf(element).Where(item => !element.Pieces.Exists(piece => piece.Kind == ProjectPieceKind.SourceAudio && piece.RowId == item.Row.Id)).ToList();
-                this.SetRunning(element, ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID);
+                element.Pieces.RemoveAll(piece => piece.Kind == ProjectPieceKind.SourceAudio && piece.InputId == inputId && piece.State != ProjectPieceState.Valid);
+                kept = element.Pieces.Where(piece => piece.Kind == ProjectPieceKind.SourceAudio && piece.InputId == inputId).Select(piece => piece.Path).ToHashSet(StringComparer.Ordinal);
+                tracks = this.InputTracksOf(element, inputId).Where(item => !element.Pieces.Exists(piece => piece.Kind == ProjectPieceKind.SourceAudio && piece.RowId == item.Row.Id)).ToList();
+                inputPath = inputId == Project.SOURCE_INPUT_ID ? element.SourcePath : element.MatchOf(inputId)?.LangPath ?? "";
+                this.SetRunning(element, ProjectStepKind.Pieces, inputId);
             }
             this._changed();
             // Nella cartella restano solo i pezzi validi
@@ -1938,8 +1979,8 @@ namespace RemuxForge.Core.Toolbox.Projects
 
             FileProcessingRecord record = new FileProcessingRecord
             {
-                SourceFilePath = element.SourcePath,
-                SourceFileName = Path.GetFileName(element.SourcePath),
+                SourceFilePath = inputPath,
+                SourceFileName = Path.GetFileName(inputPath),
                 EpisodeId = element.EpisodeId
             };
             Options options = new Options();
@@ -2013,14 +2054,14 @@ namespace RemuxForge.Core.Toolbox.Projects
             lock (this._lock)
             {
                 if (stopped)
-                    element.SetState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID, ProjectStepStatus.Pending, "");
+                    element.SetState(ProjectStepKind.Pieces, inputId, ProjectStepStatus.Pending, "");
                 else if (error.Length > 0)
-                    element.SetState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID, ProjectStepStatus.Error, error);
+                    element.SetState(ProjectStepKind.Pieces, inputId, ProjectStepStatus.Error, error);
                 else
                 {
                     foreach ((string rowId, string path) in written)
-                        AddPiece(element, ProjectPieceKind.SourceAudio, Project.SOURCE_INPUT_ID, rowId, path);
-                    element.SetState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID, ProjectStepStatus.Done, "");
+                        AddPiece(element, ProjectPieceKind.SourceAudio, inputId, rowId, path);
+                    element.SetState(ProjectStepKind.Pieces, inputId, ProjectStepStatus.Done, "");
                     this.SupersedeResult(element);
                 }
             }
@@ -2045,8 +2086,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                 ready = this._project.Elements.Where(element => element.Included && !IsExcluded(element) &&
                     element.FindState(ProjectStepKind.Assembly, "")?.Status is ProjectStepStatus.Pending or ProjectStepStatus.Superseded &&
                     this.LangsOf(element).All(lang => element.FindState(ProjectStepKind.Pieces, lang.Id)?.Status == ProjectStepStatus.Done) &&
-                    (this.SourceTracksOf(element).Count == 0 || element.FindState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID)?.Status == ProjectStepStatus.Done) &&
-                    !HeldForTranslation(element, Project.SOURCE_INPUT_ID)).ToList();
+                    this.ConvertedInputsOf(element).All(inputId => element.FindState(ProjectStepKind.Pieces, inputId)?.Status == ProjectStepStatus.Done) &&
+                    !HeldForTranslation(element, Project.SOURCE_INPUT_ID) && this.ExternalsOf(element).All(external => !HeldForTranslation(element, external.Id))).ToList();
             }
 
             int failed = 0;
@@ -2332,14 +2373,20 @@ namespace RemuxForge.Core.Toolbox.Projects
                         SourceAudio = selection?.SourceAudioIds.OrderBy(id => id)
                     });
                 }
-                case ProjectStepKind.Pieces when inputId == Project.SOURCE_INPUT_ID:
-                    return string.Join(";", this.SourceTracksOf(element).GroupBy(item => item.Row).Select(group => group.Key.Id + "=" + Fingerprint(new
+                case ProjectStepKind.Pieces when inputId == Project.SOURCE_INPUT_ID || this._project.IsExternal(inputId):
+                {
+                    // Un ingresso di tracce esterne guarda anche il file abbinato, che senza righe «converti» è il suo unico ingresso
+                    string inputPath = inputId == Project.SOURCE_INPUT_ID ? element.SourcePath : element.MatchOf(inputId)?.LangPath ?? "";
+                    string file = inputId == Project.SOURCE_INPUT_ID ? "" : Fingerprint(inputPath);
+                    IEnumerable<string> parts = this.InputTracksOf(element, inputId).GroupBy(item => item.Row).Select(group => group.Key.Id + "=" + Fingerprint(new
                     {
                         element.SourcePath,
                         element.EpisodeId,
                         Tracks = group.Select(item => item.Track.Id),
                         group.Key.Conversion
-                    })));
+                    }) + file);
+                    return string.Join(";", inputId == Project.SOURCE_INPUT_ID ? parts : parts.Append("file=" + file));
+                }
                 case ProjectStepKind.Pieces:
                     return Fingerprint(this.TranslationRows().Where(item => item.InputId == inputId && this.TranslationTrackOf(element, item) != null)
                         .Select(item => item.Id).OrderBy(id => id, StringComparer.Ordinal)) + (this._project.ChaptersInputId == inputId ? CHAPTERS_MARK : "");
@@ -2363,7 +2410,13 @@ namespace RemuxForge.Core.Toolbox.Projects
                         this._project.ChaptersInputId,
                         this._project.Reencode,
                         Profile = this._project.Reencode ? this._project.EncodingProfileName : ""
-                    });
+                    }) + string.Concat(file?.Tracks.Where(track => this._project.IsExternal(track.Row.InputId)).Select(track => ";" + Fingerprint(new
+                    {
+                        track.Row.Id,
+                        // Il delay di un tradotto è quello del gruppo esterno tradotto
+                        Delay = track.Row.Kind == ProjectRowKind.Translation ? this._project.Rows.Find(item => item.Id == track.Row.TranslatedRowId)?.Delay : track.Row.Delay,
+                        Input = element.MatchOf(track.Row.InputId)?.LangPath
+                    })) ?? Enumerable.Empty<string>());
                 }
                 default:
                 {

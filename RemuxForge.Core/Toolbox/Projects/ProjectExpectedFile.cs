@@ -17,7 +17,17 @@ namespace RemuxForge.Core.Toolbox.Projects
     /// <param name="Row">Riga della tabella del risultato</param>
     /// <param name="Kind">Tipo: video, audio o subtitles</param>
     /// <param name="Track">Traccia letta da cui nasce</param>
-    public sealed record ProjectExpectedTrack(ProjectResultRow Row, string Kind, TrackInfo Track);
+    public sealed record ProjectExpectedTrack(ProjectResultRow Row, string Kind, TrackInfo Track)
+    {
+        /// <summary>
+        /// Lingua della traccia nel file: quella della riga per un tradotto o un gruppo di tracce esterne che ne ha una, altrimenti
+        /// quella letta
+        /// </summary>
+        public string Language
+        {
+            get { return this.Row.Language.Length > 0 ? this.Row.Language : this.Track.Language ?? ""; }
+        }
+    }
 
     /// <summary>
     /// File che il Project creerà per un episodio incluso: percorso nella destinazione e tracce nell'ordine della tabella del risultato,
@@ -183,7 +193,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 int index = indexes.GetValueOrDefault(expected.Kind) + 1;
                 indexes[expected.Kind] = index;
                 string prefix = expected.Kind == "subtitles" ? "subtitle" : expected.Kind;
-                string language = expected.Row.Kind == ProjectRowKind.Translation ? expected.Row.Language : expected.Track.Language ?? "";
+                string language = expected.Language;
                 MkvMetadataTrackInfo track = new MkvMetadataTrackInfo
                 {
                     TrackKind = expected.Kind,
@@ -246,7 +256,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     Format = format,
                     CodecId = codecId,
                     // La lingua come la normalizza la lettura di MediaInfo: fre e fra sono la stessa
-                    Language = LanguageValidator.NormalizeToIso6392(expected.Row.Kind == ProjectRowKind.Translation ? expected.Row.Language : expected.Track.Language)
+                    Language = LanguageValidator.NormalizeToIso6392(expected.Language)
                 };
                 if (expected.Kind == "video")
                 {

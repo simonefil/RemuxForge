@@ -135,7 +135,9 @@
 
                     <section class="@SectionClass(SOURCES)">
                         @{
-                            int matched = project.Elements.Count(element => project.Langs.TrueForAll(lang => element.MatchOf(lang.Id)?.LangPath.Length > 0));
+                            int matched = project.Elements.Count(project.IsMatched);
+                            List<InputColumn> inputColumns = project.Langs.Select(lang => new InputColumn(lang.Id, project.LangLabel(lang), lang.Path, false))
+                                .Concat(project.Externals.Select(external => new InputColumn(external.Id, project.ExternalLabel(external), external.Path, true))).ToList();
                             // La prima riga della tabella porta il file o la cartella di ogni input sopra la sua colonna
                             List<SourceLine> sourceLines = new List<SourceLine> { new SourceLine(null) };
                             sourceLines.AddRange(project.Elements.Select(element => new SourceLine(element)));
@@ -159,9 +161,9 @@
                             </RemuxFieldComponent>
                         </RadzenPanel>
                         <div class="rf-project-table-title">@AppText.T("web.toolbox.project.columnEpisodes")</div>
-                        @* La griglia aggiunge in coda le colonne nuove: cambiando le Lang si ricrea, per tenerle nel loro ordine *@
+                        @* La griglia aggiunge in coda le colonne nuove: cambiando gli input si ricrea, per tenerli nel loro ordine *@
                         <RadzenDataGrid TItem="SourceLine"
-                                        @key="@string.Join("|", project.Langs.Select(lang => lang.Id))"
+                                        @key="@string.Join("|", inputColumns.Select(input => input.Id))"
                                         Data="@sourceLines"
                                         class="rf-data-grid"
                                         AllowAlternatingRows="false"
@@ -217,29 +219,30 @@
                                         }
                                     </Template>
                                 </RadzenDataGridColumn>
-                                @foreach (ProjectLang lang in project.Langs)
+                                @foreach (InputColumn input in inputColumns)
                                 {
-                                    List<LangChoice> choices = Orchestrator.LangFiles(lang.Id).ConvertAll(path => new LangChoice(path, Path.GetFileName(path)));
-                                    <RadzenDataGridColumn TItem="SourceLine" Title="@project.LangLabel(lang)" Width="@((project.Langs.Count == 1 ? 28 : 40 / project.Langs.Count) + "%")">
+                                    List<LangChoice> choices = Orchestrator.InputFiles(input.Id).ConvertAll(path => new LangChoice(path, Path.GetFileName(path)));
+                                    <RadzenDataGridColumn TItem="SourceLine" Title="@input.Label" Width="@((inputColumns.Count == 1 ? 28 : 40 / inputColumns.Count) + "%")">
                                         <Template Context="line">
                                             @if (line.Element == null)
                                             {
+                                                string remove = AppText.T(input.External ? "web.toolbox.project.removeExternal" : "web.toolbox.project.removeLang");
                                                 <div class="rf-project-inline">
-                                                    <span class="rf-remux-origin rf-project-origin rf-project-origin-lang"><RadzenIcon Icon="content_copy" aria-hidden="true" />@project.LangLabel(lang)</span>
-                                                    <RadzenTextBox Disabled="@busy" Value="@lang.Path" AriaLabel="@AppText.T("web.remux.label.lang")"
-                                                                   Change="@((string value) => Orchestrator.Update(item => SetLangPath(item, lang.Id, value)))" />
+                                                    <span class="@(input.External ? "rf-remux-origin rf-project-origin" : "rf-remux-origin rf-project-origin rf-project-origin-lang")"><RadzenIcon Icon="@(input.External ? "attach_file" : "content_copy")" aria-hidden="true" />@input.Label</span>
+                                                    <RadzenTextBox Disabled="@busy" Value="@input.Path" AriaLabel="@input.Label"
+                                                                   Change="@((string value) => Orchestrator.Update(item => SetInputPath(item, input.Id, value)))" />
                                                     <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
-                                                                  title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@(() => BrowseLangAsync(lang))" />
+                                                                  title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@(() => BrowseInputAsync(input))" />
                                                     <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="@busy"
-                                                                  title="@AppText.T("web.toolbox.project.removeLang")" aria-label="@AppText.T("web.toolbox.project.removeLang")" Click="@(() => Orchestrator.RemoveLang(lang.Id))" />
+                                                                  title="@remove" aria-label="@remove" Click="@(() => Orchestrator.RemoveInput(input.Id))" />
                                                 </div>
                                             }
                                             else
                                             {
                                                 ProjectElement element = line.Element;
-                                                ProjectLangMatch match = element.MatchOf(lang.Id);
+                                                ProjectLangMatch match = element.MatchOf(input.Id);
                                                 string matchPath = match?.LangPath ?? "";
-                                                // Il file abbinato a mano fuori dalla cartella della Lang resta fra quelli proposti
+                                                // Il file abbinato a mano fuori dalla cartella dell'input resta fra quelli proposti
                                                 List<LangChoice> rowChoices = choices;
                                                 if (matchPath.Length > 0 && !choices.Exists(choice => choice.Path == matchPath))
                                                 {
@@ -247,32 +250,36 @@
                                                     rowChoices.Insert(0, new LangChoice(matchPath, Path.GetFileName(matchPath)));
                                                 }
                                                 <RadzenDropDown TValue="string" Data="@rowChoices" TextProperty="Name" ValueProperty="Path"
-                                                                Value="@(matchPath.Length > 0 ? matchPath : null)" Disabled="@busy" AllowFiltering="true"
-                                                                FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Placeholder="@AppText.T("web.toolbox.project.noLangFile")" class="rf-project-full"
-                                                                AriaLabel="@AppText.F("web.toolbox.project.chooseLang", Path.GetFileName(element.SourcePath))"
-                                                                Change="@((object value) => Orchestrator.SetManualMatch(element.Id, lang.Id, value as string))">
+                                                                Value="@(matchPath.Length > 0 ? matchPath : null)" Disabled="@busy" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                                                Placeholder="@AppText.T(match?.Excluded == true ? "web.toolbox.project.status.Excluded" : "web.toolbox.project.noLangFile")" class="rf-project-full"
+                                                                AriaLabel="@AppText.F(input.External ? "web.toolbox.project.chooseExternal" : "web.toolbox.project.chooseLang", Path.GetFileName(element.SourcePath))"
+                                                                Change="@((object value) => Orchestrator.SetManualMatch(element.Id, input.Id, value as string))">
                                                     <FooterTemplate>
                                                         <RadzenButton Text="@AppText.T("web.toolbox.project.browseLang")" Icon="folder_open" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
-                                                                      Click="@(() => BrowseMatchAsync(element, lang))" />
+                                                                      Click="@(() => BrowseMatchAsync(element, input))" />
+                                                        @if (input.External && match?.Excluded != true)
+                                                        {
+                                                            <RadzenButton Text="@AppText.F("web.toolbox.project.excludeFromInput", input.Label)" Icon="remove_circle_outline" Variant="Variant.Text" Size="ButtonSize.ExtraSmall"
+                                                                          Click="@(() => Orchestrator.ExcludeFromExternal(element.Id, input.Id))" />
+                                                        }
                                                     </FooterTemplate>
                                                 </RadzenDropDown>
                                             }
                                         </Template>
                                     </RadzenDataGridColumn>
                                 }
-                                @if (project.Langs.Count > 0)
+                                @if (inputColumns.Count > 0)
                                 {
                                     <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnMatch")" Width="9rem" CssClass="rf-project-wrap">
                                         <Template Context="line">
                                             @if (line.Element != null)
                                             {
-                                                // Lo stato guarda tutte le Lang: senza abbinamento se ne manca uno, a mano se uno lo è
-                                                List<ProjectLangMatch> matches = project.Langs.ConvertAll(lang => line.Element.MatchOf(lang.Id));
-                                                @if (matches.Exists(item => item == null || item.LangPath.Length == 0))
+                                                // Lo stato guarda tutti gli input: senza abbinamento se ne manca uno, a mano se uno lo è
+                                                @if (!project.IsMatched(line.Element))
                                                 {
                                                     <span class="rf-project-state rf-project-state-missing"><RadzenIcon Icon="link_off" aria-hidden="true" />@AppText.T("web.toolbox.project.unmatched")</span>
                                                 }
-                                                else if (matches.Exists(item => item.Manual))
+                                                else if (line.Element.Matches.Exists(item => item.Manual))
                                                 {
                                                     <span class="rf-project-state"><RadzenIcon Icon="pan_tool" aria-hidden="true" />@AppText.T("web.toolbox.project.matchedManual")</span>
                                                 }
@@ -284,13 +291,15 @@
                                         </Template>
                                     </RadzenDataGridColumn>
                                 }
-                                <RadzenDataGridColumn TItem="SourceLine" Width="10rem" TextAlign="TextAlign.Right">
+                                <RadzenDataGridColumn TItem="SourceLine" Width="13rem" TextAlign="TextAlign.Right">
                                     <Template Context="line">
                                         @if (line.Element == null)
                                         {
-                                            <div class="rf-project-inline rf-project-add-lang">
+                                            <div class="rf-project-add-lang">
                                                 <RadzenButton Text="@AppText.T("web.toolbox.project.addLang")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
                                                               Disabled="@busy" Click="@Orchestrator.AddLang" />
+                                                <RadzenButton Text="@AppText.T("web.toolbox.project.addExternal")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
+                                                              Disabled="@busy" Click="@Orchestrator.AddExternal" />
                                             </div>
                                         }
                                     </Template>
@@ -400,10 +409,11 @@
                             List<ProjectStepKind> finishingSteps = new[] { ProjectStepKind.Catalog, ProjectStepKind.Preset, ProjectStepKind.Rename }
                                 .Where(step => project.Elements.Exists(element => element.FindState(step, "") != null)).ToList();
                             bool sourcePieces = project.Elements.Exists(element => element.FindState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID) != null);
+                            List<ProjectExternal> externalPieces = project.Externals.Where(external => project.Elements.Exists(element => element.FindState(ProjectStepKind.Pieces, external.Id) != null)).ToList();
                             <div class="rf-project-table-title">@AppText.T("web.toolbox.project.columnEpisodes")</div>
                             @* La griglia aggiunge in coda le colonne nuove: cambiando le colonne si ricrea, per tenerle nel loro ordine *@
                             <RadzenDataGrid TItem="ProjectElement"
-                                            @key="@string.Join("|", project.Langs.Select(lang => lang.Id).Concat(translationRows.Select(row => row.Id)).Concat(finishingSteps.Select(step => step.ToString())).Append(sourcePieces.ToString()))"
+                                            @key="@string.Join("|", project.Langs.Select(lang => lang.Id).Concat(translationRows.Select(row => row.Id)).Concat(externalPieces.Select(external => external.Id)).Concat(finishingSteps.Select(step => step.ToString())).Append(sourcePieces.ToString()))"
                                             Data="@project.Elements.Where(element => element.Included).ToList()"
                                             class="rf-data-grid rf-project-run"
                                             AllowAlternatingRows="false"
@@ -457,10 +467,16 @@
                                             </Template>
                                         </RadzenDataGridColumn>
                                     }
+                                    @foreach (ProjectExternal external in externalPieces)
+                                    {
+                                        <RadzenDataGridColumn TItem="ProjectElement" Title="@project.ExternalLabel(external)">
+                                            <Template Context="element">@StepCell(element, element.FindState(ProjectStepKind.Pieces, external.Id))</Template>
+                                        </RadzenDataGridColumn>
+                                    }
                                     @foreach (ProjectResultRow row in translationRows)
                                     {
                                         ProjectResultRow origin = project.Rows.Find(item => item.Id == row.TranslatedRowId);
-                                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.F("web.toolbox.project.columnTranslation", origin != null ? inventory?.GroupOf(origin)?.Group.Language ?? "" : "", row.Language)">
+                                        <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.F("web.toolbox.project.columnTranslation", origin == null ? "" : origin.Language.Length > 0 ? origin.Language : inventory?.GroupOf(origin)?.Group.Language ?? "", row.Language)">
                                             <Template Context="element">
                                                 @{
                                                     // Finché il sottotitolo da tradurre non è estratto si vede l'estrazione
@@ -545,11 +561,20 @@
     #region Tipi
 
     /// <summary>
-    /// File Lang proposto per l'abbinamento a mano
+    /// File di una Lang o di tracce esterne proposto per l'abbinamento a mano
     /// </summary>
     /// <param name="Path">Percorso</param>
     /// <param name="Name">Nome del file</param>
     private sealed record LangChoice(string Path, string Name);
+
+    /// <summary>
+    /// Colonna di un input nella tabella degli episodi: una Lang o un ingresso di tracce esterne
+    /// </summary>
+    /// <param name="Id">Identificativo dell'input</param>
+    /// <param name="Label">Nome dell'input</param>
+    /// <param name="Path">File o cartella dell'input</param>
+    /// <param name="External">True per un ingresso di tracce esterne</param>
+    private sealed record InputColumn(string Id, string Label, string Path, bool External);
 
     /// <summary>
     /// Riga della tabella degli episodi: un episodio, oppure la riga dei file e delle cartelle degli input
@@ -850,7 +875,7 @@
     public static string TranslationLabel(Project project, ProjectResultRow row, ProjectInventory inventory)
     {
         ProjectResultRow origin = project.Rows.Find(item => item.Id == row.TranslatedRowId);
-        string source = origin != null ? inventory?.GroupOf(origin)?.Group.Language ?? "" : "";
+        string source = origin == null ? "" : origin.Language.Length > 0 ? origin.Language : inventory?.GroupOf(origin)?.Group.Language ?? "";
         return AppText.F("web.toolbox.project.translationLabel", source, row.Language, project.InputLabel(row.InputId));
     }
 
@@ -1086,16 +1111,19 @@
     }
 
     /// <summary>
-    /// Cambia il file o la cartella di una Lang
+    /// Cambia il file o la cartella di una Lang o di un ingresso di tracce esterne
     /// </summary>
     /// <param name="project">Project aperto</param>
-    /// <param name="langId">Lang</param>
+    /// <param name="inputId">Lang o ingresso di tracce esterne</param>
     /// <param name="path">File o cartella</param>
-    private static void SetLangPath(Project project, string langId, string path)
+    private static void SetInputPath(Project project, string inputId, string path)
     {
-        ProjectLang lang = project.Langs.Find(item => item.Id == langId);
+        ProjectLang lang = project.Langs.Find(item => item.Id == inputId);
+        ProjectExternal external = project.Externals.Find(item => item.Id == inputId);
         if (lang != null)
             lang.Path = (path ?? "").Trim();
+        else if (external != null)
+            external.Path = (path ?? "").Trim();
     }
 
     /// <summary>
@@ -1119,27 +1147,29 @@
     }
 
     /// <summary>
-    /// Sceglie il file o la cartella di una Lang
+    /// Sceglie il file o la cartella di una Lang o di un ingresso di tracce esterne
     /// </summary>
-    /// <param name="lang">Lang</param>
-    private async Task BrowseLangAsync(ProjectLang lang)
+    /// <param name="input">Colonna dell'input</param>
+    private async Task BrowseInputAsync(InputColumn input)
     {
-        string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, lang.Path, true, true, new List<string>(MediaContainerFormats.Extensions));
+        string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, input.Path, true, true,
+            new List<string>(input.External ? ProjectExternal.Extensions : MediaContainerFormats.Extensions));
         if (path != null)
-            this.Orchestrator.Update(item => SetLangPath(item, lang.Id, path));
+            this.Orchestrator.Update(item => SetInputPath(item, input.Id, path));
     }
 
     /// <summary>
-    /// Abbina a mano a un episodio un file Lang scelto dal disco, anche fuori dalla cartella della Lang
+    /// Abbina a mano a un episodio un file scelto dal disco, anche fuori dalla cartella della Lang o dell'ingresso di tracce esterne
     /// </summary>
     /// <param name="element">Episodio</param>
-    /// <param name="lang">Lang</param>
-    private async Task BrowseMatchAsync(ProjectElement element, ProjectLang lang)
+    /// <param name="input">Colonna dell'input</param>
+    private async Task BrowseMatchAsync(ProjectElement element, InputColumn input)
     {
-        string current = element.MatchOf(lang.Id)?.LangPath ?? "";
-        string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, current.Length > 0 ? current : lang.Path, true, false, new List<string>(MediaContainerFormats.Extensions));
+        string current = element.MatchOf(input.Id)?.LangPath ?? "";
+        string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, current.Length > 0 ? current : input.Path, true, false,
+            new List<string>(input.External ? ProjectExternal.Extensions : MediaContainerFormats.Extensions));
         if (path != null)
-            this.Orchestrator.SetManualMatch(element.Id, lang.Id, path);
+            this.Orchestrator.SetManualMatch(element.Id, input.Id, path);
     }
 
     /// <summary>
