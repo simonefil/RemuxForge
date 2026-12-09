@@ -591,3 +591,29 @@
 .rf-project .rf-project-content .rf-translation-encodings td:last-child {
     width: 16rem;
 }
+
+/* Episodi di Sorgenti: Source e ogni Lang hanno la stessa larghezza, almeno quanto basta a etichetta, percorso leggibile, Sfoglia
+   e cestino; oltre la larghezza del contenitore la tabella scorre in orizzontale con Episodio e Abbinamento fermi */
+/* Lo spazio in fondo tiene la barra di scorrimento fuori dall'ultima riga */
+.rf-project .rf-project-content .rf-project-sources .rz-data-grid-data {
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+}
+
+.rf-project .rf-project-sources .rz-grid-table {
+    table-layout: fixed;
+    min-width: calc(var(--rf-project-file-columns) * 25rem + 18rem);
+}
+
+.rf-project .rf-project-sources .rz-grid-table td.rz-frozen-cell,
+.rf-project .rf-project-sources .rz-grid-table th.rz-frozen-cell {
+    background-color: var(--rz-grid-background-color);
+}
+
+.rf-project .rf-project-sources .rz-grid-table th.rz-frozen-cell {
+    background-color: var(--rz-grid-header-background-color);
+}
+
+.rf-project .rf-project-sources tr.rf-project-input-row > td.rz-frozen-cell {
+    background: color-mix(in srgb, var(--rz-text-color) 4%, var(--rz-grid-background-color));
+}

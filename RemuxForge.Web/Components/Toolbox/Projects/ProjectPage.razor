@@ -169,7 +169,8 @@
                         <RadzenDataGrid TItem="SourceLine"
                                         @key="@string.Join("|", project.Langs.Select(lang => lang.Id))"
                                         Data="@sourceLines"
-                                        class="rf-data-grid"
+                                        class="rf-data-grid rf-project-sources"
+                                        Style="@("--rf-project-file-columns: " + (project.Langs.Count + 1))"
                                         AllowAlternatingRows="false"
                                         AllowPaging="false"
                                         AllowSorting="false"
@@ -177,7 +178,7 @@
                                         GridLines="DataGridGridLines.Horizontal"
                                         RowRender="@((RowRenderEventArgs<SourceLine> args) => args.Attributes["class"] = args.Data.Element == null ? "rz-data-row rf-project-input-row" : args.Data.Element.Included ? "rz-data-row" : "rz-data-row rf-project-not-included")">
                             <Columns>
-                                <RadzenDataGridColumn TItem="SourceLine" Width="2.5rem" TextAlign="TextAlign.Center">
+                                <RadzenDataGridColumn TItem="SourceLine" Width="2.5rem" TextAlign="TextAlign.Center" Frozen="true">
                                     <HeaderTemplate>
                                         @if (project.Elements.Count > 0)
                                         {
@@ -196,7 +197,7 @@
                                         }
                                     </Template>
                                 </RadzenDataGridColumn>
-                                <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="6.5rem">
+                                <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="6.5rem" Frozen="true">
                                     <Template Context="line">
                                         @if (line.Element != null)
                                         {
@@ -226,7 +227,7 @@
                                 @foreach (ProjectLang lang in project.Langs)
                                 {
                                     List<LangChoice> choices = Orchestrator.LangFiles(lang.Id).ConvertAll(path => new LangChoice(path, Path.GetFileName(path)));
-                                    <RadzenDataGridColumn TItem="SourceLine" Title="@project.LangLabel(lang)" Width="@((project.Langs.Count == 1 ? 28 : 40 / project.Langs.Count) + "%")">
+                                    <RadzenDataGridColumn TItem="SourceLine" Title="@project.LangLabel(lang)">
                                         <Template Context="line">
                                             @if (line.Element == null)
                                             {
@@ -273,7 +274,8 @@
                                 }
                                 @if (project.Langs.Count > 0)
                                 {
-                                    <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnMatch")" Width="9rem" CssClass="rf-project-wrap">
+                                    <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnMatch")" Width="9rem" CssClass="rf-project-wrap"
+                                                          Frozen="true" FrozenPosition="FrozenColumnPosition.Right">
                                         <Template Context="line">
                                             @if (line.Element != null)
                                             {
