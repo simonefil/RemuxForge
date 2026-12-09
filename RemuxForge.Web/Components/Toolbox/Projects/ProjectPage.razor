@@ -77,32 +77,35 @@
         Dictionary<string, string> errors = SectionErrors(project, inventory, panels);
         List<string> sections = new List<string> { GENERAL, SOURCES, TRACKS };
         sections.AddRange(project.Langs.Select(lang => SYNC + lang.Id));
+        sections.Add(TRANSLATION_CONTEXT);
         sections.AddRange(translations.Select(panel => TRANSLATION + panel.Id));
         sections.AddRange(new[] { TITLE, CATALOG, PRESET, RENAME, RUN });
-        if (!sections.Contains(_section))
+        HashSet<string> blocked = BlockedSections(project, inventory, sections);
+        if (!sections.Contains(_section) || blocked.Contains(_section))
             _section = GENERAL;
+        int current = sections.IndexOf(_section);
         int included = project.Elements.Count(element => element.Included);
         <div class="rf-project-layout">
             <nav class="rf-remux-sections rf-project-nav" aria-label="@AppText.T("web.toolbox.project.sections")">
-                @NavStep(GENERAL, "1.", AppText.T("web.toolbox.project.section.general"), false, errors)
-                @NavStep(SOURCES, "2.", AppText.T("web.toolbox.project.section.sources"), false, errors)
-                @NavStep(TRACKS, "3.", AppText.T("web.toolbox.project.section.tracks"), false, errors)
+                @NavStep(GENERAL, "1.", AppText.T("web.toolbox.project.section.general"), false, errors, blocked)
+                @NavStep(SOURCES, "2.", AppText.T("web.toolbox.project.section.sources"), false, errors, blocked)
+                @NavStep(TRACKS, "3.", AppText.T("web.toolbox.project.section.tracks"), false, errors, blocked)
                 <div class="rf-project-nav-group"><span class="rf-remux-step-number">4.</span><span>@AppText.T("web.toolbox.project.section.sync")</span></div>
                 @foreach (ProjectLang lang in project.Langs)
                 {
-                    @NavStep(SYNC + lang.Id, "", project.LangLabel(lang), true, errors)
+                    @NavStep(SYNC + lang.Id, "", project.LangLabel(lang), true, errors, blocked)
                 }
-                <div class="rf-project-nav-group"><span class="rf-remux-step-number">5.</span><span>@AppText.T("web.toolbox.project.section.translation")</span></div>
+                @NavStep(TRANSLATION_CONTEXT, "5.", AppText.T("web.toolbox.project.section.translation"), false, errors, blocked)
                 @foreach (ProjectPanelContext panel in translations)
                 {
-                    @NavStep(TRANSLATION + panel.Id, "", TranslationLabel(project, panel.TranslationRow, inventory), true, errors)
+                    @NavStep(TRANSLATION + panel.Id, "", TranslationLabel(project, panel.TranslationRow, inventory), true, errors, blocked)
                 }
                 <div class="rf-project-nav-group"><span class="rf-remux-step-number">6.</span><span>@AppText.T("web.toolbox.project.finishingTitle")</span></div>
-                @NavStep(TITLE, "", AppText.T("web.toolbox.project.titleSection"), true, errors)
-                @NavStep(CATALOG, "", AppText.T("web.toolbox.project.finishingCatalog"), true, errors)
-                @NavStep(PRESET, "", AppText.T("web.toolbox.project.finishingPreset"), true, errors)
-                @NavStep(RENAME, "", AppText.T("web.toolbox.project.finishingRename"), true, errors)
-                @NavStep(RUN, "7.", AppText.T("web.toolbox.project.runTitle"), false, errors)
+                @NavStep(TITLE, "", AppText.T("web.toolbox.project.titleSection"), true, errors, blocked)
+                @NavStep(CATALOG, "", AppText.T("web.toolbox.project.finishingCatalog"), true, errors, blocked)
+                @NavStep(PRESET, "", AppText.T("web.toolbox.project.finishingPreset"), true, errors, blocked)
+                @NavStep(RENAME, "", AppText.T("web.toolbox.project.finishingRename"), true, errors, blocked)
+                @NavStep(RUN, "7.", AppText.T("web.toolbox.project.runTitle"), false, errors, blocked)
             </nav>
             @* Le etichette dei pannelli riusati stanno nella colonna delle etichette della pagina, senza i due punti *@
             <CascadingValue Name="@FormLabels.PLAIN" Value="true" IsFixed="true">
@@ -120,10 +123,6 @@
                                     <Template Context="kind">@KindLabel((ProjectKind)kind)</Template>
                                     <ValueTemplate Context="kind">@KindLabel((ProjectKind)kind)</ValueTemplate>
                                 </RadzenDropDown>
-                            </RemuxFieldComponent>
-                            <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.aiContext")" Component="ProjectAiContext">
-                                <RadzenTextArea Name="ProjectAiContext" Rows="4" class="rf-project-full" Disabled="@busy" Value="@project.AiContext"
-                                                Change="@((string value) => Orchestrator.Update(item => item.AiContext = value ?? ""))" />
                             </RemuxFieldComponent>
                             <RemuxFieldComponent Label="@AppText.T("web.remux.label.destination")" Component="ProjectDestination">
                                 <RadzenTextBox Name="ProjectDestination" class="rf-project-full" Disabled="@busy" Value="@project.DestinationFolder"
@@ -204,10 +203,8 @@
                                     <Template Context="line">
                                         @if (line.Element == null)
                                         {
-                                            <div class="rf-project-input-head">
-                                                <span class="rf-remux-origin rf-project-origin"><RadzenIcon Icon="movie" aria-hidden="true" />Source</span>
-                                            </div>
                                             <div class="rf-project-inline">
+                                                <span class="rf-remux-origin rf-project-origin"><RadzenIcon Icon="movie" aria-hidden="true" />Source</span>
                                                 <RadzenTextBox Name="ProjectSource" Disabled="@busy" Value="@project.SourcePath" AriaLabel="@AppText.T("web.remux.label.source")"
                                                                Change="@((string value) => Orchestrator.Update(item => item.SourcePath = (value ?? "").Trim()))" />
                                                 <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
@@ -227,16 +224,14 @@
                                         <Template Context="line">
                                             @if (line.Element == null)
                                             {
-                                                <div class="rf-project-input-head">
-                                                    <span class="rf-remux-origin rf-project-origin rf-project-origin-lang"><RadzenIcon Icon="content_copy" aria-hidden="true" />@project.LangLabel(lang)</span>
-                                                    <RadzenButton Text="@AppText.T("web.toolbox.project.removeLangShort")" Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.ExtraSmall"
-                                                                  Disabled="@busy" title="@AppText.T("web.toolbox.project.removeLang")" Click="@(() => Orchestrator.RemoveLang(lang.Id))" />
-                                                </div>
                                                 <div class="rf-project-inline">
+                                                    <span class="rf-remux-origin rf-project-origin rf-project-origin-lang"><RadzenIcon Icon="content_copy" aria-hidden="true" />@project.LangLabel(lang)</span>
                                                     <RadzenTextBox Disabled="@busy" Value="@lang.Path" AriaLabel="@AppText.T("web.remux.label.lang")"
                                                                    Change="@((string value) => Orchestrator.Update(item => SetLangPath(item, lang.Id, value)))" />
                                                     <RadzenButton Icon="folder_open" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@busy"
                                                                   title="@AppText.T("web.remux.browse")" aria-label="@AppText.T("web.remux.browse")" Click="@(() => BrowseLangAsync(lang))" />
+                                                    <RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="@busy"
+                                                                  title="@AppText.T("web.toolbox.project.removeLang")" aria-label="@AppText.T("web.toolbox.project.removeLang")" Click="@(() => Orchestrator.RemoveLang(lang.Id))" />
                                                 </div>
                                             }
                                             else
@@ -293,7 +288,7 @@
                                     <Template Context="line">
                                         @if (line.Element == null)
                                         {
-                                            <div class="rf-project-input-head rf-project-add-lang">
+                                            <div class="rf-project-inline rf-project-add-lang">
                                                 <RadzenButton Text="@AppText.T("web.toolbox.project.addLang")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
                                                               Disabled="@busy" Click="@Orchestrator.AddLang" />
                                             </div>
@@ -329,6 +324,17 @@
                             }
                         </section>
                     }
+
+                    <section class="@SectionClass(TRANSLATION_CONTEXT)">
+                        <div class="rf-project-head"><h2>@AppText.T("web.toolbox.project.section.translation")</h2></div>
+                        @* Il contesto vale per tutte le traduzioni del Project *@
+                        <RadzenPanel Text="@AppText.T("web.toolbox.project.panelTranslation")" AllowCollapse="false">
+                            <RemuxFieldComponent Label="@AppText.T("web.toolbox.project.aiContext")" Component="ProjectAiContext">
+                                <RadzenTextArea Name="ProjectAiContext" Rows="4" class="rf-project-full" Disabled="@busy" Value="@project.AiContext"
+                                                Change="@((string value) => Orchestrator.Update(item => item.AiContext = value ?? ""))" />
+                            </RemuxFieldComponent>
+                        </RadzenPanel>
+                    </section>
 
                     @foreach (ProjectPanelContext panel in translations)
                     {
@@ -524,6 +530,14 @@
                 </main>
             </CascadingValue>
         </div>
+        <div class="rf-remux-bottom">
+            <div class="rf-remux-nav">
+                <RadzenButton Text="@AppText.T("web.remux.back")" Icon="arrow_back" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
+                              Disabled="@(current == 0 || blocked.Contains(sections[current - 1]))" Click="@(() => _section = sections[current - 1])" />
+                <RadzenButton Text="@AppText.T("web.remux.next")" Icon="arrow_forward" ButtonStyle="ButtonStyle.Primary"
+                              Disabled="@(current == sections.Count - 1 || blocked.Contains(sections[current + 1]))" Click="@(() => _section = sections[current + 1])" />
+            </div>
+        </div>
     }
 </div>
 
@@ -571,6 +585,11 @@
     /// Prefisso della sezione Sincronizzazione di una Lang, seguito dalla Lang
     /// </summary>
     private const string SYNC = "sync|";
+
+    /// <summary>
+    /// Sezione Traduzione: il contesto per l'AI comune a tutte le traduzioni
+    /// </summary>
+    private const string TRANSLATION_CONTEXT = "translation";
 
     /// <summary>
     /// Prefisso della sezione Traduzione di un tradotto, seguito dalla sua riga
@@ -731,18 +750,19 @@
     }
 
     /// <summary>
-    /// Voce della navigazione: una sezione con il suo stato, «In errore» se le manca qualcosa per avviare l'Esecuzione, «Attende te»
-    /// sull'Esecuzione che aspetta un intervento
+    /// Voce della navigazione: una sezione con il suo stato, «In errore» se ha un'incoerenza, «Attende te» sull'Esecuzione che aspetta
+    /// un intervento; disabilitata finché i suoi prerequisiti mancano
     /// </summary>
     /// <param name="key">Sezione</param>
     /// <param name="number">Numero della sezione, vuoto per le voci di un gruppo</param>
     /// <param name="label">Nome</param>
     /// <param name="child">True per una voce di un gruppo</param>
     /// <param name="errors">Errori delle sezioni</param>
+    /// <param name="blocked">Sezioni bloccate</param>
     /// <returns>Voce</returns>
-    private RenderFragment NavStep(string key, string number, string label, bool child, Dictionary<string, string> errors) =>
+    private RenderFragment NavStep(string key, string number, string label, bool child, Dictionary<string, string> errors, HashSet<string> blocked) =>
         @<RadzenButton class="@(child ? "rf-remux-step rf-project-step rf-project-step-child" : "rf-remux-step rf-project-step")" Variant="@(_section == key ? Variant.Filled : Variant.Text)"
-                       ButtonStyle="ButtonStyle.Base" aria-current="@(_section == key ? "step" : null)" Click="@(() => _section = key)">
+                       ButtonStyle="ButtonStyle.Base" aria-current="@(_section == key ? "step" : null)" Disabled="@blocked.Contains(key)" Click="@(() => _section = key)">
             <span class="rf-remux-step-content">
                 <span class="rf-remux-step-number">@number</span>
                 <span>@label</span>
@@ -770,7 +790,8 @@
     }
 
     /// <summary>
-    /// Errori delle sezioni: quello che impedisce di avviare l'Esecuzione, il profilo di codifica o il preset Metadata tolti dalla libreria
+    /// Errori delle sezioni: incoerenze come il titolo non abbinato con Catalogo o Rinomina attivi, la conversione obbligatoria mancante,
+    /// il profilo di codifica o il preset Metadata tolti dalla libreria. I campi ancora vuoti li segnala la validazione di «Avvia»
     /// </summary>
     /// <param name="project">Project aperto</param>
     /// <param name="inventory">Inventario degli episodi inclusi</param>
@@ -780,14 +801,6 @@
     {
         Dictionary<string, string> errors = new Dictionary<string, string>(StringComparer.Ordinal);
         List<ProjectElement> included = project.Elements.Where(element => element.Included).ToList();
-        if (string.IsNullOrWhiteSpace(project.DestinationFolder))
-            errors[GENERAL] = AppText.T("toolbox.project.destinationRequired");
-        if (string.IsNullOrWhiteSpace(project.SourcePath))
-            errors[SOURCES] = AppText.T("toolbox.project.sourceRequired");
-        else if (included.Count == 0)
-            errors[SOURCES] = AppText.T("toolbox.project.noEpisodes");
-        else if (inventory == null || !inventory.Complete)
-            errors[SOURCES] = AppText.T("toolbox.project.tracksNotRead");
         if (project.IsTitleRequired() && (project.Catalog == null || string.IsNullOrEmpty(project.Catalog.Title)))
             errors[TITLE] = AppText.T("toolbox.project.titleRequired");
         else if (project.IsTitleRequired() && included.Find(element => !project.Catalog.IsMatched(element.Id)) is ProjectElement unmatched)
@@ -805,6 +818,26 @@
             !preset.PresetNames.Contains(project.PresetName))
             errors[PRESET] = AppText.F("toolbox.project.presetMissing", project.PresetName);
         return errors;
+    }
+
+    /// <summary>
+    /// Sezioni bloccate perché mancano i loro prerequisiti: Tracce, Sincronizzazione e traduzioni senza le tracce lette degli episodi,
+    /// Catalogo e Rinomina senza titolo abbinato, l'Esecuzione mai avviata finché «Avvia» non passa la validazione
+    /// </summary>
+    /// <param name="project">Project aperto</param>
+    /// <param name="inventory">Inventario degli episodi inclusi</param>
+    /// <param name="sections">Sezioni nell'ordine della navigazione</param>
+    /// <returns>Sezioni bloccate</returns>
+    private static HashSet<string> BlockedSections(Project project, ProjectInventory inventory, List<string> sections)
+    {
+        bool tracks = inventory != null && inventory.Complete && inventory.EpisodeCount > 0;
+        return sections.Where(section => section switch
+        {
+            TRACKS => !tracks,
+            CATALOG or RENAME => project.Catalog == null,
+            RUN => project.RunState == ProjectRunState.NotStarted && ProjectRun.StartError(project, inventory).Length > 0,
+            _ => !tracks && (section.StartsWith(SYNC, StringComparison.Ordinal) || section.StartsWith(TRANSLATION, StringComparison.Ordinal))
+        }).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>

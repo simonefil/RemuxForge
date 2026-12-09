@@ -44,16 +44,24 @@
     min-height: 2.25rem;
 }
 
+.rf-project .rf-project-nav .rf-remux-step:disabled {
+    opacity: 0.5;
+}
+
 .rf-project .rf-project-nav .rf-remux-step-content {
     align-items: center;
 }
 
+/* Il titolo di un gruppo ha l'altezza di una voce di primo livello, così le voci di primo livello hanno tutte la stessa distanza */
 .rf-project .rf-project-nav-group {
     display: grid;
     grid-template-columns: 1.5rem minmax(0, 1fr);
     gap: 0.5rem;
-    padding: 0.75rem 0.75rem 0.15rem;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: 0.45rem 0.75rem;
     font-size: 1rem;
+    line-height: 1.4;
 }
 
 .rf-project .rf-project-step-extra {
@@ -234,17 +242,9 @@
 /* Sorgenti: la prima riga porta file e cartelle degli input sopra le loro colonne */
 .rf-project tr.rf-project-input-row > td {
     background: color-mix(in srgb, var(--rz-text-color) 4%, transparent);
-    vertical-align: top;
+    vertical-align: middle;
     padding-top: 0.5rem;
     padding-bottom: 0.5rem;
-}
-
-.rf-project .rf-project-input-head {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 1.75rem;
-    margin-bottom: 0.35rem;
 }
 
 .rf-project .rf-project-add-lang {
@@ -260,6 +260,10 @@
 .rf-project .rf-project-inline .rz-textbox {
     flex: 1 1 auto;
     min-width: 0;
+}
+
+.rf-project .rf-project-inline .rf-project-origin {
+    flex: none;
 }
 
 .rf-project tr.rf-project-not-included > td strong,
