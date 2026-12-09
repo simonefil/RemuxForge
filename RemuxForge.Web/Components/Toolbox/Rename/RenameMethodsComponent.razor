@@ -264,6 +264,22 @@
         this.OnChanged.InvokeAsync();
     }
 
+    /// <summary>
+    /// Con l'abbinamento deciso altrove il metodo in editing lo segue a ogni disegno: il pannello resta montato mentre l'abbinamento
+    /// cambia, e non ne chiede uno suo. Se il metodo diventa completo o smette di esserlo, l'anteprima si ridisegna
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        if (this.Context.RenameCatalogState != PanelFieldState.ReadOnly)
+            return;
+
+        bool complete = this.HasEditingMethodInput();
+        this.ApplyDecidedCatalog(this._editingMethod);
+        this.Context.SetPendingRenameMethod(this.HasEditingMethodInput() ? this.BuildEditingMethod() : null);
+        if (complete != this.HasEditingMethodInput())
+            this.OnChanged.InvokeAsync();
+    }
+
     #endregion
 
     #region Metodi privati
@@ -331,22 +347,31 @@
     }
 
     /// <summary>
-    /// Metodo in editing vuoto; con l'abbinamento al catalogo deciso altrove ne prende titolo e valori, e il modello del film se
-    /// l'abbinamento è a un film
+    /// Metodo in editing vuoto, con l'abbinamento al catalogo deciso altrove se c'è
     /// </summary>
     /// <returns>Metodo in editing</returns>
     private RenameMethod NewEditingMethod()
     {
         RenameMethod method = new RenameMethod();
-        MediaCatalogRenameMatch catalog = this.Context.RenameCatalogState == PanelFieldState.ReadOnly ? this.Context.RenameCatalog : null;
-        if (catalog == null)
-            return method;
-
-        method.CatalogTitle = catalog.Title;
-        method.CatalogValues = new Dictionary<string, Dictionary<string, string>>(catalog.Values, StringComparer.Ordinal);
-        if (catalog.Kind == MediaCatalogKind.Movie)
-            method.CatalogPattern = RenameMethod.CATALOG_MOVIE_PATTERN;
+        if (this.Context.RenameCatalogState == PanelFieldState.ReadOnly)
+            this.ApplyDecidedCatalog(method);
         return method;
+    }
+
+    /// <summary>
+    /// Porta nel metodo l'abbinamento al catalogo deciso altrove com'è ora: titolo e valori, nessuno se l'abbinamento non c'è, e il
+    /// modello del film se l'abbinamento è a un film e il modello è ancora vuoto
+    /// </summary>
+    /// <param name="method">Metodo in editing</param>
+    private void ApplyDecidedCatalog(RenameMethod method)
+    {
+        MediaCatalogRenameMatch catalog = this.Context.RenameCatalog;
+        method.CatalogTitle = catalog?.Title ?? "";
+        method.CatalogValues = catalog != null
+            ? new Dictionary<string, Dictionary<string, string>>(catalog.Values, StringComparer.Ordinal)
+            : new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        if (catalog?.Kind == MediaCatalogKind.Movie && string.IsNullOrEmpty(method.CatalogPattern))
+            method.CatalogPattern = RenameMethod.CATALOG_MOVIE_PATTERN;
     }
 
     /// <summary>
