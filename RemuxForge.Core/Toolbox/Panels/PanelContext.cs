@@ -28,14 +28,6 @@ namespace RemuxForge.Core.Toolbox.Panels
     }
 
     /// <summary>
-    /// Sottotitolo di cui il pannello Traduzione sceglie la codifica
-    /// </summary>
-    /// <param name="Key">Chiave con cui si salva la codifica</param>
-    /// <param name="Name">Nome mostrato</param>
-    /// <param name="Encoding">Codifica scelta</param>
-    public sealed record PanelEncodingFile(string Key, string Name, string Encoding);
-
-    /// <summary>
     /// Contesto unico di un pannello di configurazione: valori correnti dei campi, campi pertinenti, scelte ammesse e scrittura delle
     /// modifiche. La card autonoma lo dà sul suo stato, il Progetto sui valori salvati del suo input o della sua rifinitura
     /// </summary>
@@ -109,15 +101,6 @@ namespace RemuxForge.Core.Toolbox.Panels
         /// <param name="efforts">Livello di ragionamento di ogni fase</param>
         /// <param name="parallelFiles">File tradotti in parallelo</param>
         public virtual void SetModels(TranslationPhaseModels models, TranslationPhaseModels efforts, int parallelFiles)
-        {
-        }
-
-        /// <summary>
-        /// Codifica di un sottotitolo da tradurre
-        /// </summary>
-        /// <param name="key">Chiave del sottotitolo</param>
-        /// <param name="encoding">Codifica</param>
-        public virtual void SetEncoding(string key, string encoding)
         {
         }
 
@@ -361,14 +344,6 @@ namespace RemuxForge.Core.Toolbox.Panels
         public virtual int MaxParallelFiles
         {
             get { return 0; }
-        }
-
-        /// <summary>
-        /// Sottotitoli di cui il pannello sceglie la codifica, null se la sceglie l'elenco file della card
-        /// </summary>
-        public virtual List<PanelEncodingFile> EncodingFiles
-        {
-            get { return null; }
         }
 
         /// <summary>

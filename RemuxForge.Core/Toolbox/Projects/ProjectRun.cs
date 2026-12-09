@@ -1327,10 +1327,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                         GlossaryFileName = row.Translation.Glossary?.FileName ?? "",
                         GlossaryContent = row.Translation.GlossaryContent
                     };
+                    string encoding = this.TranslationEncodingOf(row);
                     foreach (ProjectElement element in elements.Where(item => item.StateOf(ProjectStepKind.Translation, row.InputId, row.Id).Status != ProjectStepStatus.Excluded))
                     {
                         ProjectPiece source = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id);
-                        string encoding = row.Translation.FileEncodings.GetValueOrDefault(element.Id, SubtitleTranslationDocument.DEFAULT_ENCODING);
                         string reason = "";
                         if (source != null)
                         {
@@ -2474,10 +2474,22 @@ namespace RemuxForge.Core.Toolbox.Projects
                 row.Translation.ReasoningEfforts,
                 row.Translation.MaxParallelFiles,
                 row.Translation.GlossaryContent,
-                Encoding = row.Translation.FileEncodings.GetValueOrDefault(element.Id, SubtitleTranslationDocument.DEFAULT_ENCODING),
+                Encoding = this.TranslationEncodingOf(row),
                 Content = extracted ? element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id)?.Sha256 ?? "" : "",
                 this._project.AiContext
             });
+        }
+
+        /// <summary>
+        /// Codifica con cui la traduzione legge il sottotitolo di una riga «traduci»: quella della riga d'origine per un sottotitolo di una
+        /// Lang di tracce sfuse, UTF-8 per un sottotitolo estratto da un video
+        /// </summary>
+        /// <param name="row">Riga «traduci»</param>
+        /// <returns>Codifica</returns>
+        private string TranslationEncodingOf(ProjectResultRow row)
+        {
+            ProjectResultRow origin = this._project.Rows.Find(item => item.Id == row.TranslatedRowId);
+            return origin != null && this._project.IsTracksLang(origin.InputId) ? origin.Charset : SubtitleTranslationDocument.DEFAULT_ENCODING;
         }
 
         /// <summary>

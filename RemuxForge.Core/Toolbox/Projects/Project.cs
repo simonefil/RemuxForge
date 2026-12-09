@@ -909,7 +909,6 @@ namespace RemuxForge.Core.Toolbox.Projects
             this.MaxParallelFiles = TranslationTaskOptions.DEFAULT_PARALLEL_FILES;
             this.Glossary = null;
             this.GlossaryContent = null;
-            this.FileEncodings = new Dictionary<string, string>();
             this.TaskId = "";
         }
 
@@ -951,11 +950,6 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Byte del glossario caricato, null senza caricamento
         /// </summary>
         public byte[] GlossaryContent { get; set; }
-
-        /// <summary>
-        /// Codifica scelta per il sottotitolo di un episodio che non è UTF-8, per episodio
-        /// </summary>
-        public Dictionary<string, string> FileEncodings { get; set; }
 
         /// <summary>
         /// Lavoro di traduzione creato dal giro, vuoto finché il lavoro non nasce

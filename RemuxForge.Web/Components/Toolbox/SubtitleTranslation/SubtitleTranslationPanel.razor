@@ -53,31 +53,6 @@
     </div>
 }
 
-@if (Context.EncodingFiles is List<PanelEncodingFile> files)
-{
-    <RadzenTable GridLines="DataGridGridLines.Horizontal" class="rf-translation-encodings">
-        <RadzenTableHeader>
-            <RadzenTableHeaderRow>
-                <RadzenTableHeaderCell>@AppText.T("web.dashboard.file")</RadzenTableHeaderCell>
-                <RadzenTableHeaderCell>@AppText.T("web.toolbox.subtitleTranslation.encoding")</RadzenTableHeaderCell>
-            </RadzenTableHeaderRow>
-        </RadzenTableHeader>
-        <RadzenTableBody>
-            @foreach (PanelEncodingFile file in files)
-            {
-                <RadzenTableRow>
-                    <RadzenTableCell><CellText Text="@file.Name" /></RadzenTableCell>
-                    <RadzenTableCell>
-                        <RadzenDropDown TValue="string" class="rf-translation-encoding" Data="@SubtitleCharsets.Choices" TextProperty="Value" ValueProperty="Key"
-                                        Value="@file.Encoding" Disabled="@Context.Disabled" aria-label="@(AppText.T("web.toolbox.subtitleTranslation.encoding") + " " + file.Name)"
-                                        Change="@((object value) => Context.SetEncoding(file.Key, (string)value))" />
-                    </RadzenTableCell>
-                </RadzenTableRow>
-            }
-        </RadzenTableBody>
-    </RadzenTable>
-}
-
 @code {
     #region Variabili statiche
 

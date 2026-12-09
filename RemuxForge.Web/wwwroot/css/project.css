@@ -587,11 +587,6 @@
     margin: 0 0 0 calc(var(--rf-form-label-width) + var(--rf-form-gap));
 }
 
-.rf-project .rf-project-content .rf-translation-encodings th:last-child,
-.rf-project .rf-project-content .rf-translation-encodings td:last-child {
-    width: 16rem;
-}
-
 /* Episodi di Sorgenti: Source e ogni Lang hanno la stessa larghezza, almeno quanto basta a etichetta, percorso leggibile, Sfoglia
    e cestino; oltre la larghezza del contenitore la tabella scorre in orizzontale con Episodio e Abbinamento fermi */
 /* Lo spazio in fondo tiene la barra di scorrimento fuori dall'ultima riga */

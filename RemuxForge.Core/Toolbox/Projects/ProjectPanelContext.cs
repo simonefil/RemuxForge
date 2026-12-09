@@ -334,18 +334,6 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <inheritdoc />
-        public override void SetEncoding(string key, string encoding)
-        {
-            this.EditTranslation(translation =>
-            {
-                if (string.IsNullOrEmpty(encoding) || encoding == SubtitleTranslationDocument.DEFAULT_ENCODING)
-                    translation.FileEncodings.Remove(key);
-                else
-                    translation.FileEncodings[key] = encoding;
-            });
-        }
-
-        /// <inheritdoc />
         public override void SetTitleTemplate(string template)
         {
             this._set.Apply(project =>
@@ -675,29 +663,6 @@ namespace RemuxForge.Core.Toolbox.Projects
         public override int MaxParallelFiles
         {
             get { return this.TranslationRow?.Translation.MaxParallelFiles ?? TranslationTaskOptions.DEFAULT_PARALLEL_FILES; }
-        }
-
-        /// <inheritdoc />
-        public override List<PanelEncodingFile> EncodingFiles
-        {
-            get
-            {
-                Project project = this._set.Project;
-                ProjectTranslation translation = this.TranslationRow?.Translation;
-                ProjectTrackGroup origin = this.TranslationOrigin;
-                List<PanelEncodingFile> files = new List<PanelEncodingFile>();
-                if (translation == null || origin == null)
-                    return files;
-
-                foreach (ProjectElement element in project.Elements.Where(item => item.Included && origin.Group.Members.Any(member => member.PairKey == item.Id)))
-                {
-                    string label = project.EpisodeLabel(element);
-                    files.Add(new PanelEncodingFile(element.Id, label.Length > 0 ? label : Path.GetFileName(element.SourcePath),
-                        translation.FileEncodings.GetValueOrDefault(element.Id, SubtitleTranslationDocument.DEFAULT_ENCODING)));
-                }
-
-                return files;
-            }
         }
 
         /// <inheritdoc />
