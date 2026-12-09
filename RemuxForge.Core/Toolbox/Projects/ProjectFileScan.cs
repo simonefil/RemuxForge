@@ -11,8 +11,8 @@ namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
     /// Lettura dei file di un Project: gli episodi Source e il file che il pattern abbina in ogni Lang, con lo scanner del remux, e in
-    /// ogni ingresso di tracce esterne. La fusione negli episodi del Project conserva identità, inclusione, abbinamenti scelti a mano ed
-    /// esclusioni da un ingresso di tracce esterne
+    /// ogni Lang di tracce sfuse. La fusione negli episodi del Project conserva identità, inclusione, abbinamenti scelti a mano ed
+    /// esclusioni da una Lang di tracce sfuse
     /// </summary>
     public sealed class ProjectFileScan
     {
@@ -32,8 +32,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
-        /// Legge i file Source e, per ogni Lang e ogni ingresso di tracce esterne, il file abbinato dal pattern a ogni episodio. Come per le
-        /// Lang, due file dello stesso episodio in un ingresso di tracce esterne sono un conflitto e l'episodio resta senza abbinamento
+        /// Legge i file Source e, per ogni Lang, il file abbinato dal pattern a ogni episodio. Come per le
+        /// Lang, due file dello stesso episodio in una Lang di tracce sfuse sono un conflitto e l'episodio resta senza abbinamento
         /// </summary>
         /// <param name="project">Project con Source, Lang, pattern e ricorsione</param>
         /// <param name="cancellationToken">Token di annullamento</param>
@@ -53,7 +53,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 bySource[record.SourceFilePath] = episode;
             }
 
-            foreach (ProjectLang lang in project.Langs)
+            foreach (ProjectLang lang in project.Langs.Where(item => !item.Tracks))
             {
                 Options langScan = new Options(false) { SourceFolder = project.SourcePath, LanguageFolder = lang.Path, MatchPattern = project.MatchPattern, Recursive = project.Recursive };
                 foreach (FileProcessingRecord record in scanner.Scan(langScan, true, cancellationToken))
@@ -65,10 +65,10 @@ namespace RemuxForge.Core.Toolbox.Projects
             }
 
             bool sourceFile = File.Exists(project.SourcePath);
-            foreach (ProjectExternal external in project.Externals)
+            foreach (ProjectLang lang in project.Langs.Where(item => item.Tracks))
             {
-                List<string> files = ListFiles(external.Path, project.Recursive, ProjectExternal.Extensions);
-                scan.LangFiles[external.Id] = files;
+                List<string> files = ListFiles(lang.Path, project.Recursive, ProjectLang.TrackExtensions);
+                scan.LangFiles[lang.Id] = files;
                 foreach (ProjectScannedEpisode episode in scan.Episodes)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -76,7 +76,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     List<string> candidates = sourceFile ? files : files.FindAll(file => episode.EpisodeId.Length > 0 &&
                         string.Equals(PipelineFileScanner.GetEpisodeIdentifier(Path.GetFileName(file), project.MatchPattern), episode.EpisodeId, StringComparison.Ordinal));
                     if (candidates.Count == 1)
-                        episode.LangPaths[external.Id] = candidates[0];
+                        episode.LangPaths[lang.Id] = candidates[0];
                 }
             }
 
@@ -84,10 +84,10 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// File di una Lang o di un ingresso di tracce esterne fra cui scegliere l'abbinamento a mano, per nome; un file singolo è l'unica
+        /// File di una Lang di video o di tracce sfuse fra cui scegliere l'abbinamento a mano, per nome; un file singolo è l'unica
         /// scelta
         /// </summary>
-        /// <param name="path">File o cartella dell'input</param>
+        /// <param name="path">File o cartella della Lang</param>
         /// <param name="recursive">Cerca anche nelle sottocartelle</param>
         /// <param name="extensions">Estensioni accettate</param>
         /// <returns>Percorsi, vuoto se il percorso non si legge</returns>
@@ -114,9 +114,10 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         /// <summary>
         /// Fonde la lettura negli episodi del Project. Un episodio già presente conserva identificativo, stato e lavoro; un abbinamento
-        /// scelto a mano resta finché il suo file esiste, l'esclusione da un ingresso di tracce esterne resta finché non si abbina a mano. Un
-        /// episodio nuovo è incluso se almeno una Lang lo abbina, o se il Project non ha Lang. Un episodio già presente entra quando una Lang
-        /// comincia ad abbinarlo ed esce quando nessuna Lang lo abbina più; le tracce esterne non cambiano l'inclusione. Le Lang valgono
+        /// scelto a mano resta finché il suo file esiste, l'esclusione da una Lang di tracce sfuse resta finché non si abbina a mano. Un
+        /// episodio nuovo è incluso se almeno una Lang di video lo abbina, o se il Project non ha Lang di video. Un episodio già presente
+        /// entra quando una Lang di video comincia ad abbinarlo ed esce quando nessuna lo abbina più; le Lang di tracce sfuse non cambiano
+        /// l'inclusione. Le Lang valgono
         /// tutte insieme, in qualunque ordine. Gli episodi senza più il file Source escono dal Project
         /// </summary>
         /// <param name="project">Project da aggiornare</param>
@@ -138,7 +139,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 List<ProjectLangMatch> matches = new List<ProjectLangMatch>();
                 bool appeared = false;
                 bool disappeared = false;
-                foreach (ProjectLang lang in project.Langs)
+                foreach (ProjectLang lang in project.Langs.Where(item => !item.Tracks))
                 {
                     ProjectLangMatch old = element.MatchOf(lang.Id);
                     bool wasMatched = old != null && old.LangPath.Length > 0;
@@ -155,16 +156,16 @@ namespace RemuxForge.Core.Toolbox.Projects
                 }
 
                 bool anyMatched = matches.Exists(match => match.LangPath.Length > 0);
-                foreach (ProjectExternal external in project.Externals)
+                foreach (ProjectLang lang in project.Langs.Where(item => item.Tracks))
                 {
-                    ProjectLangMatch old = element.MatchOf(external.Id);
+                    ProjectLangMatch old = element.MatchOf(lang.Id);
                     if (old != null && (old.Excluded || (old.Manual && File.Exists(old.LangPath))))
-                        matches.Add(new ProjectLangMatch { LangId = external.Id, LangPath = old.LangPath, Manual = old.Manual, Excluded = old.Excluded });
+                        matches.Add(new ProjectLangMatch { LangId = lang.Id, LangPath = old.LangPath, Manual = old.Manual, Excluded = old.Excluded });
                     else
-                        matches.Add(new ProjectLangMatch { LangId = external.Id, LangPath = episode.LangPaths.GetValueOrDefault(external.Id, ""), Manual = false });
+                        matches.Add(new ProjectLangMatch { LangId = lang.Id, LangPath = episode.LangPaths.GetValueOrDefault(lang.Id, ""), Manual = false });
                 }
                 if (!known)
-                    element.Included = project.Langs.Count == 0 || anyMatched;
+                    element.Included = !project.Langs.Exists(lang => !lang.Tracks) || anyMatched;
                 else if (appeared)
                     element.Included = true;
                 else if (disappeared && !anyMatched)
@@ -191,7 +192,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public List<ProjectScannedEpisode> Episodes { get; }
 
         /// <summary>
-        /// File di ogni Lang e di ogni ingresso di tracce esterne fra cui scegliere l'abbinamento a mano, per identificativo dell'input
+        /// File di ogni Lang fra cui scegliere l'abbinamento a mano, per identificativo dell'input
         /// </summary>
         public Dictionary<string, List<string>> LangFiles { get; }
 
@@ -199,7 +200,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Episodio Source letto dal disco con il file abbinato dal pattern in ogni Lang e in ogni ingresso di tracce esterne
+    /// Episodio Source letto dal disco con il file abbinato dal pattern in ogni Lang
     /// </summary>
     public sealed class ProjectScannedEpisode
     {
@@ -232,7 +233,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string EpisodeId { get; }
 
         /// <summary>
-        /// File abbinato in ogni input, per identificativo della Lang o dell'ingresso di tracce esterne; manca per un input senza
+        /// File abbinato in ogni input, per identificativo della Lang o dell'Lang di tracce sfuse; manca per un input senza
         /// abbinamento
         /// </summary>
         public Dictionary<string, string> LangPaths { get; }

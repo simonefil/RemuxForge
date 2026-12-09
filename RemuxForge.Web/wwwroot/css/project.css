@@ -242,21 +242,15 @@
 /* Sorgenti: la prima riga porta file e cartelle degli input sopra le loro colonne */
 .rf-project tr.rf-project-input-row > td {
     background: color-mix(in srgb, var(--rz-text-color) 4%, transparent);
-    vertical-align: top;
+    vertical-align: middle;
     padding-top: 0.5rem;
     padding-bottom: 0.5rem;
 }
 
-/* «Aggiungi Lang» sulla riga di chip e percorsi, «Aggiungi tracce esterne» sotto: i pulsanti hanno l'altezza dei campi */
+/* «Aggiungi Lang» sulla riga di chip e percorsi, su una riga sola e alto quanto i campi */
 .rf-project .rf-project-add-lang {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 0.35rem;
-}
-
-.rf-project .rf-project-add-lang .rz-button {
     min-height: var(--rz-input-height);
+    white-space: nowrap;
 }
 
 .rf-project .rf-project-inline {

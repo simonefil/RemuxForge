@@ -20,12 +20,12 @@
     }
     kept.Add(LineOf("", null, null));
     List<InputChoice> inputs = new List<InputChoice> { new InputChoice(Project.SOURCE_INPUT_ID, "Source") };
-    inputs.AddRange(Project.Langs.Select(lang => new InputChoice(lang.Id, Project.LangLabel(lang))));
-    // Il Delay serve solo alle tracce esterne: la colonna c'è solo con un ingresso di tracce esterne
-    bool delays = Project.Externals.Count > 0;
+    inputs.AddRange(Project.Langs.Where(lang => !lang.Tracks).Select(lang => new InputChoice(lang.Id, Project.LangLabel(lang))));
+    // Delay e codifica servono solo alle tracce sfuse: le colonne ci sono solo con una Lang di tracce sfuse
+    bool delays = Project.Langs.Exists(lang => lang.Tracks);
 }
 <div class="rf-project-table-title">@AppText.T("web.toolbox.project.tracksKept")</div>
-@* La griglia aggiunge in coda le colonne nuove: con o senza Delay si ricrea, per tenerle nel loro ordine *@
+@* La griglia aggiunge in coda le colonne nuove: con o senza Delay e codifica si ricrea, per tenerle nel loro ordine *@
 <RadzenDataGrid @ref="_grid"
                 @key="@delays"
                 TItem="TrackLine"
@@ -121,9 +121,9 @@
         </RadzenDataGridColumn>
         <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnLanguage")" Width="3.25rem">
             <Template Context="line">
-                @if (line.Row?.Kind == ProjectRowKind.Group && Project.IsExternal(line.Row.InputId))
+                @if (line.Row?.Kind == ProjectRowKind.Group && Project.IsTracksLang(line.Row.InputId))
                 {
-                    @* Le tracce esterne non hanno sempre una lingua: si sceglie nella riga *@
+                    @* Le tracce sfuse non hanno sempre una lingua: si sceglie nella riga *@
                     string rowId = line.Row.Id;
                     <RadzenTextBox Value="@Language(line)" Disabled="@Disabled" MaxLength="3" class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.columnLanguage")"
                                    Change="@((string value) => ChangeRow(rowId, row => row.Language = LanguageValidator.TryNormalizeToIso6392((value ?? "").Trim(), out string language) ? language : ""))" />
@@ -174,11 +174,22 @@
         {
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDelay")" Width="5.5rem" CssClass="rf-project-wrap">
                 <Template Context="line">
-                    @if (line.Row?.Kind == ProjectRowKind.Group && Project.IsExternal(line.Row.InputId))
+                    @if (line.Row?.Kind == ProjectRowKind.Group && Project.IsTracksLang(line.Row.InputId))
                     {
                         string rowId = line.Row.Id;
                         <RadzenNumeric TValue="int" Value="@line.Row.Delay" Disabled="@Disabled" ShowUpDown="false" class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.columnDelay")"
                                        Change="@((int value) => ChangeRow(rowId, row => row.Delay = value))" />
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnCharset")" Width="7.5rem" CssClass="rf-project-wrap">
+                <Template Context="line">
+                    @if (line.Row?.Kind == ProjectRowKind.Group && line.Group?.IsTranslatable == true && Project.IsTracksLang(line.Row.InputId))
+                    {
+                        string rowId = line.Row.Id;
+                        <RadzenDropDown TValue="string" Data="@SubtitleCharsets.Choices" TextProperty="Value" ValueProperty="Key" Value="@line.Row.Charset" Disabled="@Disabled"
+                                        class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.columnCharset")"
+                                        Change="@((object value) => ChangeRow(rowId, row => row.Charset = value as string ?? ExternalSubtitle.DEFAULT_CHARSET))" />
                     }
                 </Template>
             </RadzenDataGridColumn>
@@ -312,6 +323,7 @@
             @if (delays)
             {
                 <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDelay")" Width="5.5rem" CssClass="rf-project-wrap" />
+                <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnCharset")" Width="7.5rem" CssClass="rf-project-wrap" />
             }
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="10.5rem">
                 <Template Context="line">@TranslateCell(line)</Template>
@@ -492,13 +504,12 @@
     /// <returns>Etichetta</returns>
     private RenderFragment OriginChip(string inputId)
     {
-        bool lang = Project.Langs.Exists(item => item.Id == inputId);
-        string icon = inputId == Project.SOURCE_INPUT_ID ? "movie" : lang ? "content_copy" : "attach_file";
-        return @<span class="@(lang ? "rf-remux-origin rf-project-origin rf-project-origin-lang" : "rf-remux-origin rf-project-origin")"><RadzenIcon Icon="@icon" aria-hidden="true" />@Project.InputLabel(inputId)</span>;
+        bool source = inputId == Project.SOURCE_INPUT_ID;
+        return @<span class="@(source ? "rf-remux-origin rf-project-origin" : "rf-remux-origin rf-project-origin rf-project-origin-lang")"><RadzenIcon Icon="@(source ? "movie" : "content_copy")" aria-hidden="true" />@Project.InputLabel(inputId)</span>;
     }
 
     /// <summary>
-    /// Lingua della traccia: del video Source, d'arrivo del tradotto, scelta per un gruppo di tracce esterne o del gruppo
+    /// Lingua della traccia: del video Source, d'arrivo del tradotto, scelta per un gruppo di tracce sfuse o del gruppo
     /// </summary>
     /// <param name="line">Riga mostrata</param>
     /// <returns>Lingua, vuota per i capitoli</returns>

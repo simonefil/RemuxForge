@@ -64,7 +64,7 @@ namespace RemuxForge.Web.Services.Toolbox
         private Project _project;
 
         /// <summary>
-        /// File di ogni Lang e di ogni ingresso di tracce esterne fra cui scegliere l'abbinamento a mano, letti alla prima richiesta dopo
+        /// File di ogni Lang fra cui scegliere l'abbinamento a mano, letti alla prima richiesta dopo
         /// una modifica
         /// </summary>
         private readonly Dictionary<string, List<string>> _langFiles;
@@ -288,30 +288,44 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Aggiunge un ingresso di tracce esterne senza file
+        /// Cambia il file o la cartella di una Lang e ne riconosce il tipo dai file: di video o di tracce sfuse. Un percorso vuoto, senza
+        /// file o con entrambi lascia il tipo com'è
         /// </summary>
-        public void AddExternal()
+        /// <param name="langId">Lang</param>
+        /// <param name="path">File o cartella</param>
+        public void SetLangPath(string langId, string path)
         {
-            this.Update(project => project.AddExternal());
+            string trimmed = (path ?? "").Trim();
+            bool recursive;
+            lock (this.StateLock)
+                recursive = this._project?.Recursive ?? false;
+            ProjectLangContent content = ProjectLang.ReadContent(trimmed, recursive);
+            this.Update(project =>
+            {
+                ProjectLang lang = project.Langs.Find(item => item.Id == langId);
+                if (lang == null)
+                    return;
+                lang.Path = trimmed;
+                if (content is ProjectLangContent.Video or ProjectLangContent.Tracks)
+                    lang.Tracks = content == ProjectLangContent.Tracks;
+            });
         }
 
         /// <summary>
-        /// Toglie una Lang o un ingresso di tracce esterne con i suoi abbinamenti e quanto il Project ha di suo
+        /// Toglie una Lang con i suoi abbinamenti e quanto il Project ha di suo
         /// </summary>
-        /// <param name="inputId">Lang o ingresso di tracce esterne</param>
-        public void RemoveInput(string inputId)
+        /// <param name="langId">Lang</param>
+        public void RemoveLang(string langId)
         {
             string label = "";
-            bool external = false;
             this.Update(project =>
             {
-                label = project.InputLabel(inputId);
-                external = project.IsExternal(inputId);
-                project.RemoveInput(inputId);
+                label = project.InputLabel(langId);
+                project.RemoveLang(langId);
             });
 
             if (label.Length > 0)
-                this.AppendLog(AppText.F(TEXT_PREFIX + (external ? ".externalRemoved" : ".langRemoved"), label));
+                this.AppendLog(AppText.F(TEXT_PREFIX + ".langRemoved", label));
         }
 
         /// <summary>
@@ -343,12 +357,11 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Abbina a mano un file di una Lang o di un ingresso di tracce esterne a un episodio; «Aggiorna» conserva la scelta finché il
-        /// file esiste. Un episodio che con quella Lang era senza abbinamento entra nel Project; uno escluso dall'ingresso di tracce
-        /// esterne vi rientra
+        /// Abbina a mano un file di una Lang a un episodio; «Aggiorna» conserva la scelta finché il file esiste. Un episodio che con
+        /// quella Lang di video era senza abbinamento entra nel Project; uno escluso dalla Lang di tracce sfuse vi rientra
         /// </summary>
         /// <param name="elementId">Episodio</param>
-        /// <param name="langId">Lang o ingresso di tracce esterne</param>
+        /// <param name="langId">Lang</param>
         /// <param name="langPath">File scelto</param>
         public void SetManualMatch(string elementId, string langId, string langPath)
         {
@@ -356,8 +369,8 @@ namespace RemuxForge.Web.Services.Toolbox
             this.Update(project =>
             {
                 ProjectElement element = project.Elements.Find(item => item.Id == elementId);
-                bool lang = project.Langs.Exists(item => item.Id == langId);
-                if (element == null || string.IsNullOrEmpty(langPath) || (!lang && !project.IsExternal(langId)))
+                ProjectLang lang = project.Langs.Find(item => item.Id == langId);
+                if (element == null || string.IsNullOrEmpty(langPath) || lang == null)
                     return;
                 ProjectLangMatch match = element.MatchOf(langId);
                 if (match == null)
@@ -365,7 +378,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     match = new ProjectLangMatch { LangId = langId };
                     element.Matches.Add(match);
                 }
-                if (lang && match.LangPath.Length == 0)
+                if (!lang.Tracks && match.LangPath.Length == 0)
                     element.Included = true;
                 match.LangPath = langPath;
                 match.Manual = true;
@@ -380,26 +393,26 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Esclude un episodio da un ingresso di tracce esterne: prosegue con Source e Lang, senza quelle tracce, finché non gli si
+        /// Esclude un episodio da una Lang di tracce sfuse: prosegue con Source e Lang, senza quelle tracce, finché non gli si
         /// abbina a mano un file
         /// </summary>
         /// <param name="elementId">Episodio</param>
-        /// <param name="externalId">Ingresso di tracce esterne</param>
-        public void ExcludeFromExternal(string elementId, string externalId)
+        /// <param name="langId">Lang di tracce sfuse</param>
+        public void ExcludeFromTracksLang(string elementId, string langId)
         {
             string label = "";
             string input = "";
             this.Update(project =>
             {
                 ProjectElement element = project.Elements.Find(item => item.Id == elementId);
-                if (element == null || !project.IsExternal(externalId))
+                if (element == null || !project.IsTracksLang(langId))
                     return;
-                element.Matches.RemoveAll(match => match.LangId == externalId);
-                element.Matches.Add(new ProjectLangMatch { LangId = externalId, Excluded = true });
+                element.Matches.RemoveAll(match => match.LangId == langId);
+                element.Matches.Add(new ProjectLangMatch { LangId = langId, Excluded = true });
                 label = project.EpisodeLabel(element);
                 if (label.Length == 0)
                     label = Path.GetFileName(element.SourcePath);
-                input = project.InputLabel(externalId);
+                input = project.InputLabel(langId);
             });
 
             if (label.Length > 0)
@@ -429,16 +442,20 @@ namespace RemuxForge.Web.Services.Toolbox
             bool sourceFile = File.Exists(project.SourcePath);
             if (!sourceFile && !Directory.Exists(project.SourcePath))
                 return AppText.T(TEXT_PREFIX + ".sourceMissing");
+            // Il tipo di ogni Lang si riconosce di nuovo dai file: la cartella può essere cambiata
+            Dictionary<string, bool> tracks = new Dictionary<string, bool>(StringComparer.Ordinal);
             foreach (ProjectLang lang in project.Langs)
             {
                 if (!File.Exists(lang.Path) && !Directory.Exists(lang.Path))
                     return AppText.F(TEXT_PREFIX + ".langMissing", project.LangLabel(lang));
                 if (sourceFile && !File.Exists(lang.Path))
                     return AppText.F(TEXT_PREFIX + ".langNotFile", project.LangLabel(lang));
+                ProjectLangContent content = ProjectLang.ReadContent(lang.Path, project.Recursive);
+                if (content == ProjectLangContent.Mixed)
+                    return AppText.F(TEXT_PREFIX + ".langMixed", project.LangLabel(lang));
+                if (content != ProjectLangContent.Empty && lang.Tracks != (content == ProjectLangContent.Tracks))
+                    tracks[lang.Id] = content == ProjectLangContent.Tracks;
             }
-            ProjectExternal unreadable = project.Externals.Find(item => !File.Exists(item.Path) && !Directory.Exists(item.Path));
-            if (unreadable != null)
-                return AppText.F(TEXT_PREFIX + ".langMissing", project.ExternalLabel(unreadable));
             if (!sourceFile)
             {
                 try
@@ -451,27 +468,27 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
             }
 
+            if (tracks.Count > 0)
+                this.Update(item => item.Langs.Where(lang => tracks.ContainsKey(lang.Id)).ToList().ForEach(lang => lang.Tracks = tracks[lang.Id]));
             bool started = this.TryRunExclusive(() => this.RunRefresh(project));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
         /// <summary>
-        /// File di una Lang o di un ingresso di tracce esterne fra cui scegliere l'abbinamento a mano
+        /// File di una Lang fra cui scegliere l'abbinamento a mano
         /// </summary>
-        /// <param name="inputId">Lang o ingresso di tracce esterne</param>
+        /// <param name="inputId">Lang</param>
         /// <returns>Percorsi per nome, vuoto se l'input non c'è o non si legge</returns>
-        public List<string> InputFiles(string inputId)
+        public List<string> LangFiles(string inputId)
         {
             lock (this.StateLock)
             {
                 ProjectLang lang = this._project?.Langs.Find(item => item.Id == inputId);
-                ProjectExternal external = this._project?.Externals.Find(item => item.Id == inputId);
-                if (lang == null && external == null)
+                if (lang == null)
                     return new List<string>();
                 if (!this._langFiles.TryGetValue(inputId, out List<string> files))
                 {
-                    files = lang != null ? ProjectFileScan.ListFiles(lang.Path, this._project.Recursive, MediaContainerFormats.Extensions) :
-                        ProjectFileScan.ListFiles(external.Path, this._project.Recursive, ProjectExternal.Extensions);
+                    files = ProjectFileScan.ListFiles(lang.Path, this._project.Recursive, lang.Tracks ? ProjectLang.TrackExtensions : MediaContainerFormats.Extensions);
                     this._langFiles[inputId] = files;
                 }
                 return new List<string>(files);

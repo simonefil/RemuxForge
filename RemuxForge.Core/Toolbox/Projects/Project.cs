@@ -1,6 +1,7 @@
 using RemuxForge.Core.Audio;
 using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Localization;
+using RemuxForge.Core.Media;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
 using RemuxForge.Core.Toolbox.SubtitleTranslation;
@@ -98,7 +99,6 @@ namespace RemuxForge.Core.Toolbox.Projects
             this.SourcePath = "";
             this.Recursive = true;
             this.Langs = new List<ProjectLang>();
-            this.Externals = new List<ProjectExternal>();
             this.MatchPattern = @"S(\d+)E(\d+)";
             this.DestinationFolder = "";
             this.Elements = new List<ProjectElement>();
@@ -172,14 +172,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         public bool Recursive { get; set; }
 
         /// <summary>
-        /// Lang, indipendenti fra loro e senza ordine
+        /// Lang, indipendenti fra loro e senza ordine: di video, sincronizzate, o di tracce sfuse, mai sincronizzate
         /// </summary>
         public List<ProjectLang> Langs { get; set; }
-
-        /// <summary>
-        /// Ingressi di tracce esterne: file o cartelle di sottotitoli e audio sfusi, abbinati agli episodi come le Lang e mai sincronizzati
-        /// </summary>
-        public List<ProjectExternal> Externals { get; set; }
 
         /// <summary>
         /// Espressione che abbina i file Lang ai file Source
@@ -277,45 +272,34 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Aggiunge un ingresso di tracce esterne senza file
+        /// Toglie una Lang con i suoi abbinamenti, le sue righe, i suoi stati, i suoi pezzi e il lavoro a mano; i capitoli che venivano da
+        /// lei tornano al Source
         /// </summary>
-        /// <returns>Ingresso aggiunto</returns>
-        public ProjectExternal AddExternal()
+        /// <param name="langId">Lang</param>
+        /// <returns>True se la Lang c'era</returns>
+        public bool RemoveLang(string langId)
         {
-            ProjectExternal external = new ProjectExternal { Id = Guid.NewGuid().ToString("N") };
-            this.Externals.Add(external);
-            return external;
-        }
-
-        /// <summary>
-        /// Toglie una Lang o un ingresso di tracce esterne con i suoi abbinamenti, le sue righe, i suoi stati, i suoi pezzi e il lavoro a
-        /// mano; i capitoli che venivano da lei tornano al Source
-        /// </summary>
-        /// <param name="inputId">Lang o ingresso di tracce esterne</param>
-        /// <returns>True se l'input c'era</returns>
-        public bool RemoveInput(string inputId)
-        {
-            if (this.Langs.RemoveAll(lang => lang.Id == inputId) + this.Externals.RemoveAll(external => external.Id == inputId) == 0)
+            if (this.Langs.RemoveAll(lang => lang.Id == langId) == 0)
                 return false;
 
             foreach (ProjectElement element in this.Elements)
             {
-                element.Matches.RemoveAll(match => match.LangId == inputId);
-                element.States.RemoveAll(state => state.InputId == inputId);
-                element.StatesBeforeExclusion.RemoveAll(state => state.InputId == inputId);
-                element.Pieces.RemoveAll(piece => piece.InputId == inputId);
-                element.ManualWork.RemoveAll(work => work.LangId == inputId);
+                element.Matches.RemoveAll(match => match.LangId == langId);
+                element.States.RemoveAll(state => state.InputId == langId);
+                element.StatesBeforeExclusion.RemoveAll(state => state.InputId == langId);
+                element.Pieces.RemoveAll(piece => piece.InputId == langId);
+                element.ManualWork.RemoveAll(work => work.LangId == langId);
             }
-            this.Rows.RemoveAll(row => row.InputId == inputId);
-            if (this.ChaptersInputId == inputId)
+            this.Rows.RemoveAll(row => row.InputId == langId);
+            if (this.ChaptersInputId == langId)
                 this.ChaptersInputId = SOURCE_INPUT_ID;
             return true;
         }
 
         /// <summary>
         /// Allinea la tabella del risultato all'inventario: il video Source in testa e, in fondo, una riga per ogni gruppo che non ne ha
-        /// ancora una, tenuta se il gruppo è del Source o di tracce esterne; nome e flag partono da quelli d'origine. La lingua di un gruppo
-        /// di tracce esterne senza lingua viene dal nome del file, come nome.ita.srt. Le righe esistenti restano come sono.
+        /// ancora una, tenuta se il gruppo è del Source o di una Lang di tracce sfuse; nome e flag partono da quelli d'origine. La lingua di un
+        /// gruppo di tracce sfuse senza lingua viene dal nome del file, come nome.ita.srt. Le righe esistenti restano come sono.
         /// Senza un inventario completo di almeno un episodio incluso la tabella non cambia
         /// </summary>
         /// <param name="inventory">Inventario degli episodi inclusi</param>
@@ -341,7 +325,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             {
                 if (this.RowOf(group.InputId, group.Group.Key) != null)
                     continue;
-                bool external = this.IsExternal(group.InputId);
+                bool external = this.IsTracksLang(group.InputId);
                 string language = "";
                 if (external && (string.IsNullOrEmpty(group.Group.Language) || group.Group.Language == "und"))
                 {
@@ -517,17 +501,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Nome di un ingresso di tracce esterne con il suo numero, per esempio «Esterne 1»
-        /// </summary>
-        /// <param name="external">Ingresso di tracce esterne</param>
-        /// <returns>Nome dell'ingresso</returns>
-        public string ExternalLabel(ProjectExternal external)
-        {
-            return AppText.F("web.toolbox.project.external", this.Externals.IndexOf(external) + 1);
-        }
-
-        /// <summary>
-        /// Nome di un input: «Source», il nome della Lang o dell'ingresso di tracce esterne
+        /// Nome di un input: «Source» o il nome della Lang
         /// </summary>
         /// <param name="inputId">Input</param>
         /// <returns>Nome dell'input, vuoto per un input tolto</returns>
@@ -536,31 +510,27 @@ namespace RemuxForge.Core.Toolbox.Projects
             if (inputId == SOURCE_INPUT_ID)
                 return "Source";
             ProjectLang lang = this.Langs.Find(item => item.Id == inputId);
-            if (lang != null)
-                return this.LangLabel(lang);
-            ProjectExternal external = this.Externals.Find(item => item.Id == inputId);
-            return external != null ? this.ExternalLabel(external) : "";
+            return lang != null ? this.LangLabel(lang) : "";
         }
 
         /// <summary>
-        /// True se l'input è un ingresso di tracce esterne
+        /// True se l'input è una Lang di tracce sfuse
         /// </summary>
         /// <param name="inputId">Input</param>
-        /// <returns>True per un ingresso di tracce esterne</returns>
-        public bool IsExternal(string inputId)
+        /// <returns>True per una Lang di tracce sfuse</returns>
+        public bool IsTracksLang(string inputId)
         {
-            return this.Externals.Exists(external => external.Id == inputId);
+            return this.Langs.Exists(lang => lang.Id == inputId && lang.Tracks);
         }
 
         /// <summary>
-        /// True se l'episodio ha il file in ogni Lang e in ogni ingresso di tracce esterne da cui non è stato escluso
+        /// True se l'episodio ha il file in ogni Lang; da una Lang di tracce sfuse può invece essere escluso
         /// </summary>
         /// <param name="element">Episodio</param>
         /// <returns>True se l'episodio è abbinato</returns>
         public bool IsMatched(ProjectElement element)
         {
-            return this.Langs.TrueForAll(lang => element.MatchOf(lang.Id) is { LangPath.Length: > 0 }) &&
-                this.Externals.TrueForAll(external => element.MatchOf(external.Id) is { LangPath.Length: > 0 } or { Excluded: true });
+            return this.Langs.TrueForAll(lang => element.MatchOf(lang.Id) is { LangPath.Length: > 0 } || (lang.Tracks && element.MatchOf(lang.Id) is { Excluded: true }));
         }
 
         /// <summary>
@@ -586,16 +556,17 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Ingresso di tracce esterne del Project: file o cartella di sottotitoli e audio sfusi
+    /// Lang del Project: file o cartella e impostazioni dei suoi pannelli di Preparazione. Una Lang di video si sincronizza col Source;
+    /// una Lang di tracce sfuse, sottotitoli e audio, entra nel risultato col Delay delle sue righe
     /// </summary>
-    public class ProjectExternal
+    public class ProjectLang : IRemuxLangSettings
     {
         #region Costanti
 
         /// <summary>
         /// Estensioni delle tracce sfuse che mkvmerge legge: sottotitoli di testo e PGS, audio elementari e contenitori solo audio
         /// </summary>
-        public static readonly string[] Extensions =
+        public static readonly string[] TrackExtensions =
         {
             ".srt", ".ass", ".ssa", ".sup",
             ".ac3", ".eac3", ".eb3", ".ec3", ".aac", ".m4a", ".caf", ".mlp", ".thd", ".truehd", ".dts", ".dtshd", ".dtsma", ".flac", ".mp2", ".mp3",
@@ -604,26 +575,6 @@ namespace RemuxForge.Core.Toolbox.Projects
 
         #endregion
 
-        #region Proprietà
-
-        /// <summary>
-        /// Identificativo dell'ingresso, stabile per abbinamenti, righe, stati e pezzi
-        /// </summary>
-        public string Id { get; set; } = "";
-
-        /// <summary>
-        /// File o cartella delle tracce
-        /// </summary>
-        public string Path { get; set; } = "";
-
-        #endregion
-    }
-
-    /// <summary>
-    /// Lang del Project: file o cartella e impostazioni dei suoi pannelli di Preparazione
-    /// </summary>
-    public class ProjectLang : IRemuxLangSettings
-    {
         #region Costruttore
 
         /// <summary>
@@ -663,6 +614,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Cartella o file Lang
         /// </summary>
         public string Path { get; set; }
+
+        /// <summary>
+        /// True per una Lang di tracce sfuse, riconosciuta dai file del percorso
+        /// </summary>
+        public bool Tracks { get; set; }
 
         /// <summary>
         /// Lingua della Lang letta dai suoi file, vuota prima della lettura
@@ -744,12 +700,25 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
+        /// Riconosce dai file di un percorso di che Lang si tratta: di video, di tracce sfuse, di entrambi o di nessuno
+        /// </summary>
+        /// <param name="path">File o cartella della Lang</param>
+        /// <param name="recursive">Cerca anche nelle sottocartelle</param>
+        /// <returns>Contenuto del percorso</returns>
+        public static ProjectLangContent ReadContent(string path, bool recursive)
+        {
+            bool video = ProjectFileScan.ListFiles(path, recursive, MediaContainerFormats.Extensions).Count > 0;
+            bool tracks = ProjectFileScan.ListFiles(path, recursive, TrackExtensions).Count > 0;
+            return video && tracks ? ProjectLangContent.Mixed : video ? ProjectLangContent.Video : tracks ? ProjectLangContent.Tracks : ProjectLangContent.Empty;
+        }
+
+        /// <summary>
         /// True se la sincronizzazione rielabora l'audio della Lang: Deep Analysis, correzione della velocità o riempimento dal Source
         /// </summary>
         /// <returns>True se l'audio della Lang va convertito</returns>
         public bool RequiresAudioConversion()
         {
-            return this.MuxKind == RemuxMuxKind.DeepAnalysis || this.SpeedCorrectionMode != Options.SPEED_CORRECTION_OFF || IRemuxLangSettings.HasSourceFill(this);
+            return !this.Tracks && this.MuxKind == RemuxMuxKind.DeepAnalysis || this.SpeedCorrectionMode != Options.SPEED_CORRECTION_OFF || IRemuxLangSettings.HasSourceFill(this);
         }
 
         /// <summary>
@@ -781,6 +750,32 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
+    /// Contenuto del percorso di una Lang
+    /// </summary>
+    public enum ProjectLangContent
+    {
+        /// <summary>
+        /// Nessun video e nessuna traccia sfusa
+        /// </summary>
+        Empty,
+
+        /// <summary>
+        /// Solo video
+        /// </summary>
+        Video,
+
+        /// <summary>
+        /// Solo tracce sfuse
+        /// </summary>
+        Tracks,
+
+        /// <summary>
+        /// Video e tracce sfuse insieme
+        /// </summary>
+        Mixed
+    }
+
+    /// <summary>
     /// Riga della tabella del risultato: una traccia del file finale con la sua origine, cosa ci si fa, nome e flag
     /// </summary>
     public class ProjectResultRow
@@ -805,6 +800,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             this.Default = false;
             this.Forced = false;
             this.Delay = 0;
+            this.Charset = ExternalSubtitle.DEFAULT_CHARSET;
         }
 
         #endregion
@@ -822,7 +818,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectRowKind Kind { get; set; }
 
         /// <summary>
-        /// Input che fornisce la traccia: il Source, una Lang o un ingresso di tracce esterne
+        /// Input che fornisce la traccia: il Source, una Lang
         /// </summary>
         public string InputId { get; set; }
 
@@ -847,7 +843,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public string TranslatedRowId { get; set; }
 
         /// <summary>
-        /// Lingua d'arrivo di un tradotto; per un gruppo di tracce esterne la lingua scelta, vuota per quella del gruppo
+        /// Lingua d'arrivo di un tradotto; per un gruppo di tracce sfuse la lingua scelta, vuota per quella del gruppo
         /// </summary>
         public string Language { get; set; }
 
@@ -872,9 +868,14 @@ namespace RemuxForge.Core.Toolbox.Projects
         public bool Forced { get; set; }
 
         /// <summary>
-        /// Delay in millisecondi di un gruppo di tracce esterne, uguale in tutti gli episodi
+        /// Delay in millisecondi di un gruppo di tracce sfuse, uguale in tutti gli episodi
         /// </summary>
         public int Delay { get; set; }
+
+        /// <summary>
+        /// Codifica di un gruppo di sottotitoli di testo di una Lang di tracce sfuse, per i file senza BOM che non sono UTF-8
+        /// </summary>
+        public string Charset { get; set; }
 
         #endregion
     }

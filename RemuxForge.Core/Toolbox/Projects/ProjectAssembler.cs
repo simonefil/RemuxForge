@@ -16,8 +16,8 @@ using System.Threading;
 namespace RemuxForge.Core.Toolbox.Projects
 {
     /// <summary>
-    /// Assemblaggio del file di un episodio: un mux solo dal Source, dai pezzi della Preparazione e dai file di tracce esterne, con le
-    /// tracce, i nomi, i flag, i delay delle tracce esterne e l'ordine del file atteso, i capitoli della riga Capitoli e, se chiesta, la
+    /// Assemblaggio del file di un episodio: un mux solo dal Source, dai pezzi della Preparazione e dai file di tracce sfuse, con le
+    /// tracce, i nomi, i flag, i delay delle tracce sfuse e l'ordine del file atteso, i capitoli della riga Capitoli e, se chiesta, la
     /// ricodifica del video con il profilo per nome. Il file si scrive nella destinazione, mai sopra il Source o un file abbinato
     /// </summary>
     public sealed class ProjectAssembler
@@ -54,9 +54,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
-        /// Scrive il file atteso di un episodio. Ogni traccia viene dal Source, dal pezzo che la porta o dal file di tracce esterne, con
-        /// lingua della traccia (d'arrivo per un tradotto, scelta per un gruppo di tracce esterne), nome e flag della sua riga; una traccia
-        /// esterna, e il suo tradotto, entrano con il delay della riga. Il tradotto lasciato con «Prosegui senza» non entra, ogni altra
+        /// Scrive il file atteso di un episodio. Ogni traccia viene dal Source, dal pezzo che la porta o dal file di tracce sfuse, con
+        /// lingua della traccia (d'arrivo per un tradotto, scelta per un gruppo di tracce sfuse), nome e flag della sua riga; una traccia
+        /// sfusa, e il suo tradotto, entrano con il delay della riga. Il tradotto lasciato con «Prosegui senza» non entra, ogni altra
         /// traccia mancante ferma l'episodio. Il file prende il nome finale solo a lavoro finito
         /// </summary>
         /// <param name="element">Episodio</param>
@@ -92,16 +92,16 @@ namespace RemuxForge.Core.Toolbox.Projects
                             Path.GetFileNameWithoutExtension(item.Path) == row.Id + "-t" + track.Track.Id);
                         placed.Add((track, piece?.Path ?? "", piece != null ? 0 : track.Track.Id, "", 0));
                     }
-                    else if (row.Kind == ProjectRowKind.Group && this._project.IsExternal(row.InputId))
+                    else if (row.Kind == ProjectRowKind.Group && this._project.IsTracksLang(row.InputId))
                     {
-                        // Un audio esterno convertito ha il suo pezzo; le altre tracce esterne entrano dal loro file
+                        // Un audio sfuso convertito ha il suo pezzo; le altre tracce sfuse entrano dal loro file
                         string file = element.MatchOf(row.InputId)?.LangPath ?? "";
                         if (file.Length == 0)
                             return AppText.F("toolbox.project.trackMissing", track.Kind + " " + track.Language, this._project.InputLabel(row.InputId));
                         piece = element.Pieces.Find(item => item.Kind == ProjectPieceKind.SourceAudio && item.RowId == row.Id &&
                             Path.GetFileNameWithoutExtension(item.Path) == row.Id + "-t" + track.Track.Id);
-                        // Un sottotitolo esterno di testo entra come nel Remux: UTF-8 o con BOM, altrimenti si ferma col motivo
-                        ExternalSubtitle subtitle = new ExternalSubtitle { FilePath = file, Codec = ExternalSubtitle.CodecForExtension(Path.GetExtension(file)) };
+                        // Un sottotitolo sfuso di testo entra come nel Remux: si legge nella codifica della riga, altrimenti si ferma col motivo
+                        ExternalSubtitle subtitle = new ExternalSubtitle { FilePath = file, Codec = ExternalSubtitle.CodecForExtension(Path.GetExtension(file)), Charset = row.Charset };
                         try
                         {
                             subtitle.Validate();
@@ -112,7 +112,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                         }
                         placed.Add((track, piece?.Path ?? file, piece != null ? 0 : track.Track.Id, subtitle.CommandCharset(), row.Delay));
                     }
-                    else if (row.InputId == Project.SOURCE_INPUT_ID || this._project.IsExternal(row.InputId))
+                    else if (row.InputId == Project.SOURCE_INPUT_ID || this._project.IsTracksLang(row.InputId))
                     {
                         piece = element.Pieces.Find(item => item.Kind == ProjectPieceKind.Translated && item.RowId == row.Id);
                         if (piece == null)
@@ -190,10 +190,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                         if (delay != 0)
                             inputOptions.AddRange(new[] { "--sync", trackId + ":" + delay.ToString(CultureInfo.InvariantCulture) });
                     }
-                    // Dai pezzi e dai file esterni entrano solo le tracce: capitoli e tag globali restano quelli del Source. Le tracce di una
-                    // Lang tengono i loro tag come nel mux del file Lang; un pezzo scritto da ffmpeg e un file esterno no
+                    // Dai pezzi e dai file sfusi entrano solo le tracce: capitoli e tag globali restano quelli del Source. Le tracce di una
+                    // Lang di video tengono i loro tag come nel mux del file Lang; un pezzo scritto da ffmpeg e un file sfuso no
                     if (file.Key.Length > 0)
-                        inputOptions.AddRange(this._project.Langs.Exists(lang => lang.Id == file.First().Expected.Row.InputId) ? new[] { "--no-chapters", "--no-global-tags" } :
+                        inputOptions.AddRange(this._project.Langs.Exists(lang => lang.Id == file.First().Expected.Row.InputId && !lang.Tracks) ? new[] { "--no-chapters", "--no-global-tags" } :
                             new[] { "--no-chapters", "--no-global-tags", "--no-track-tags" });
                     else if (chapters != null)
                         inputOptions.Add("--no-chapters");

@@ -20,7 +20,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     public sealed record ProjectExpectedTrack(ProjectResultRow Row, string Kind, TrackInfo Track)
     {
         /// <summary>
-        /// Lingua della traccia nel file: quella della riga per un tradotto o un gruppo di tracce esterne che ne ha una, altrimenti
+        /// Lingua della traccia nel file: quella della riga per un tradotto o un gruppo di tracce sfuse che ne ha una, altrimenti
         /// quella letta
         /// </summary>
         public string Language

@@ -78,7 +78,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>Capitoli di una Lang allineati al Source</summary>
         Chapters,
 
-        /// <summary>Audio convertito di una riga del Source o di un ingresso di tracce esterne</summary>
+        /// <summary>Audio convertito di una riga del Source o di una Lang di tracce sfuse</summary>
         SourceAudio,
 
         /// <summary>Sottotitolo estratto da tradurre di una riga</summary>
@@ -131,7 +131,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public bool Included { get; set; }
 
         /// <summary>
-        /// File abbinato di ogni Lang e di ogni ingresso di tracce esterne
+        /// File abbinato di ogni Lang
         /// </summary>
         public List<ProjectLangMatch> Matches { get; set; } = new List<ProjectLangMatch>();
 
@@ -160,9 +160,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
-        /// Abbinamento dell'episodio con una Lang o un ingresso di tracce esterne
+        /// Abbinamento dell'episodio con una Lang
         /// </summary>
-        /// <param name="langId">Lang o ingresso di tracce esterne</param>
+        /// <param name="langId">Lang</param>
         /// <returns>Abbinamento, null se l'input non è mai stato abbinato</returns>
         public ProjectLangMatch MatchOf(string langId)
         {
@@ -219,14 +219,14 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// File di una Lang o di un ingresso di tracce esterne abbinato a un episodio
+    /// File di una Lang abbinato a un episodio
     /// </summary>
     public class ProjectLangMatch
     {
         #region Proprietà
 
         /// <summary>
-        /// Lang o ingresso di tracce esterne
+        /// Lang
         /// </summary>
         public string LangId { get; set; } = "";
 
@@ -241,7 +241,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public bool Manual { get; set; }
 
         /// <summary>
-        /// Episodio escluso dall'ingresso di tracce esterne: prosegue senza quelle tracce finché non gli si abbina a mano un file
+        /// Episodio escluso dalla Lang di tracce sfuse: prosegue senza quelle tracce finché non gli si abbina a mano un file
         /// </summary>
         public bool Excluded { get; set; }
 
@@ -261,7 +261,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectPieceKind Kind { get; set; }
 
         /// <summary>
-        /// Input del pezzo: il Source, una Lang o un ingresso di tracce esterne
+        /// Input del pezzo: il Source, una Lang
         /// </summary>
         public string InputId { get; set; } = "";
 

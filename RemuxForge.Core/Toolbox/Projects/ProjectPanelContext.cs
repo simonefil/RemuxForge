@@ -125,7 +125,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             List<(ProjectPanelKind Kind, string Id)> keys = new List<(ProjectPanelKind Kind, string Id)>();
             if (project != null && inventory != null && inventory.Complete && inventory.EpisodeCount > 0)
             {
-                keys.AddRange(project.Langs.Select(lang => (ProjectPanelKind.Lang, lang.Id)));
+                keys.AddRange(project.Langs.Where(lang => !lang.Tracks).Select(lang => (ProjectPanelKind.Lang, lang.Id)));
                 keys.AddRange(project.Rows.Where(row => row.Kind == ProjectRowKind.Translation)
                     .Where(row => project.Rows.Find(origin => origin.Id == row.TranslatedRowId) is ProjectResultRow origin && inventory.GroupOf(origin) != null)
                     .Select(row => (ProjectPanelKind.Translation, row.Id)));
