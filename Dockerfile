@@ -11,12 +11,14 @@ COPY RemuxForge.Web/ ./RemuxForge.Web/
 RUN dotnet publish RemuxForge.Web/RemuxForge.Web.csproj -c Release -p:Version=${VERSION} -o /app
 
 # Stage 2: Runtime
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute
 WORKDIR /app
 ENV LANG=C.UTF-8
-ARG FFMPEG_RELEASE_BRANCH=9.0
+ARG FFMPEG_RELEASE_BRANCH=9.1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    mkvtoolnix mediainfo curl xz-utils libvulkan1 mesa-vulkan-drivers \
+    mkvtoolnix mediainfo curl xz-utils \
+    libvulkan1 mesa-vulkan-drivers \
+    libva2 libva-drm2 intel-media-va-driver-non-free \
     && curl -L -o /tmp/ffmpeg.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n${FFMPEG_RELEASE_BRANCH}-latest-linux64-gpl-${FFMPEG_RELEASE_BRANCH}.tar.xz \
     && tar -xf /tmp/ffmpeg.tar.xz -C /tmp \
     && cp /tmp/ffmpeg-n${FFMPEG_RELEASE_BRANCH}-latest-linux64-gpl-${FFMPEG_RELEASE_BRANCH}/bin/ffmpeg /usr/local/bin/ \
