@@ -69,6 +69,27 @@ docker run -d \
 
 Paths typed in the WebUI are resolved inside the container. See [Docker](https://github.com/simonefil/RemuxForge/wiki/Docker) for Compose, permissions and GPU acceleration, [Settings](https://github.com/simonefil/RemuxForge/wiki/Settings#data-and-environment) for the data directory, and [CLI](https://github.com/simonefil/RemuxForge/wiki/CLI#environment-variables) for the environment variables.
 
+### Container environment variables
+
+| Variable | Applies to | Default | Purpose |
+|---|---|---|---|
+| `REMUXFORGE_DATA_DIR` | CLI, WebUI | Executable directory; `/data` in the Docker image | Parent directory of `.remux-forge`, which holds settings, presets and temporary files. Mount it as a volume. |
+| `REMUXFORGE_PORT` | WebUI | `5000` | HTTP port. Takes precedence over `--port`; a value outside 1-65535 falls back to `5000`. |
+| `REMUXFORGE_LOG_FILE` | CLI, WebUI | Disabled | Append log lines to this file. |
+| `REMUXFORGE_LANG` | CLI, WebUI | `Ui.Language`, else `en` | Interface, log and console language at start-up, `en` or `it`, in place of the saved one. `--lang` takes precedence in the CLI. |
+| `Logging__LogLevel__Default` | WebUI | `Information` | Minimum level for host and framework log lines in `docker logs`. |
+| `Logging__LogLevel__<Category>` | WebUI | Inherits `Default` | Overrides the level for one category, for example `Logging__LogLevel__Microsoft.AspNetCore`. |
+
+The `Logging__` variables use the standard ASP.NET Core configuration, so they apply without any config file. Accepted levels, from most to least verbose: `Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical`, `None`. The job log shown in the WebUI is separate and is not affected. The full reference for the first four variables is on the [CLI](https://github.com/simonefil/RemuxForge/wiki/CLI#environment-variables) wiki page.
+
+To keep `docker logs` limited to warnings and errors:
+
+```yaml
+environment:
+  - Logging__LogLevel__Default=Warning
+  - Logging__LogLevel__Microsoft.AspNetCore=Warning
+```
+
 ## CLI
 
 `RemuxForge.Cli` runs Remux, Split and Metadata jobs from scripts and schedulers:
