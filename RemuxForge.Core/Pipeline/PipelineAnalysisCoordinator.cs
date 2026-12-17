@@ -10,6 +10,7 @@ using RemuxForge.Core.Models;
 using RemuxForge.Core.Tools;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 
@@ -223,6 +224,7 @@ namespace RemuxForge.Core.Pipeline
 
             // Pulisce gli esiti derivati per evitare di riutilizzare risultati di un tentativo precedente
             record.ResetDerivedState();
+            record.AnalysisStartTimestamp = Stopwatch.GetTimestamp();
 
             // Associa il log al record corrente per conservare il contesto dell'analisi
             this._setupLogRedirect(record);
@@ -522,7 +524,7 @@ namespace RemuxForge.Core.Pipeline
             if (frameSyncAccepted)
             {
                 run.SyncOffset = frameSyncOffset;
-                ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Success, AppText.F("framesync.pipeline.offset", Utils.FormatDelay(frameSyncOffset), this._frameSyncService.FrameSyncTimeMs));
+                ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Success, AppText.F("framesync.pipeline.offset", Utils.FormatDelay(frameSyncOffset), Utils.FormatDuration(this._frameSyncService.FrameSyncTimeMs)));
                 if (record.FrameSyncResult != null)
                 {
                     ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Debug, AppText.F("framesync.pipeline.confidence", record.FrameSyncResult.Confidence.ToString("P0", System.Globalization.CultureInfo.InvariantCulture)));
@@ -574,6 +576,7 @@ namespace RemuxForge.Core.Pipeline
                 }
             }
 
+            this.WriteAnalysisTime(record);
             this._clearLogRedirect();
 
             return true;
@@ -615,6 +618,8 @@ namespace RemuxForge.Core.Pipeline
                 }
             }
 
+            this.WriteAnalysisTime(record);
+
             if (this._fileUpdated != null)
             {
                 this._fileUpdated(record);
@@ -623,6 +628,22 @@ namespace RemuxForge.Core.Pipeline
             this._clearLogRedirect();
 
             return true;
+        }
+
+        /// <summary>
+        /// Writes the time elapsed since the analysis started to the record log and clears the start timestamp
+        /// </summary>
+        /// <param name="record">Record whose analysis has ended</param>
+        private void WriteAnalysisTime(FileProcessingRecord record)
+        {
+            if (record == null || record.AnalysisStartTimestamp == 0)
+            {
+                return;
+            }
+
+            long elapsedMs = (long)Stopwatch.GetElapsedTime(record.AnalysisStartTimestamp).TotalMilliseconds;
+            record.AnalysisStartTimestamp = 0;
+            ConsoleHelper.Write(LogSection.General, LogLevel.Info, AppText.F("remux.pipeline.analysisTime", Utils.FormatDuration(elapsedMs)));
         }
 
         /// <summary>
