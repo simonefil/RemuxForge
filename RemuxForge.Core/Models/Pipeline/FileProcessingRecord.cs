@@ -340,6 +340,11 @@ namespace RemuxForge.Core.Models
         public long MergeTimeMs { get; set; }
 
         /// <summary>
+        /// Stopwatch timestamp taken when the current analysis started, zero when no analysis is running
+        /// </summary>
+        public long AnalysisStartTimestamp { get; set; }
+
+        /// <summary>
         /// Indica se l'elaborazione è stata completata con successo
         /// </summary>
         public bool Success { get; set; }

@@ -101,6 +101,42 @@ namespace RemuxForge.Core.Infrastructure
         }
 
         /// <summary>
+        /// Formats a duration as readable text followed by the exact milliseconds, for example 1m 53s (113579ms)
+        /// </summary>
+        /// <param name="durationMs">Duration in milliseconds, negative values are treated as zero</param>
+        /// <returns>The formatted duration, milliseconds only when below one second</returns>
+        public static string FormatDuration(long durationMs)
+        {
+            long ms = durationMs < 0 ? 0 : durationMs;
+            string result;
+
+            if (ms < 1000)
+            {
+                result = ms.ToString(CultureInfo.InvariantCulture) + "ms";
+            }
+            else
+            {
+                string readable;
+                if (ms < 60000)
+                {
+                    readable = (ms / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "s";
+                }
+                else if (ms < 3600000)
+                {
+                    readable = (ms / 60000) + "m " + (ms / 1000 % 60) + "s";
+                }
+                else
+                {
+                    readable = (ms / 3600000) + "h " + (ms / 60000 % 60).ToString("D2", CultureInfo.InvariantCulture) + "m " + (ms / 1000 % 60).ToString("D2", CultureInfo.InvariantCulture) + "s";
+                }
+
+                result = readable + " (" + ms.ToString(CultureInfo.InvariantCulture) + "ms)";
+            }
+
+            return result;
+        }
+
+        /// <summary>
         /// Formatta secondi come timestamp HH:MM:SS.mmm, la forma che accettano mkvmerge e le opzioni di taglio
         /// </summary>
         /// <param name="seconds">Numero di secondi</param>

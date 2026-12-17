@@ -120,7 +120,7 @@ namespace RemuxForge.Core.Pipeline
 
                 if (exitCode == 0 || exitCode == 1)
                 {
-                    ConsoleHelper.Write(LogSection.Merge, LogLevel.Success, AppText.F("remux.pipeline.mergeCompleted", record.MergeTimeMs));
+                    ConsoleHelper.Write(LogSection.Merge, LogLevel.Success, AppText.F("remux.pipeline.mergeCompleted", Utils.FormatDuration(record.MergeTimeMs)));
                     ConsoleHelper.Progress(LogSection.Merge, 100, AppText.T("remux.pipeline.progressMergeCompleted"));
 
                     if (options.Overwrite)
@@ -210,7 +210,7 @@ namespace RemuxForge.Core.Pipeline
                     record.EncodedSize = encodedInfo.Length;
                 }
 
-                ConsoleHelper.Write(LogSection.Encode, LogLevel.Success, AppText.F("remux.pipeline.encodingCompleted", record.EncodingTimeMs));
+                ConsoleHelper.Write(LogSection.Encode, LogLevel.Success, AppText.F("remux.pipeline.encodingCompleted", Utils.FormatDuration(record.EncodingTimeMs)));
                 record.Success = true;
                 record.Status = FileStatus.Done;
             }

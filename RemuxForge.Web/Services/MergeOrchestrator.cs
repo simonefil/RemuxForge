@@ -506,6 +506,7 @@ namespace RemuxForge.Web.Services
                 try
                 {
                     bool stopped = false;
+                    System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
                     this.BeginProgress(AppText.T("web.progress.analyzeSelection"), selected.Count, false);
 
                     try
@@ -528,6 +529,7 @@ namespace RemuxForge.Web.Services
 
                         if (!stopped)
                         {
+                            this.AppendLog(AppText.F("web.merge.analysisSelectionTime", Utils.FormatDuration(batchStopwatch.ElapsedMilliseconds)));
                             this.CompleteProgress(AppText.T("web.progress.analysisSelectionCompleted"));
                         }
                     }
@@ -576,6 +578,7 @@ namespace RemuxForge.Web.Services
                     }
 
                     this.BeginProgress(AppText.T("web.progress.analyzeBatch"), pending.Count, false);
+                    System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
 
                     try
                     {
@@ -597,6 +600,7 @@ namespace RemuxForge.Web.Services
 
                         if (!stopped)
                         {
+                            this.AppendLog(AppText.F("web.merge.analysisBatchTime", Utils.FormatDuration(batchStopwatch.ElapsedMilliseconds)));
                             this.CompleteProgress(AppText.T("web.progress.analysisBatchCompleted"));
                         }
                     }
@@ -678,6 +682,7 @@ namespace RemuxForge.Web.Services
                 try
                 {
                     this.BeginProgress(AppText.T("web.progress.mergeSelection"), selected.Count, false);
+                    System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
 
                     try
                     {
@@ -697,7 +702,7 @@ namespace RemuxForge.Web.Services
                         }
                         else
                         {
-                            this.AppendLog(AppText.T("web.merge.mergeSelectionCompleted"));
+                            this.AppendLog(AppText.F("web.merge.mergeSelectionCompleted", Utils.FormatDuration(batchStopwatch.ElapsedMilliseconds)));
                             this.CompleteProgress(AppText.T("web.progress.mergeSelectionCompleted"));
                         }
                     }
@@ -740,6 +745,7 @@ namespace RemuxForge.Web.Services
                     }
 
                     this.BeginProgress(AppText.T("web.progress.mergeBatch"), analyzed.Count, false);
+                    System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
 
                     try
                     {
@@ -759,7 +765,7 @@ namespace RemuxForge.Web.Services
                         }
                         else
                         {
-                            this.AppendLog(AppText.T("web.merge.mergeBatchCompleted"));
+                            this.AppendLog(AppText.F("web.merge.mergeBatchCompleted", Utils.FormatDuration(batchStopwatch.ElapsedMilliseconds)));
                             this.CompleteProgress(AppText.T("web.progress.mergeBatchCompleted"));
                         }
                     }

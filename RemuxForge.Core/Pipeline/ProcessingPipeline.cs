@@ -746,6 +746,7 @@ namespace RemuxForge.Core.Pipeline
             int effectiveAudioDelay = 0;
             int effectiveSubDelay = 0;
             PipelineRecordMedia media = null;
+            System.Diagnostics.Stopwatch processStopwatch = System.Diagnostics.Stopwatch.StartNew();
             // Verifica stato
             if (record.Status != FileStatus.Analyzed)
             {
@@ -844,6 +845,7 @@ namespace RemuxForge.Core.Pipeline
                     {
                         this.OnFileUpdated(record);
                     }
+                    ConsoleHelper.Write(LogSection.General, LogLevel.Info, AppText.F("remux.pipeline.processingTime", Utils.FormatDuration(processStopwatch.ElapsedMilliseconds)));
                     this.ClearLogRedirect();
                 }
             }
