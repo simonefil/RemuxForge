@@ -38,7 +38,7 @@
         }
         else
         {
-            bool filterAudio = Options.KeepSourceAudioLangs.Count > 0 || Options.KeepSourceAudioCodec.Count > 0;
+            bool filterAudio = Options.PreferEnglishSourceAudio || Options.KeepSourceAudioLangs.Count > 0 || Options.KeepSourceAudioCodec.Count > 0;
             bool filterSub = Options.KeepSourceSubtitleLangs.Count > 0;
             bool hasImportedTracks = Record.ImportedAudioTracks.Count > 0 || Record.ImportedSubTracks.Count > 0;
             bool hasFinalTrackPlan = hasImportedTracks || filterAudio || filterSub;

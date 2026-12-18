@@ -438,6 +438,11 @@ namespace RemuxForge.Core.Models
                 options.FrameSyncDiagnostics = true;
                 i++;
             }
+            else if (key == "prefer-english-source-audio")
+            {
+                options.PreferEnglishSourceAudio = true;
+                i++;
+            }
             else if (key == "deep-analysis-diagnostics")
             {
                 options.DeepAnalysisDiagnostics = true;
@@ -1089,6 +1094,8 @@ namespace RemuxForge.Core.Models
         /// Scrive diagnostica JSON per il frame-sync (--framesync-diagnostics)
         /// </summary>
         public bool FrameSyncDiagnostics { get; set; }
+
+        public bool PreferEnglishSourceAudio { get; set; }
 
         /// <summary>
         /// Abilita la pipeline SIFT DeepAnalysis (-da, --deep-analysis)

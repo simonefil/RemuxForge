@@ -67,7 +67,7 @@ namespace RemuxForge.Core.Configuration
             }
 
             needsMerge = options.ExplicitTrackSelection != null || options.TargetLanguage.Count > 0;
-            needsFilter = options.KeepSourceAudioLangs.Count > 0 || options.KeepSourceAudioCodec.Count > 0 || options.KeepSourceSubtitleLangs.Count > 0;
+            needsFilter = options.PreferEnglishSourceAudio || options.KeepSourceAudioLangs.Count > 0 || options.KeepSourceAudioCodec.Count > 0 || options.KeepSourceSubtitleLangs.Count > 0;
             needsRemux = needsMerge || needsFilter || !string.IsNullOrEmpty(options.AudioFormat);
             needsEncode = !string.IsNullOrEmpty(options.EncodingProfileName);
 

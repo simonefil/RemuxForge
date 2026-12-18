@@ -13,6 +13,7 @@ namespace RemuxForge.Core.Models
         public string MatchPattern { get; set; } = @"S(\d+)E(\d+)";
         public List<string> TargetLanguage { get; set; } = new List<string>();
         public List<string> AudioCodec { get; set; } = new List<string>();
+        public bool PreferEnglishSourceAudio { get; set; }
         public List<string> KeepSourceAudioLangs { get; set; } = new List<string>();
         public List<string> KeepSourceAudioCodec { get; set; } = new List<string>();
         public List<string> KeepSourceSubtitleLangs { get; set; } = new List<string>();

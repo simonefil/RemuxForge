@@ -501,11 +501,15 @@ namespace RemuxForge.Cli
             }
 
             // Mostra filtri tracce sorgente
-            if (opts.KeepSourceAudioLangs.Count > 0)
+            if (opts.PreferEnglishSourceAudio)
+            {
+                ConsoleHelper.Write(LogSection.Config, LogLevel.Text, AppText.T("web.remux.preferEnglishSourceAudio"));
+            }
+            else if (opts.KeepSourceAudioLangs.Count > 0)
             {
                 ConsoleHelper.Write(LogSection.Config, LogLevel.Text, AppText.F("cli.config.keepSourceAudio", string.Join(", ", opts.KeepSourceAudioLangs)));
             }
-            if (opts.KeepSourceAudioCodec.Count > 0)
+            if (!opts.PreferEnglishSourceAudio && opts.KeepSourceAudioCodec.Count > 0)
             {
                 ConsoleHelper.Write(LogSection.Config, LogLevel.Text, AppText.F("cli.config.keepSourceAudioCodec", string.Join(", ", opts.KeepSourceAudioCodec)));
             }

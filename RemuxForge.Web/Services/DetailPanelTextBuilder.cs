@@ -95,7 +95,7 @@ namespace RemuxForge.Web.Services
             sb.Append(AppText.F("web.detail.audioLine", Utils.FormatTrackList(record.SourceAudioTracks))).Append('\n');
             sb.Append(AppText.F("web.detail.subLine", Utils.FormatTrackList(record.SourceSubTracks))).Append('\n');
 
-            filterAudio = options.KeepSourceAudioLangs.Count > 0 || options.KeepSourceAudioCodec.Count > 0;
+            filterAudio = options.PreferEnglishSourceAudio || options.KeepSourceAudioLangs.Count > 0 || options.KeepSourceAudioCodec.Count > 0;
             filterSub = options.KeepSourceSubtitleLangs.Count > 0;
 
             if (filterAudio || filterSub)

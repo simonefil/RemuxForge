@@ -101,6 +101,10 @@ RemuxForge.Cli --help
 
 Every option, its defaults, the validation rules and ready-to-use recipes are on the [CLI](https://github.com/simonefil/RemuxForge/wiki/CLI) wiki page.
 
+In Remux mode, `--prefer-english-source-audio` keeps one Source audio track: default English, otherwise first English, otherwise default audio, otherwise first audio. It replaces the Source audio language and codec filters; manual Advanced track selection takes precedence. Selection follows container track order and language metadata, not commentary detection. The WebUI exposes the same rule under Tracks > Keep Source as **Single source audio (prefer English)**, and saves it in remux presets. Existing presets keep their current behavior until enabled.
+
+Run the focused selection checks with `dotnet run --project tests/RemuxForge.TrackSelection.Tests -c Release` (requires the build prerequisites, including `glslc`).
+
 ## Documentation
 
 The [wiki](https://github.com/simonefil/RemuxForge/wiki) covers the desktop app and the WebUI, which share the same interface, plus the CLI.

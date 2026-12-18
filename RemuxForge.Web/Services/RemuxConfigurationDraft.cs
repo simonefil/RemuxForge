@@ -155,6 +155,7 @@ namespace RemuxForge.Web.Services
             this.Options.AudioCodec.Clear();
             this.Options.KeepSourceAudioLangs.Clear();
             this.Options.KeepSourceAudioCodec.Clear();
+            this.Options.PreferEnglishSourceAudio = false;
             this.Options.KeepSourceSubtitleLangs.Clear();
             this.Options.SubOnly = false;
             this.Options.AudioOnly = false;

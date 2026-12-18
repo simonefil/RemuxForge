@@ -373,7 +373,11 @@ MigrationBackup/
 # Ionide (cross platform F# VS Code tools) working folder
 .ionide/
 /RemuxForge.bbcode
-/tests
+/tests/*
+!/tests/RemuxForge.TrackSelection.Tests/
+/tests/RemuxForge.TrackSelection.Tests/*
+!/tests/RemuxForge.TrackSelection.Tests/RemuxForge.TrackSelection.Tests.csproj
+!/tests/RemuxForge.TrackSelection.Tests/Program.cs
 /MergeLanguageTracks.bbcode
 
 # Local RemuxForge analysis/test artifacts

@@ -171,8 +171,12 @@
                                 <RemuxFieldComponent Label="@AppText.T("web.config.toggle.audioOnly")" Field="AudioOnly" HelpKey="audioOnly"><RadzenSwitch TValue="bool" Name="AudioOnly" Value="@O.AudioOnly" Disabled="@EditingLocked" Change="@(v => Edit(() => { O.AudioOnly = v; if(v) O.SubOnly = false; }))" /></RemuxFieldComponent>
                             </RadzenPanel>
                             <RadzenPanel Text="@AppText.T("web.remux.keepSource")" AllowCollapse="false">
+                                <RemuxFieldComponent Label="@AppText.T("web.remux.preferEnglishSourceAudio")" Field="PreferEnglishSourceAudio" HelpKey="preferEnglishSourceAudio"><RadzenSwitch TValue="bool" Name="PreferEnglishSourceAudio" Value="@O.PreferEnglishSourceAudio" Disabled="@EditingLocked" Change="@(v => Edit(() => O.PreferEnglishSourceAudio = v))" /></RemuxFieldComponent>
+                                @if (!O.PreferEnglishSourceAudio)
+                                {
                                 <RemuxFieldComponent Label="@AppText.T("web.remux.label.keepAudio")" Field="KeepSourceAudioLangs" HelpKey="keepAudio" Note="@(O.KeepSourceAudioLangs.Count == 0 ? AppText.T("web.remux.emptyKeepFilter") : "")"><LanguageChipsComponent Label="@AppText.T("web.remux.label.keepAudio")" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" Values="@O.KeepSourceAudioLangs" ValuesChanged="@(v => Edit(() => O.KeepSourceAudioLangs = v))" /></RemuxFieldComponent>
                                 <RemuxFieldComponent Label="@AppText.T("web.remux.label.keepCodec")" Field="KeepSourceAudioCodec" HelpKey="keepCodec"><CodecChipsComponent Name="KeepSourceAudioCodec" Label="@AppText.T("web.remux.label.keepCodec")" Values="@O.KeepSourceAudioCodec" ValuesChanged="@(v => Edit(() => O.KeepSourceAudioCodec = v))" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" /></RemuxFieldComponent>
+                                }
                                 <RemuxFieldComponent Label="@AppText.T("web.remux.label.keepSub")" Field="KeepSourceSubtitleLangs" HelpKey="keepSub" Note="@(O.KeepSourceSubtitleLangs.Count == 0 ? AppText.T("web.remux.emptyKeepFilter") : "")"><LanguageChipsComponent Label="@AppText.T("web.remux.label.keepSub")" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" Values="@O.KeepSourceSubtitleLangs" ValuesChanged="@(v => Edit(() => O.KeepSourceSubtitleLangs = v))" /></RemuxFieldComponent>
                             </RadzenPanel>
                         }

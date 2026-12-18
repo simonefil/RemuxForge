@@ -353,7 +353,7 @@ namespace RemuxForge.Core.Pipeline
             result.CurrentField = "";
             result.CurrentSection = "Configuration";
             this._needsMerge = this._opts.ExplicitTrackSelection != null || (this._opts.TargetLanguage?.Count > 0);
-            this._needsFilter = (this._opts.KeepSourceAudioLangs?.Count > 0 || this._opts.KeepSourceAudioCodec?.Count > 0 || this._opts.KeepSourceSubtitleLangs?.Count > 0);
+            this._needsFilter = (this._opts.PreferEnglishSourceAudio || this._opts.KeepSourceAudioLangs?.Count > 0 || this._opts.KeepSourceAudioCodec?.Count > 0 || this._opts.KeepSourceSubtitleLangs?.Count > 0);
             this._needsRemux = (this._needsMerge || this._needsFilter || !string.IsNullOrEmpty(this._opts.AudioFormat));
             this._needsEncode = !string.IsNullOrEmpty(this._opts.EncodingProfileName);
 
@@ -399,7 +399,7 @@ namespace RemuxForge.Core.Pipeline
                 this._sourceAudioCodecPatterns = this.ResolveCodecPatterns(this._opts.KeepSourceAudioCodec);
 
                 // Flag filtraggio tracce sorgente
-                this._filterSourceAudio = this._opts.ExplicitTrackSelection != null || (this._opts.KeepSourceAudioLangs.Count > 0 || this._opts.KeepSourceAudioCodec.Count > 0);
+                this._filterSourceAudio = this._opts.ExplicitTrackSelection != null || this._opts.PreferEnglishSourceAudio || (this._opts.KeepSourceAudioLangs.Count > 0 || this._opts.KeepSourceAudioCodec.Count > 0);
                 this._filterSourceSubs = this._opts.ExplicitTrackSelection != null || (this._opts.KeepSourceSubtitleLangs.Count > 0);
 
                 // Risolvi mkvmerge se manca, è relativo o il path salvato non è un CLI valido

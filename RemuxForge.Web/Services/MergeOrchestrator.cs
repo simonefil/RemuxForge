@@ -1392,6 +1392,7 @@ namespace RemuxForge.Web.Services
                 !this.StringListsEqual(previousOptions.AudioCodec, newOptions.AudioCodec) ||
                 previousOptions.SubOnly != newOptions.SubOnly ||
                 previousOptions.AudioOnly != newOptions.AudioOnly ||
+                previousOptions.PreferEnglishSourceAudio != newOptions.PreferEnglishSourceAudio ||
                 !this.StringListsEqual(previousOptions.KeepSourceAudioLangs, newOptions.KeepSourceAudioLangs) ||
                 !this.StringListsEqual(previousOptions.KeepSourceAudioCodec, newOptions.KeepSourceAudioCodec) ||
                 !this.StringListsEqual(previousOptions.KeepSourceSubtitleLangs, newOptions.KeepSourceSubtitleLangs) ||

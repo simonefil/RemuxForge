@@ -682,7 +682,7 @@ namespace RemuxForge.Web.Components.Remux
                     this.O.SubOnly ? AppText.T("web.config.toggle.subOnly") : "", this.O.AudioOnly ? AppText.T("web.config.toggle.audioOnly") : ""
                 }) + Environment.NewLine + Join(new[]
                 {
-                    AppText.T("web.remux.summary.keepAudio") + " " + ListOrAll(this.O.KeepSourceAudioLangs),
+                    this.O.PreferEnglishSourceAudio ? AppText.T("web.remux.preferEnglishSourceAudio") : AppText.T("web.remux.summary.keepAudio") + " " + ListOrAll(this.O.KeepSourceAudioLangs),
                     AppText.T("web.remux.summary.keepSub") + " " + ListOrAll(this.O.KeepSourceSubtitleLangs)
                 });
             yield return (2, AppText.T("web.remux.section.tracks"), tracks);

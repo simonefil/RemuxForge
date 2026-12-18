@@ -28,7 +28,7 @@ namespace RemuxForge.Core.Pipeline
             if (selection == null && options.ExplicitTrackSelection != null)
                 throw new InvalidOperationException(AppText.F("remuxConfiguration.selectionMissingPairFile", record.SourceFilePath));
             ResolvedRemuxTracks result = new ResolvedRemuxTracks();
-            result.FilterSourceAudio = selection != null || options.KeepSourceAudioLangs.Count > 0 || options.KeepSourceAudioCodec.Count > 0;
+            result.FilterSourceAudio = selection != null || options.PreferEnglishSourceAudio || options.KeepSourceAudioLangs.Count > 0 || options.KeepSourceAudioCodec.Count > 0;
             result.FilterSourceSubs = selection != null || options.KeepSourceSubtitleLangs.Count > 0;
             if (selection != null)
             {
@@ -41,7 +41,9 @@ namespace RemuxForge.Core.Pipeline
             {
                 if (sourceTracks != null)
                 {
-                    result.SourceAudioIds = service.GetSourceTrackIds(sourceTracks, "audio", options.KeepSourceAudioLangs, sourceAudioCodecPatterns);
+                    result.SourceAudioIds = options.PreferEnglishSourceAudio
+                        ? SelectPreferredSourceAudio(sourceTracks, service)
+                        : service.GetSourceTrackIds(sourceTracks, "audio", options.KeepSourceAudioLangs, sourceAudioCodecPatterns);
                     result.SourceSubIds = service.GetSourceTrackIds(sourceTracks, "subtitles", options.KeepSourceSubtitleLangs, null);
                 }
             }
@@ -121,6 +123,16 @@ namespace RemuxForge.Core.Pipeline
 
         public static string SourceFillSelectionError(RemuxPairTrackSelection selection, string language) =>
             AppText.F("remuxConfiguration.sourceFillUnavailable", nameof(Options.AudioSourceFillLanguage), selection.SourceFilePath, language);
+
+        private static List<int> SelectPreferredSourceAudio(List<TrackInfo> tracks, MkvToolsService service)
+        {
+            List<TrackInfo> audio = tracks.Where(track => string.Equals(track.Type, "audio", StringComparison.OrdinalIgnoreCase)).ToList();
+            TrackInfo selected = audio.FirstOrDefault(track => track.DefaultTrack && service.IsLanguageMatch(track, "eng"))
+                ?? audio.FirstOrDefault(track => service.IsLanguageMatch(track, "eng"))
+                ?? audio.FirstOrDefault(track => track.DefaultTrack)
+                ?? audio.FirstOrDefault();
+            return selected == null ? new List<int>() : new List<int> { selected.Id };
+        }
 
         private static List<TrackInfo> ResolveIds(List<TrackInfo> tracks, string type, HashSet<int> ids)
         {
