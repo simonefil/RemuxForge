@@ -8,7 +8,9 @@ COPY RemuxForge.Core/ ./RemuxForge.Core/
 COPY RemuxForge.Vulkan/ ./RemuxForge.Vulkan/
 COPY RemuxForge.Vulkan.ShaderManifestTool/ ./RemuxForge.Vulkan.ShaderManifestTool/
 COPY RemuxForge.Web/ ./RemuxForge.Web/
+COPY RemuxForge.Cli/ ./RemuxForge.Cli/
 RUN dotnet publish RemuxForge.Web/RemuxForge.Web.csproj -c Release -p:Version=${VERSION} -o /app
+RUN dotnet publish RemuxForge.Cli/RemuxForge.Cli.csproj -c Release -p:Version=${VERSION} -p:PublishSingleFile=false --self-contained false -o /cli
 
 # Stage 2: Runtime
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute
@@ -26,6 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /tmp/ffmpeg* \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app .
+COPY --from=build /cli ./cli
 ENV REMUXFORGE_PORT=5000
 ENV REMUXFORGE_DATA_DIR=/data
 EXPOSE 5000

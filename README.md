@@ -69,6 +69,8 @@ docker run -d \
 
 Paths typed in the WebUI are resolved inside the container. See [Docker](https://github.com/simonefil/RemuxForge/wiki/Docker) for Compose, permissions and GPU acceleration, [Settings](https://github.com/simonefil/RemuxForge/wiki/Settings#data-and-environment) for the data directory, and [CLI](https://github.com/simonefil/RemuxForge/wiki/CLI#environment-variables) for the environment variables.
 
+The Docker image also includes the CLI. With the Compose service running, invoke it with `docker compose exec remuxforge dotnet /app/cli/RemuxForge.Cli.dll --help`. CLI paths refer to the container's mounted volumes, and the CLI shares the WebUI's data directory.
+
 ### Container environment variables
 
 | Variable | Applies to | Default | Purpose |
