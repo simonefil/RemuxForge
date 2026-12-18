@@ -3323,6 +3323,7 @@
   "framesync.match.videoInfoUnavailable": "Informazioni video non disponibili o durata insufficiente",
   "framesync.match.checkpointWithoutFrames": "Fotogrammi insufficienti nella finestra del checkpoint",
   "framesync.match.checkpointUnsupported": "Il checkpoint non resta agganciato a nessun offset",
+  "framesync.match.checkpointAmbiguous": "Il checkpoint corrisponde a piu offset",
   "framesync.match.checkpointDrift": "Offset del checkpoint fuori dal corridoio iniziale",
   "framesync.match.insufficientCheckpoints": "Checkpoint validi insufficienti: {0}/{1}",
   "framesync.match.inconsistentCheckpoints": "I checkpoint non sostengono un offset costante",
