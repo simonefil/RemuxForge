@@ -576,8 +576,8 @@ namespace RemuxForge.Core.Analysis.FrameSync
 
             phaseStopwatch.Restart();
             int[] indices = HashOps.RangeIndices(pair, sourceStartMs, sourceStartMs + CHECKPOINT_WINDOW_MS, 1);
-            double coarseMs = this.Measure(pair, indices, expectedOffsetMs, CHECKPOINT_CORRIDOR_MS, COARSE_STEP_MS);
-            double offsetMs = this.Measure(pair, indices, coarseMs, FINE_RADIUS_MS, FINE_STEP_MS);
+            double coarseMs = this.Measure(pair, indices, expectedOffsetMs, CHECKPOINT_CORRIDOR_MS, COARSE_STEP_MS, out bool coarseAmbiguous);
+            double offsetMs = this.Measure(pair, indices, coarseMs, FINE_RADIUS_MS, FINE_STEP_MS, out bool fineAmbiguous);
             double explained = HashOps.ExplainedFraction(pair, indices, -offsetMs, EditAnalysisProfile.VERIFICATION_RADIUS, EditAnalysisProfile.VERIFICATION_THRESHOLD);
             result.MatchMs = phaseStopwatch.ElapsedMilliseconds;
             result.ProcessedPairCount = indices.Length * (long)Math.Ceiling((2.0 * CHECKPOINT_CORRIDOR_MS + COARSE_STEP_MS) / COARSE_STEP_MS);
@@ -590,6 +590,11 @@ namespace RemuxForge.Core.Analysis.FrameSync
 
             if (explained < MIN_EXPLAINED)
                 result.RejectReason = AppText.T("framesync.match.checkpointUnsupported");
+            else if (coarseAmbiguous || fineAmbiguous)
+            {
+                result.BestOffsetMs = int.MinValue;
+                result.RejectReason = AppText.T("framesync.match.checkpointAmbiguous");
+            }
             else if (Math.Abs(offsetMs - expectedOffsetMs) > CHECKPOINT_CORRIDOR_MS)
                 result.RejectReason = AppText.T("framesync.match.checkpointDrift");
             else
@@ -615,7 +620,7 @@ namespace RemuxForge.Core.Analysis.FrameSync
 
                 // Un checkpoint che non si misura è solo un checkpoint in meno; uno che si
                 // misura bene e dà un altro offset dice che lì dentro c'è un taglio
-                if (!point.Accepted && point.BestScore >= MIN_EXPLAINED)
+                if (!point.Accepted && point.BestOffsetMs != int.MinValue && point.BestScore >= MIN_EXPLAINED)
                 {
                     result.FailureReason = AppText.T("framesync.match.inconsistentCheckpoints");
                     return int.MinValue;
@@ -731,7 +736,7 @@ namespace RemuxForge.Core.Analysis.FrameSync
         /// <param name="radiusMs">Semiampiezza della scansione</param>
         /// <param name="stepMs">Passo della scansione</param>
         /// <returns>Offset in millisecondi, nella convenzione lang = source - offset</returns>
-        private double Measure(PairSignals pair, int[] indices, double centerMs, double radiusMs, double stepMs)
+        private double Measure(PairSignals pair, int[] indices, double centerMs, double radiusMs, double stepMs, out bool ambiguous)
         {
             // Sotto la durata di un fotogramma la frazione spiegata non cambia più: il centro
             // della cima piatta è la stima, l'estremo sinistro sarebbe sbilanciato
@@ -755,6 +760,14 @@ namespace RemuxForge.Core.Analysis.FrameSync
             int high = best;
             while (high < count - 1 && fractions[high + 1] >= explained)
                 high++;
+
+            int lastBest = best;
+            for (int i = best + 1; i < count; i++)
+            {
+                if (fractions[i] >= explained)
+                    lastBest = i;
+            }
+            ambiguous = (lastBest - best) * stepMs > 2.0 * CHECKPOINT_TOLERANCE_MS;
 
             // L'intorno di tolleranza si conta dal primo fotogramma non precedente, e questo
             // arrotondamento per eccesso sposta la cima piatta di mezzo fotogramma in avanti
