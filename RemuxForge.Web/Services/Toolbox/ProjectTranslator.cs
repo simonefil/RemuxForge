@@ -23,6 +23,16 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         private const string TEXT_PREFIX = "web.toolbox.project";
 
+        /// <summary>
+        /// Reason of the translation waiting for the approval of the proposed glossary
+        /// </summary>
+        public const string GLOSSARY_PENDING = TEXT_PREFIX + ".translationGlossaryPending";
+
+        /// <summary>
+        /// Reason of the translation waiting for the approval of the review
+        /// </summary>
+        public const string REVIEW_PENDING = TEXT_PREFIX + ".translationReviewPending";
+
         #endregion
 
         #region Variabili di classe
@@ -174,25 +184,25 @@ namespace RemuxForge.Web.Services.Toolbox
                 GlossaryPending = task.Analysis?.Status == TranslationAnalysisStatus.Completed && task.Glossary?.Status == GlossaryStatus.Draft
             };
             TranslationStop stop = job?.Status == TranslationJobStatus.Paused ? job.Pause : task.Analysis?.Stop;
-            string pause = stop == null ? AppText.T(TEXT_PREFIX + ".translationPause.Stop") : AppText.F(TEXT_PREFIX + ".translationPause." + stop.Reason, stop.Message ?? "");
+            ProjectReason pause = stop == null ? ProjectReason.Of(TEXT_PREFIX + ".translationPause.Stop") : ProjectReason.Of(TEXT_PREFIX + ".translationPause." + stop.Reason, stop.Message ?? "");
             foreach (TranslationTaskFile file in task.Files)
             {
                 TranslationJobFileRow row = rows.Find(item => item.FileId == file.Id);
                 status.Files[file.Path] = true switch
                 {
-                    _ when task.Analysis == null => (ProjectStepStatus.Pending, ""),
-                    _ when task.Analysis.Status == TranslationAnalysisStatus.Running => (ProjectStepStatus.Running, ""),
+                    _ when task.Analysis == null => (ProjectStepStatus.Pending, ProjectReason.None),
+                    _ when task.Analysis.Status == TranslationAnalysisStatus.Running => (ProjectStepStatus.Running, ProjectReason.None),
                     _ when task.Analysis.Status == TranslationAnalysisStatus.Stopped => (ProjectStepStatus.WaitingForUser, pause),
-                    _ when task.Glossary == null || task.Glossary.Status == GlossaryStatus.Draft => (ProjectStepStatus.WaitingForUser, AppText.T(TEXT_PREFIX + ".translationGlossaryPending")),
-                    _ when job == null => (ProjectStepStatus.Pending, ""),
-                    _ when row == null => (ProjectStepStatus.Error, AppText.T(TEXT_PREFIX + ".translationFileExcluded")),
-                    _ when row.Status == TranslationFileStatus.Blocked => (ProjectStepStatus.WaitingForUser, AppText.T("web.toolbox.subtitleTranslation.fileRejected." + row.BlockedReason)),
-                    _ when job.Status == TranslationJobStatus.Running => (ProjectStepStatus.Running, ""),
+                    _ when task.Glossary == null || task.Glossary.Status == GlossaryStatus.Draft => (ProjectStepStatus.WaitingForUser, ProjectReason.Of(GLOSSARY_PENDING)),
+                    _ when job == null => (ProjectStepStatus.Pending, ProjectReason.None),
+                    _ when row == null => (ProjectStepStatus.Error, ProjectReason.Of(TEXT_PREFIX + ".translationFileExcluded")),
+                    _ when row.Status == TranslationFileStatus.Blocked => (ProjectStepStatus.WaitingForUser, ProjectReason.Of("web.toolbox.subtitleTranslation.fileRejected." + row.BlockedReason)),
+                    _ when job.Status == TranslationJobStatus.Running => (ProjectStepStatus.Running, ProjectReason.None),
                     _ when job.Status == TranslationJobStatus.Paused => (ProjectStepStatus.WaitingForUser, pause),
-                    _ when job.Phase != TranslationJobPhase.UserReview => (ProjectStepStatus.Pending, ""),
-                    _ when task.ReachedStep < TranslationTaskStep.Export => (ProjectStepStatus.WaitingForUser, AppText.T(TEXT_PREFIX + ".translationReviewPending")),
-                    _ when !job.Exported => (ProjectStepStatus.Pending, ""),
-                    _ => (row.ToReview > 0 ? ProjectStepStatus.DoneWithWarnings : ProjectStepStatus.Done, "")
+                    _ when job.Phase != TranslationJobPhase.UserReview => (ProjectStepStatus.Pending, ProjectReason.None),
+                    _ when task.ReachedStep < TranslationTaskStep.Export => (ProjectStepStatus.WaitingForUser, ProjectReason.Of(REVIEW_PENDING)),
+                    _ when !job.Exported => (ProjectStepStatus.Pending, ProjectReason.None),
+                    _ => (row.ToReview > 0 ? ProjectStepStatus.DoneWithWarnings : ProjectStepStatus.Done, ProjectReason.None)
                 };
             }
             return status;

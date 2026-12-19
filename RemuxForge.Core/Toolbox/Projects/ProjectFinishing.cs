@@ -1,6 +1,5 @@
 using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Infrastructure;
-using RemuxForge.Core.Localization;
 using RemuxForge.Core.MediaCatalog;
 using RemuxForge.Core.Metadata;
 using RemuxForge.Core.Models;
@@ -29,7 +28,7 @@ namespace RemuxForge.Core.Toolbox.Projects
     /// <param name="Status">Stato del passo</param>
     /// <param name="Reason">Motivo, vuoto se fatto</param>
     /// <param name="ResultPath">File risultato dopo il passo: cambia solo con la rinomina</param>
-    public sealed record ProjectFinishingOutcome(ProjectStepStatus Status, string Reason, string ResultPath);
+    public sealed record ProjectFinishingOutcome(ProjectStepStatus Status, ProjectReason Reason, string ResultPath);
 
     /// <summary>
     /// Rifinitura sul posto dei file assemblati di un Project: dati del catalogo, preset Metadata per nome e rinomina
@@ -79,7 +78,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectFinishingOutcome WriteCatalog(ProjectCatalogMatch catalog, ProjectElement element, string resultPath, CancellationToken cancellationToken)
         {
             if (catalog == null || !catalog.IsMatched(element.Id))
-                return new ProjectFinishingOutcome(ProjectStepStatus.WaitingForUser, AppText.T("toolbox.project.catalogMissing"), resultPath);
+                return new ProjectFinishingOutcome(ProjectStepStatus.WaitingForUser, ProjectReason.Of("toolbox.project.catalogMissing"), resultPath);
 
             // L'abbinamento si rimette sul percorso del file risultato al momento della scrittura
             MediaCatalogMatch match = catalog.ToMatch(id => id == element.Id ? resultPath : "");
@@ -88,12 +87,12 @@ namespace RemuxForge.Core.Toolbox.Projects
             {
                 MkvMetadataRecord record = this._metadata.Read(resultPath);
                 if (record == null)
-                    return new ProjectFinishingOutcome(ProjectStepStatus.Error, AppText.F("metadata.error.unreadableFile", resultPath), resultPath);
+                    return new ProjectFinishingOutcome(ProjectStepStatus.Error, ProjectReason.Of("metadata.error.unreadableFile", resultPath), resultPath);
                 edits = MediaCatalogChangeBuilder.BuildEditsAsync(match, new List<MkvMetadataRecord> { record }, catalog.TitleTemplate, this._downloader, cancellationToken)
                     .GetAwaiter().GetResult();
                 if (edits.Files.Count > 0)
                     this._metadata.Execute(record, edits.Files[0].Changes, new MkvMetadataOptions { SourcePath = resultPath });
-                return edits.CoverDiscarded ? new ProjectFinishingOutcome(ProjectStepStatus.DoneWithWarnings, AppText.T("web.mediaCatalogMatch.coverDiscarded"), resultPath)
+                return edits.CoverDiscarded ? new ProjectFinishingOutcome(ProjectStepStatus.DoneWithWarnings, ProjectReason.Of("web.mediaCatalogMatch.coverDiscarded"), resultPath)
                     : new ProjectFinishingOutcome(ProjectStepStatus.Done, "", resultPath);
             }
             catch (OperationCanceledException)
@@ -127,10 +126,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                 MetadataPresetService presets = new MetadataPresetService(AppSettingsService.Instance.ConfigFolder);
                 string path = presets.ListPresetFiles().Find(item => Path.GetFileNameWithoutExtension(item) == presetName);
                 if (path == null)
-                    return new ProjectFinishingOutcome(ProjectStepStatus.Error, AppText.F("toolbox.project.presetMissing", presetName), resultPath);
+                    return new ProjectFinishingOutcome(ProjectStepStatus.Error, ProjectReason.Of("toolbox.project.presetMissing", presetName), resultPath);
                 MkvMetadataRecord record = this._metadata.ApplyPreset(resultPath, presets.Load(path));
                 return record.ExecutionMode == MkvMetadataExecutionMode.MkvMerge ?
-                    new ProjectFinishingOutcome(ProjectStepStatus.DoneWithWarnings, AppText.T("toolbox.project.presetRemuxed"), resultPath) :
+                    new ProjectFinishingOutcome(ProjectStepStatus.DoneWithWarnings, ProjectReason.Of("toolbox.project.presetRemuxed"), resultPath) :
                     new ProjectFinishingOutcome(ProjectStepStatus.Done, "", resultPath);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or JsonException)
@@ -200,19 +199,19 @@ namespace RemuxForge.Core.Toolbox.Projects
                 if (cancellationToken.IsCancellationRequested)
                     outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.Pending, "", resultPath);
                 else if (resultPath.Length == 0)
-                    outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.Error, AppText.T("toolbox.project.resultMissing"), resultPath);
+                    outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.Error, ProjectReason.Of("toolbox.project.resultMissing"), resultPath);
                 else if (usesCatalog && (catalog == null || !catalog.IsMatched(element.Id)))
-                    outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.WaitingForUser, AppText.T("toolbox.project.catalogMissing"), resultPath);
+                    outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.WaitingForUser, ProjectReason.Of("toolbox.project.catalogMissing"), resultPath);
                 else if (item.Skipped)
                     outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.Error, item.ErrorMessage, resultPath);
                 else if (item.HasConflict)
-                    outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.WaitingForUser, AppText.T("toolbox.project.renameDuplicate"), resultPath);
+                    outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.WaitingForUser, ProjectReason.Of("toolbox.project.renameDuplicate"), resultPath);
                 // Il file già al suo nome finale è fatto, anche se il nome previsto non c'è più
                 else if (PathIdentity.IsSame(resultPath, item.TargetFullPath))
                     outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.Done, "", resultPath);
                 else if (item.HasError)
                     outcomes[element] = new ProjectFinishingOutcome(ProjectStepStatus.WaitingForUser, File.Exists(item.TargetFullPath) || Directory.Exists(item.TargetFullPath)
-                        ? AppText.T("toolbox.project.renameExists") : item.ErrorMessage, resultPath);
+                        ? ProjectReason.Of("toolbox.project.renameExists") : item.ErrorMessage, resultPath);
                 else
                 {
                     // Si sposta il file risultato com'è ora, non il percorso previsto da cui il nome è calcolato

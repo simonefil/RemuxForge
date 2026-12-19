@@ -1,6 +1,8 @@
 using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace RemuxForge.Core.Toolbox.Projects
 {
@@ -212,12 +214,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <param name="status">Stato</param>
         /// <param name="reason">Motivo di un'attesa o di un errore</param>
         /// <param name="rowId">Riga del passo, vuota per i passi dell'input intero</param>
-        public void SetState(ProjectStepKind step, string inputId, ProjectStepStatus status, string reason, string rowId = "")
+        public void SetState(ProjectStepKind step, string inputId, ProjectStepStatus status, ProjectReason reason, string rowId = "")
         {
-            ProjectStepState state = this.StateOf(step, inputId, rowId);
-            state.Status = status;
-            state.Reason = reason;
-            state.UpdatedAt = DateTimeOffset.Now;
+            this.StateOf(step, inputId, rowId).Change(status, reason);
         }
 
         #endregion
@@ -344,6 +343,24 @@ namespace RemuxForge.Core.Toolbox.Projects
     /// </summary>
     public class ProjectStepState
     {
+        #region Metodi pubblici
+
+        /// <summary>
+        /// Changes status and reason of the step
+        /// </summary>
+        /// <param name="status">Status</param>
+        /// <param name="reason">Reason of a wait or an error</param>
+        public void Change(ProjectStepStatus status, ProjectReason reason)
+        {
+            this.Status = status;
+            this.Reason = reason.Text;
+            this.ReasonKey = reason.Key;
+            this.ReasonArgs = reason.Args.ToList();
+            this.UpdatedAt = DateTimeOffset.Now;
+        }
+
+        #endregion
+
         #region Proprietà
 
         /// <summary>
@@ -367,9 +384,28 @@ namespace RemuxForge.Core.Toolbox.Projects
         public ProjectStepStatus Status { get; set; }
 
         /// <summary>
-        /// Motivo di un'attesa o di un errore
+        /// Message of a tool or an error that a wait or an error came with, empty with a text resource
         /// </summary>
         public string Reason { get; set; } = "";
+
+        /// <summary>
+        /// Text resource of the reason of a wait or an error, empty with a message
+        /// </summary>
+        public string ReasonKey { get; set; } = "";
+
+        /// <summary>
+        /// Arguments of the text resource of the reason
+        /// </summary>
+        public List<string> ReasonArgs { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Reason of a wait or an error, shown in the language of the moment
+        /// </summary>
+        [JsonIgnore]
+        public ProjectReason Cause
+        {
+            get { return new ProjectReason(this.ReasonKey, this.ReasonArgs, this.Reason); }
+        }
 
         /// <summary>
         /// Impronta degli ingressi con cui il passo è stato fatto, vuota prima

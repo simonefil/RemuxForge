@@ -97,7 +97,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>
         /// Stato e motivo di ogni sottotitolo estratto del lavoro, per percorso
         /// </summary>
-        public Dictionary<string, (ProjectStepStatus Status, string Reason)> Files { get; set; } = new Dictionary<string, (ProjectStepStatus, string)>();
+        public Dictionary<string, (ProjectStepStatus Status, ProjectReason Reason)> Files { get; set; } = new Dictionary<string, (ProjectStepStatus, ProjectReason)>();
 
         #endregion
     }

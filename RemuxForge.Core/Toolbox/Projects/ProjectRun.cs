@@ -257,7 +257,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     {
                         bool missing = element.MatchOf(lang.Id) is not { LangPath.Length: > 0 };
                         element.SetState(ProjectStepKind.Synchronization, lang.Id, missing ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
-                            missing ? AppText.T("toolbox.project.missingLang") : "");
+                            missing ? ProjectReason.Of("toolbox.project.missingLang") : ProjectReason.None);
                     }
                     if (this.InputTracksOf(element, Project.SOURCE_INPUT_ID).Count > 0)
                         element.SetState(ProjectStepKind.Pieces, Project.SOURCE_INPUT_ID, ProjectStepStatus.Pending, "");
@@ -265,7 +265,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     {
                         bool missing = element.MatchOf(tracksLang.Id) is not { LangPath.Length: > 0 };
                         element.SetState(ProjectStepKind.Pieces, tracksLang.Id, missing ? ProjectStepStatus.WaitingForUser : ProjectStepStatus.Pending,
-                            missing ? AppText.T("toolbox.project.missingTracks") : "");
+                            missing ? ProjectReason.Of("toolbox.project.missingTracks") : ProjectReason.None);
                     }
                     element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Pending, "");
                     foreach (ProjectStepKind step in this.FinishingSteps())
@@ -667,15 +667,13 @@ namespace RemuxForge.Core.Toolbox.Projects
                     RowId = state.RowId,
                     Status = state.Status,
                     Reason = state.Reason,
+                    ReasonKey = state.ReasonKey,
+                    ReasonArgs = state.ReasonArgs,
                     Fingerprint = state.Fingerprint,
                     UpdatedAt = state.UpdatedAt
                 });
                 foreach (ProjectStepState state in element.States)
-                {
-                    state.Status = ProjectStepStatus.Excluded;
-                    state.Reason = "";
-                    state.UpdatedAt = DateTimeOffset.Now;
-                }
+                    state.Change(ProjectStepStatus.Excluded, ProjectReason.None);
                 this._project.RunState = this.IdleRunState();
             }
             this._log(AppText.F("toolbox.project.excluded", this.ElementLabel(element)));
@@ -698,9 +696,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 foreach (ProjectStepState state in element.States)
                 {
                     ProjectStepState before = element.StatesBeforeExclusion.Find(item => item.Step == state.Step && item.InputId == state.InputId && item.RowId == state.RowId);
-                    state.Status = before?.Status ?? ProjectStepStatus.Pending;
-                    state.Reason = before?.Reason ?? "";
-                    state.UpdatedAt = DateTimeOffset.Now;
+                    state.Change(before?.Status ?? ProjectStepStatus.Pending, before?.Cause ?? ProjectReason.None);
                 }
                 element.StatesBeforeExclusion.Clear();
                 // Le modifiche fatte mentre era escluso valgono ora
@@ -801,7 +797,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                             // Il file Lang tolto ferma l'episodio finché non se ne abbina un altro, o finché non lo si esclude
                             // dalla Lang di tracce sfuse
                             this.SupersedeFrom(element, state);
-                            element.SetState(state.Step, state.InputId, ProjectStepStatus.WaitingForUser, AppText.T(tracksLang ? "toolbox.project.missingTracks" : "toolbox.project.missingLang"));
+                            element.SetState(state.Step, state.InputId, ProjectStepStatus.WaitingForUser, ProjectReason.Of(tracksLang ? "toolbox.project.missingTracks" : "toolbox.project.missingLang"));
                             state.Fingerprint = current;
                             changed = true;
                         }
@@ -1212,7 +1208,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                         AppSettingsService.Instance.Settings.Tools.FfprobePath, AppSettingsService.Instance.Settings.Tools.FfmpegPath);
 
                     string extracted = "";
-                    string reason = "";
+                    ProjectReason reason = ProjectReason.None;
                     bool warnings = false;
                     try
                     {
@@ -1229,7 +1225,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                             TrackExtractionSource source = service.ReadTracks(path, cancellationToken);
                             ExtractableTrack chosen = source.Tracks.FirstOrDefault(item => item.Number == track.Id && item.Kind == TrackExtractionKind.Subtitles);
                             if (chosen == null)
-                                reason = AppText.F("toolbox.project.extractionNoTrack", track.Id, Path.GetFileName(path));
+                                reason = ProjectReason.Of("toolbox.project.extractionNoTrack", track.Id, Path.GetFileName(path));
                             else if (!chosen.IsExtractable)
                                 reason = chosen.UnavailableReason;
                             else
@@ -1306,7 +1302,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     }
                     this._changed();
                     this._log(AppText.F("toolbox.project.extractionLog", this.ElementLabel(element), row.Language,
-                        AppText.T("web.toolbox.project.status." + status) + (reason.Length > 0 ? " · " + reason : "")));
+                        AppText.T("web.toolbox.project.status." + status) + (reason.IsEmpty ? "" : " · " + reason)));
                 }
             }
         }
@@ -1366,16 +1362,16 @@ namespace RemuxForge.Core.Toolbox.Projects
                     foreach (ProjectElement element in elements.Where(item => item.StateOf(ProjectStepKind.Translation, row.InputId, row.Id).Status != ProjectStepStatus.Excluded))
                     {
                         ProjectPiece source = element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == row.Id);
-                        string reason = "";
+                        ProjectReason reason = ProjectReason.None;
                         if (source != null)
                         {
                             // Il sottotitolo che il lavoro rifiuterebbe resta fuori con il motivo
                             TranslationFilePreparer.TryGetFormat(source.Path, out SubtitleTranslationFormat format);
                             TranslationTaskFile probe = new TranslationTaskFile { Path = source.Path, Format = format, Encoding = encoding };
                             if (TranslationFilePreparer.Prepare(probe, new List<TranslationTaskStyle>(), null, false) == null)
-                                reason = AppText.T("web.toolbox.subtitleTranslation.fileRejected." + probe.RejectedReason);
+                                reason = ProjectReason.Of("web.toolbox.subtitleTranslation.fileRejected." + probe.RejectedReason);
                         }
-                        if (source == null || reason.Length > 0)
+                        if (source == null || !reason.IsEmpty)
                             element.SetState(ProjectStepKind.Translation, row.InputId, ProjectStepStatus.Error, reason, row.Id);
                         else
                         {
@@ -1524,15 +1520,15 @@ namespace RemuxForge.Core.Toolbox.Projects
                     if (source == null || state.Status == ProjectStepStatus.Excluded)
                         continue;
                     // Il sottotitolo rifiutato prima di entrare nel lavoro resta con il motivo
-                    if (!status.Files.TryGetValue(source.Path, out (ProjectStepStatus Status, string Reason) file))
+                    if (!status.Files.TryGetValue(source.Path, out (ProjectStepStatus Status, ProjectReason Reason) file))
                         continue;
                     if (file.Status is ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings &&
                         !element.Pieces.Exists(piece => piece.Kind == ProjectPieceKind.Translated && piece.RowId == row.Id && piece.State == ProjectPieceState.Valid &&
                             File.Exists(piece.Path)))
-                        file = (ProjectStepStatus.Pending, "");
+                        file = (ProjectStepStatus.Pending, ProjectReason.None);
                     if (file.Status == ProjectStepStatus.Pending && refusal.Length > 0)
                         file = (ProjectStepStatus.WaitingForUser, refusal);
-                    if (state.Status != file.Status || state.Reason != file.Reason)
+                    if (state.Status != file.Status || !state.Cause.Equals(file.Reason))
                         element.SetState(ProjectStepKind.Translation, row.InputId, file.Status, file.Reason, row.Id);
                 }
             }
@@ -1840,7 +1836,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
-                    record.Fail(LogSection.General, this.FailureReason(ex));
+                    record.Fail(LogSection.General, this.FailureReason(ex).ToString());
                 }
 
                 ProjectRemuxWork work;
@@ -2020,22 +2016,24 @@ namespace RemuxForge.Core.Toolbox.Projects
             };
             Options options = new Options();
             List<(string RowId, string Path)> written = new List<(string, string)>();
-            string error = "";
+            ProjectReason error = ProjectReason.None;
             PipelineRecordMedia media = null;
             try
             {
+                string openError = "";
                 if (tracks.Count > 0)
-                    media = PipelineRecordMedia.Open(record, options, false, out error);
-                if (media != null && error.Length == 0)
+                    media = PipelineRecordMedia.Open(record, options, false, out openError);
+                error = openError;
+                if (media != null && error.IsEmpty)
                 {
                     MkvToolsService mkvService = new MkvToolsService(options.MkvMergePath);
                     MkvFileInfo sourceInfo = mkvService.GetFileInfo(media.SourcePath);
                     string ffmpegPath = new ToolPathResolverService(AppSettingsService.Instance.ConfigFolder).ResolveFfmpegPath(true, true,
                         tracks.Exists(item => item.Row.Conversion.Downsample24To16));
                     if (sourceInfo == null)
-                        error = AppText.T("remux.pipeline.sourceTracksReadFailed");
+                        error = ProjectReason.Of("remux.pipeline.sourceTracksReadFailed");
                     else if (string.IsNullOrEmpty(ffmpegPath))
-                        error = AppText.T("toolbox.project.ffmpegUnavailable");
+                        error = ProjectReason.Of("toolbox.project.ffmpegUnavailable");
                     else
                     {
                         AudioProcessingRequest request = new AudioProcessingRequest
@@ -2081,7 +2079,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             }
 
             bool stopped = cancellationToken.IsCancellationRequested;
-            if (stopped || error.Length > 0)
+            if (stopped || !error.IsEmpty)
             {
                 foreach (string stale in Directory.GetFiles(folder).Where(path => !kept.Contains(path)))
                     File.Delete(stale);
@@ -2090,7 +2088,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             {
                 if (stopped)
                     element.SetState(ProjectStepKind.Pieces, inputId, ProjectStepStatus.Pending, "");
-                else if (error.Length > 0)
+                else if (!error.IsEmpty)
                     element.SetState(ProjectStepKind.Pieces, inputId, ProjectStepStatus.Error, error);
                 else
                 {
@@ -2135,10 +2133,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                     this.SetRunning(element, ProjectStepKind.Assembly, "");
                 }
                 this._changed();
-                string error;
+                ProjectReason error;
                 try
                 {
-                    error = file == null ? AppText.T("toolbox.project.tracksNotRead") : this._assembler.Assemble(element, file, cancellationToken);
+                    error = file == null ? ProjectReason.Of("toolbox.project.tracksNotRead") : this._assembler.Assemble(element, file, cancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -2158,9 +2156,9 @@ namespace RemuxForge.Core.Toolbox.Projects
                 lock (this._lock)
                 {
                     // Lo stop uccide mkvmerge o ffmpeg: l'errore che ne viene non è dell'episodio
-                    if (error.Length > 0 && cancellationToken.IsCancellationRequested)
+                    if (!error.IsEmpty && cancellationToken.IsCancellationRequested)
                         element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Pending, "");
-                    else if (error.Length > 0)
+                    else if (!error.IsEmpty)
                         element.SetState(ProjectStepKind.Assembly, "", ProjectStepStatus.Error, error);
                     else
                     {
@@ -2187,9 +2185,9 @@ namespace RemuxForge.Core.Toolbox.Projects
                 }
                 this._changed();
                 cancellationToken.ThrowIfCancellationRequested();
-                failed += error.Length > 0 ? 1 : 0;
+                failed += error.IsEmpty ? 0 : 1;
                 this._log(AppText.F("toolbox.project.finalStepLog", AppText.T("web.toolbox.project.stepName." + ProjectStepKind.Assembly), this.ElementLabel(element),
-                    AppText.T("web.toolbox.project.status." + (error.Length > 0 ? ProjectStepStatus.Error : ProjectStepStatus.Done)) + (error.Length > 0 ? " · " + error : "")));
+                    AppText.T("web.toolbox.project.status." + (error.IsEmpty ? ProjectStepStatus.Done : ProjectStepStatus.Error)) + (error.IsEmpty ? "" : " · " + error)));
             }
             if (ready.Count > 0)
                 this._log(AppText.F("toolbox.project.assemblyDone", ready.Count - failed, failed));
@@ -2224,7 +2222,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     this._changed();
 
                     ProjectFinishingOutcome outcome = resultPath.Length == 0 ?
-                        new ProjectFinishingOutcome(ProjectStepStatus.Error, AppText.T("toolbox.project.resultMissing"), resultPath) :
+                        new ProjectFinishingOutcome(ProjectStepStatus.Error, ProjectReason.Of("toolbox.project.resultMissing"), resultPath) :
                         step == ProjectStepKind.Catalog ? finishing.WriteCatalog(this._project.Catalog, element, resultPath, cancellationToken) :
                         finishing.ApplyPreset(this._project.PresetName, resultPath);
                     lock (this._lock)
@@ -2235,7 +2233,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     this._changed();
                     if (outcome.Status != ProjectStepStatus.Pending)
                         this._log(AppText.F("toolbox.project.finalStepLog", AppText.T("web.toolbox.project.stepName." + step), this.ElementLabel(element),
-                            AppText.T("web.toolbox.project.status." + outcome.Status) + (outcome.Reason.Length > 0 ? " · " + outcome.Reason : "")));
+                            AppText.T("web.toolbox.project.status." + outcome.Status) + (outcome.Reason.IsEmpty ? "" : " · " + outcome.Reason)));
                     if (outcome.Status is not (ProjectStepStatus.Done or ProjectStepStatus.DoneWithWarnings))
                         break;
                 }
@@ -2282,7 +2280,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             this._log(AppText.Count("toolbox.project.renameLog", outcomes.Values.Count(outcome => outcome.Status == ProjectStepStatus.Done)));
             foreach ((ProjectElement element, ProjectFinishingOutcome outcome) in outcomes.Where(item => item.Value.Status is not (ProjectStepStatus.Done or ProjectStepStatus.Pending)))
                 this._log(AppText.F("toolbox.project.finalStepLog", AppText.T("web.toolbox.project.stepName." + ProjectStepKind.Rename), this.ElementLabel(element),
-                    AppText.T("web.toolbox.project.status." + outcome.Status) + (outcome.Reason.Length > 0 ? " · " + outcome.Reason : "")));
+                    AppText.T("web.toolbox.project.status." + outcome.Status) + (outcome.Reason.IsEmpty ? "" : " · " + outcome.Reason)));
             cancellationToken.ThrowIfCancellationRequested();
         }
 
@@ -2326,9 +2324,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             if (state == null || state.Status is ProjectStepStatus.Excluded or ProjectStepStatus.Superseded || (state.Status == ProjectStepStatus.Pending &&
                 !(state.Step == ProjectStepKind.Translation && this._project.Rows.Find(row => row.Id == state.RowId)?.Translation?.TaskId.Length > 0)))
                 return false;
-            state.Status = ProjectStepStatus.Superseded;
-            state.Reason = "";
-            state.UpdatedAt = DateTimeOffset.Now;
+            state.Change(ProjectStepStatus.Superseded, ProjectReason.None);
             foreach (ProjectPiece piece in element.Pieces.Where(piece => state.Step switch
             {
                 ProjectStepKind.Extraction => piece.Kind == ProjectPieceKind.Extracted && piece.RowId == state.RowId,
@@ -2559,12 +2555,12 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         /// <param name="ex">Eccezione</param>
         /// <returns>Motivo</returns>
-        private string FailureReason(Exception ex)
+        private ProjectReason FailureReason(Exception ex)
         {
             if (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
                 return ex.Message;
             this._fault(ex);
-            return AppText.T("toolbox.project.unexpectedError");
+            return ProjectReason.Of("toolbox.project.unexpectedError");
         }
 
         /// <summary>
@@ -2627,17 +2623,17 @@ namespace RemuxForge.Core.Toolbox.Projects
                         ProjectStepState stuckState = StuckState(element);
                         if (stuckState.Step is ProjectStepKind.Extraction or ProjectStepKind.Translation)
                             return AppText.F("toolbox.project.waitingSubtitle", this.ElementLabel(element), this._project.Rows.Find(row => row.Id == stuckState.RowId)?.Language ?? "",
-                                stuckState.Reason);
+                                stuckState.Cause);
                         if (IsResultStep(stuckState.Step))
-                            return AppText.F("toolbox.project.waitingStep", this.ElementLabel(element), AppText.T("web.toolbox.project.stepName." + stuckState.Step), stuckState.Reason);
+                            return AppText.F("toolbox.project.waitingStep", this.ElementLabel(element), AppText.T("web.toolbox.project.stepName." + stuckState.Step), stuckState.Cause);
                         return AppText.F(stuckState.Status == ProjectStepStatus.WaitingForUser && stuckState.Step == ProjectStepKind.Synchronization &&
                             element.MatchOf(stuckState.InputId) is { LangPath.Length: > 0 } ? "toolbox.project.waitingEditMap" : "toolbox.project.waitingReason",
-                            this.ElementLabel(element), stuckState.Reason);
+                            this.ElementLabel(element), stuckState.Cause);
                     }).ToList();
                     // Dopo gli episodi fermi, una volta per riga, quello che le traduzioni aspettano: glossario, revisione, ripresa
                     parts.AddRange(this.TranslationRows().SelectMany(row => this._project.Elements.Where(element => element.Included && !IsExcluded(element))
                         .Select(element => element.FindState(ProjectStepKind.Translation, row.InputId, row.Id)).Where(item => item?.Status == ProjectStepStatus.WaitingForUser)
-                        .Select(item => AppText.F("toolbox.project.waitingTranslation", row.Language, item.Reason))).Distinct());
+                        .Select(item => AppText.F("toolbox.project.waitingTranslation", row.Language, item.Cause))).Distinct());
                     // Senza episodi fermi la fermata aspetta «Prosegui» per i sincronizzati; senza sincronizzati, nomina i passi rimasti da fare
                     int analyzed = this._project.Elements.Count(element => element.States.Exists(item => item.Step == ProjectStepKind.Synchronization &&
                         item.Status == ProjectStepStatus.Analyzed));

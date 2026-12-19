@@ -447,10 +447,10 @@
                                                 }
                                             </span>
                                             <span class="rf-project-file-sub" title="@element.SourcePath">@Path.GetFileName(element.SourcePath)</span>
-                                            @foreach (ProjectStepState stuck in stuckStates.Where(state => state.Reason.Length > 0))
+                                            @foreach (ProjectStepState stuck in stuckStates.Where(state => !state.Cause.IsEmpty))
                                             {
                                                 <span class="@(stuck.Status == ProjectStepStatus.Error ? "rf-project-wait rf-project-wait-error" : "rf-project-wait")">@AppText.F("web.toolbox.project.stepReason",
-                                                    ProjectRun.IsResultStep(stuck.Step) ? AppText.T("web.toolbox.project.stepName." + stuck.Step) : project.InputLabel(stuck.InputId), stuck.Reason)</span>
+                                                    ProjectRun.IsResultStep(stuck.Step) ? AppText.T("web.toolbox.project.stepName." + stuck.Step) : project.InputLabel(stuck.InputId), stuck.Cause)</span>
                                             }
                                         </Template>
                                     </RadzenDataGridColumn>
@@ -502,12 +502,12 @@
                                                 }
                                                 <span class="rf-project-you">
                                                     @StepCell(element, shownState)
-                                                    @if (waiting && translation.Reason == AppText.T("web.toolbox.project.translationGlossaryPending"))
+                                                    @if (waiting && translation.ReasonKey == ProjectTranslator.GLOSSARY_PENDING)
                                                     {
                                                         <RadzenButton Text="@AppText.T("web.toolbox.project.glossaryAction")" Icon="menu_book" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
                                                                       Disabled="@busy" Click="@(() => Orchestrator.OpenTranslation(element.Id, row.Id))" />
                                                     }
-                                                    else if (waiting && translation.Reason == AppText.T("web.toolbox.project.translationReviewPending"))
+                                                    else if (waiting && translation.ReasonKey == ProjectTranslator.REVIEW_PENDING)
                                                     {
                                                         <RadzenButton Text="@AppText.T("web.toolbox.project.reviewAction")" Icon="rate_review" Variant="Variant.Text" Size="ButtonSize.ExtraSmall" class="rf-project-open"
                                                                       Disabled="@busy" Click="@(() => Orchestrator.OpenTranslation(element.Id, row.Id))" />
