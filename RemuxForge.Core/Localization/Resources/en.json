@@ -4305,7 +4305,7 @@
   "web.toolbox.project.lang": "Lang {0}",
   "web.toolbox.project.unnamed": "Unnamed Project",
   "web.toolbox.project.listTitle": "Projects",
-  "web.toolbox.project.listEmpty": "No Projects",
+  "web.toolbox.project.emptyTitle": "Prepare a new project",
   "web.toolbox.project.newProject": "New Project",
   "web.toolbox.project.open": "Open",
   "web.toolbox.project.openFailed": "Project not opened",

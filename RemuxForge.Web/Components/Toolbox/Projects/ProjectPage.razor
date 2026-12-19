@@ -12,16 +12,17 @@
 <div class="@(Orchestrator.CurrentProject == null ? "rf-panel rf-tool-page rf-translation rf-project" : "rf-panel rf-tool-page rf-project rf-remux-wizard")">
     @if (Orchestrator.CurrentProject == null)
     {
-        @* Elenco dei Project salvati *@
-        <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.H2" class="rf-translation-heading">@AppText.T("web.toolbox.project.listTitle")</RadzenText>
+        @* Elenco dei Project salvati; senza Project l'invito a crearne uno, come la card Remux *@
         @if (_projects.Count == 0)
         {
-            <RadzenStack AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" Gap="0.5rem" class="rf-tool-empty">
-                <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H3">@AppText.T("web.toolbox.project.listEmpty")</RadzenText>
+            <RadzenStack AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" Gap="1rem" Style="height:100%">
+                <RadzenText TextStyle="TextStyle.H4">@AppText.T("web.toolbox.project.emptyTitle")</RadzenText>
+                <RadzenButton Text="@AppText.T("web.toolbox.project.newProject")" Icon="add" Disabled="@Orchestrator.IsBusy" Click="@Orchestrator.NewProject" />
             </RadzenStack>
         }
         else
         {
+            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.H2" class="rf-translation-heading">@AppText.T("web.toolbox.project.listTitle")</RadzenText>
             <RadzenDataGrid TItem="Project"
                             Data="@_projects"
                             class="rf-data-grid rf-tool-grid"
