@@ -60,7 +60,8 @@
             result = result + " [" + Progress.CurrentIndex + "/" + Progress.Total + "]";
         }
 
-        if (!string.IsNullOrEmpty(Progress.CurrentStatus))
+        // Senza file lo stato che ripete l'operazione già scritta non si aggiunge
+        if (!string.IsNullOrEmpty(Progress.CurrentStatus) && !(string.IsNullOrEmpty(Progress.CurrentEpisode) && Progress.CurrentStatus == Progress.Operation))
         {
             result = result + " - " + Progress.CurrentStatus;
         }
@@ -82,19 +83,19 @@
     }
 
     /// <summary>
-    /// Percentuale globale
+    /// Percentuale globale, vuota a riposo
     /// </summary>
     private int GetGlobalPercent()
     {
-        return Progress != null ? Progress.GlobalPercent : 0;
+        return this.IsActive() ? Progress.GlobalPercent : 0;
     }
 
     /// <summary>
-    /// Percentuale episodio corrente
+    /// Percentuale episodio corrente, vuota a riposo
     /// </summary>
     private int GetCurrentPercent()
     {
-        return Progress != null ? Progress.CurrentPercent : 0;
+        return this.IsActive() ? Progress.CurrentPercent : 0;
     }
 
     /// <summary>

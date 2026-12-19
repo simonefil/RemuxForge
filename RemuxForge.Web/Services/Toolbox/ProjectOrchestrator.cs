@@ -1,4 +1,5 @@
 using RemuxForge.Core.Configuration;
+using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media;
 using RemuxForge.Core.MediaCatalog;
@@ -953,6 +954,34 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
+        /// Legge le tracce dei file degli episodi con l'avanzamento file per file; i file che non si leggono vanno nel log. Finita la
+        /// lettura l'avanzamento torna quello dell'operazione, senza conteggio
+        /// </summary>
+        /// <param name="files">File da leggere</param>
+        /// <returns>Tracce lette</returns>
+        private ProjectTrackReading ReadTracks(List<string> files)
+        {
+            // Il file in lettura è quello dopo i letti: l'ultimo avviso, a lettura finita, non conta un file in più
+            SynchronousProgress<RemuxPreviewProgress> progress = new SynchronousProgress<RemuxPreviewProgress>(value =>
+            {
+                if (value.CompletedFiles < value.TotalFiles)
+                    this.ReportProgress(value.CompletedFiles, value.TotalFiles, "");
+            });
+            ProjectTrackReading reading = ProjectTrackReading.Read(files, AppSettingsService.Instance.Settings.Tools.MkvMergePath, progress, this.OperationCancellationToken);
+            foreach (RemuxPreviewError error in reading.Errors)
+                this.AppendLog(Path.GetFileName(error.FilePath) + ": " + error.Message);
+            lock (this.StateLock)
+            {
+                this.ProgressState.Total = 0;
+                this.ProgressState.CurrentIndex = 0;
+                this.ProgressState.GlobalPercent = 0;
+                this.ProgressState.GlobalIndeterminate = true;
+            }
+            this.NotifyProgressChanged();
+            return reading;
+        }
+
+        /// <summary>
         /// Corpo di «Aggiorna», nel thread dell'operazione
         /// </summary>
         /// <param name="project">Project aperto alla partenza</param>
@@ -976,10 +1005,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 }
                 this.NotifyRecordsChanged();
 
-                Progress<RemuxPreviewProgress> progress = new Progress<RemuxPreviewProgress>(value => this.ReportProgress(value.CompletedFiles, value.TotalFiles, ""));
-                ProjectTrackReading reading = ProjectTrackReading.Read(files, AppSettingsService.Instance.Settings.Tools.MkvMergePath, progress, this.OperationCancellationToken);
-                foreach (RemuxPreviewError error in reading.Errors)
-                    this.AppendLog(Path.GetFileName(error.FilePath) + ": " + error.Message);
+                ProjectTrackReading reading = this.ReadTracks(files);
 
                 int matched;
                 HashSet<string> used;
@@ -1049,10 +1075,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 // Dopo la riapertura le tracce non sono lette: il giro le legge come «Aggiorna», senza toccare gli abbinamenti
                 if (files != null)
                 {
-                    Progress<RemuxPreviewProgress> progress = new Progress<RemuxPreviewProgress>(value => this.ReportProgress(value.CompletedFiles, value.TotalFiles, ""));
-                    ProjectTrackReading reading = ProjectTrackReading.Read(files, AppSettingsService.Instance.Settings.Tools.MkvMergePath, progress, this.OperationCancellationToken);
-                    foreach (RemuxPreviewError error in reading.Errors)
-                        this.AppendLog(Path.GetFileName(error.FilePath) + ": " + error.Message);
+                    ProjectTrackReading reading = this.ReadTracks(files);
                     lock (this.StateLock)
                     {
                         this._reading = reading;
