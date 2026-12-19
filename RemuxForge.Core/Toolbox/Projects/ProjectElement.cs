@@ -136,6 +136,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         public List<ProjectLangMatch> Matches { get; set; } = new List<ProjectLangMatch>();
 
         /// <summary>
+        /// Altri file Source con lo stesso episodio: il pattern non li distingue e nessuna Lang li abbina
+        /// </summary>
+        public List<string> SameEpisodeSources { get; set; } = new List<string>();
+
+        /// <summary>
         /// Pezzi prodotti dai passi
         /// </summary>
         public List<ProjectPiece> Pieces { get; set; } = new List<ProjectPiece>();
@@ -244,6 +249,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Episodio escluso dalla Lang di tracce sfuse: prosegue senza quelle tracce finché non gli si abbina a mano un file
         /// </summary>
         public bool Excluded { get; set; }
+
+        /// <summary>
+        /// File della Lang con lo stesso episodio quando sono più d'uno: un conflitto, l'abbinamento si sceglie a mano fra loro
+        /// </summary>
+        public List<string> Candidates { get; set; } = new List<string>();
 
         #endregion
     }

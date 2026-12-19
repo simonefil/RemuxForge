@@ -32,8 +32,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Metodi pubblici
 
         /// <summary>
-        /// Legge i file Source e, per ogni Lang, il file abbinato dal pattern a ogni episodio. Come per le
-        /// Lang, due file dello stesso episodio in una Lang di tracce sfuse sono un conflitto e l'episodio resta senza abbinamento
+        /// Legge i file Source e, per ogni Lang, il file abbinato dal pattern a ogni episodio. Più file dello stesso episodio in una Lang,
+        /// di video o di tracce sfuse, sono un conflitto: l'episodio resta senza abbinamento, con i file fra cui sceglierlo. Più file Source
+        /// con lo stesso episodio si segnano a vicenda
         /// </summary>
         /// <param name="project">Project con Source, Lang, pattern e ricorsione</param>
         /// <param name="cancellationToken">Token di annullamento</param>
@@ -52,6 +53,16 @@ namespace RemuxForge.Core.Toolbox.Projects
                 scan.Episodes.Add(episode);
                 bySource[record.SourceFilePath] = episode;
             }
+            bool sourceFile = File.Exists(project.SourcePath);
+            if (!sourceFile)
+            {
+                foreach (IGrouping<string, ProjectScannedEpisode> same in scan.Episodes.Where(episode => episode.EpisodeId.Length > 0).GroupBy(episode => episode.EpisodeId)
+                    .Where(group => group.Count() > 1))
+                {
+                    foreach (ProjectScannedEpisode episode in same)
+                        episode.SameEpisodeSources.AddRange(same.Where(other => other != episode).Select(other => other.SourcePath));
+                }
+            }
 
             foreach (ProjectLang lang in project.Langs.Where(item => !item.Tracks))
             {
@@ -61,10 +72,16 @@ namespace RemuxForge.Core.Toolbox.Projects
                     if (bySource.TryGetValue(record.SourceFilePath, out ProjectScannedEpisode episode) && record.Status == FileStatus.Pending)
                         episode.LangPaths[lang.Id] = record.LangFilePath ?? "";
                 }
-                scan.LangFiles[lang.Id] = ListFiles(lang.Path, project.Recursive, MediaContainerFormats.Extensions);
+                List<string> files = ListFiles(lang.Path, project.Recursive, MediaContainerFormats.Extensions);
+                scan.LangFiles[lang.Id] = files;
+                foreach (ProjectScannedEpisode episode in scan.Episodes.Where(item => !item.LangPaths.ContainsKey(lang.Id)))
+                {
+                    List<string> candidates = Candidates(files, episode, sourceFile, project.MatchPattern);
+                    if (candidates.Count > 1)
+                        episode.Candidates[lang.Id] = candidates;
+                }
             }
 
-            bool sourceFile = File.Exists(project.SourcePath);
             foreach (ProjectLang lang in project.Langs.Where(item => item.Tracks))
             {
                 List<string> files = ListFiles(lang.Path, project.Recursive, ProjectLang.TrackExtensions);
@@ -72,15 +89,29 @@ namespace RemuxForge.Core.Toolbox.Projects
                 foreach (ProjectScannedEpisode episode in scan.Episodes)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    // Un Source a file singolo prende l'unico file; gli altri il file dello stesso episodio, se è uno solo
-                    List<string> candidates = sourceFile ? files : files.FindAll(file => episode.EpisodeId.Length > 0 &&
-                        string.Equals(PipelineFileScanner.GetEpisodeIdentifier(Path.GetFileName(file), project.MatchPattern), episode.EpisodeId, StringComparison.Ordinal));
+                    List<string> candidates = Candidates(files, episode, sourceFile, project.MatchPattern);
                     if (candidates.Count == 1)
                         episode.LangPaths[lang.Id] = candidates[0];
+                    else if (candidates.Count > 1)
+                        episode.Candidates[lang.Id] = candidates;
                 }
             }
 
             return scan;
+        }
+
+        /// <summary>
+        /// File di una Lang dello stesso episodio: con un Source a file singolo tutti, altrimenti quelli con l'identificativo dell'episodio
+        /// </summary>
+        /// <param name="files">File della Lang</param>
+        /// <param name="episode">Episodio</param>
+        /// <param name="sourceFile">True con un Source a file singolo</param>
+        /// <param name="pattern">Pattern dell'identificativo</param>
+        /// <returns>File dell'episodio</returns>
+        private static List<string> Candidates(List<string> files, ProjectScannedEpisode episode, bool sourceFile, string pattern)
+        {
+            return sourceFile ? files : files.FindAll(file => episode.EpisodeId.Length > 0 &&
+                string.Equals(PipelineFileScanner.GetEpisodeIdentifier(Path.GetFileName(file), pattern), episode.EpisodeId, StringComparison.Ordinal));
         }
 
         /// <summary>
@@ -134,6 +165,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 if (!known)
                     element = new ProjectElement { Id = Guid.NewGuid().ToString("N"), SourcePath = episode.SourcePath, Included = true };
                 element.EpisodeId = episode.EpisodeId;
+                element.SameEpisodeSources = episode.SameEpisodeSources;
 
                 // Abbinamenti in una lista nuova: chi mostra il Project mentre la lettura gira non vede la lista cambiare sotto di sé
                 List<ProjectLangMatch> matches = new List<ProjectLangMatch>();
@@ -150,7 +182,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     }
 
                     string path = episode.LangPaths.TryGetValue(lang.Id, out string scanned) ? scanned : "";
-                    matches.Add(new ProjectLangMatch { LangId = lang.Id, LangPath = path, Manual = false });
+                    matches.Add(new ProjectLangMatch { LangId = lang.Id, LangPath = path, Manual = false, Candidates = episode.Candidates.GetValueOrDefault(lang.Id, new List<string>()) });
                     appeared |= !wasMatched && path.Length > 0;
                     disappeared |= wasMatched && path.Length == 0;
                 }
@@ -162,7 +194,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                     if (old != null && (old.Excluded || (old.Manual && File.Exists(old.LangPath))))
                         matches.Add(new ProjectLangMatch { LangId = lang.Id, LangPath = old.LangPath, Manual = old.Manual, Excluded = old.Excluded });
                     else
-                        matches.Add(new ProjectLangMatch { LangId = lang.Id, LangPath = episode.LangPaths.GetValueOrDefault(lang.Id, ""), Manual = false });
+                        matches.Add(new ProjectLangMatch { LangId = lang.Id, LangPath = episode.LangPaths.GetValueOrDefault(lang.Id, ""), Manual = false,
+                            Candidates = episode.Candidates.GetValueOrDefault(lang.Id, new List<string>()) });
                 }
                 if (!known)
                     element.Included = !project.Langs.Exists(lang => !lang.Tracks) || anyMatched;
@@ -216,6 +249,8 @@ namespace RemuxForge.Core.Toolbox.Projects
             this.SourcePath = sourcePath;
             this.EpisodeId = episodeId;
             this.LangPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+            this.Candidates = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            this.SameEpisodeSources = new List<string>();
         }
 
         #endregion
@@ -237,6 +272,16 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// abbinamento
         /// </summary>
         public Dictionary<string, string> LangPaths { get; }
+
+        /// <summary>
+        /// File dello stesso episodio in ogni Lang in cui sono più d'uno, per identificativo della Lang
+        /// </summary>
+        public Dictionary<string, List<string>> Candidates { get; }
+
+        /// <summary>
+        /// Altri file Source con lo stesso identificativo dell'episodio
+        /// </summary>
+        public List<string> SameEpisodeSources { get; }
 
         #endregion
     }

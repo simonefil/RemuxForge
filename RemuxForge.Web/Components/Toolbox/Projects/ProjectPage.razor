@@ -249,16 +249,18 @@
                                                 ProjectElement element = line.Element;
                                                 ProjectLangMatch match = element.MatchOf(lang.Id);
                                                 string matchPath = match?.LangPath ?? "";
-                                                // Il file abbinato a mano fuori dalla cartella della Lang resta fra quelli proposti
-                                                List<LangChoice> rowChoices = choices;
-                                                if (matchPath.Length > 0 && !choices.Exists(choice => choice.Path == matchPath))
+                                                bool conflict = matchPath.Length == 0 && match?.Candidates.Count > 0;
+                                                // In conflitto si sceglie fra i file dell'episodio; il file abbinato a mano fuori dalla cartella della Lang resta fra quelli proposti
+                                                List<LangChoice> rowChoices = match?.Candidates.Count > 0 ? match.Candidates.ConvertAll(path => new LangChoice(path, Path.GetFileName(path))) : choices;
+                                                if (matchPath.Length > 0 && !rowChoices.Exists(choice => choice.Path == matchPath))
                                                 {
-                                                    rowChoices = new List<LangChoice>(choices);
+                                                    rowChoices = new List<LangChoice>(rowChoices);
                                                     rowChoices.Insert(0, new LangChoice(matchPath, Path.GetFileName(matchPath)));
                                                 }
                                                 <RadzenDropDown TValue="string" Data="@rowChoices" TextProperty="Name" ValueProperty="Path"
                                                                 Value="@(matchPath.Length > 0 ? matchPath : null)" Disabled="@busy" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
-                                                                Placeholder="@AppText.T(match?.Excluded == true ? "web.toolbox.project.status.Excluded" : "web.toolbox.project.noLangFile")" class="rf-project-full"
+                                                                Placeholder="@AppText.T(match?.Excluded == true ? "web.toolbox.project.status.Excluded" : conflict ? "web.toolbox.project.matchConflict" : "web.toolbox.project.noLangFile")"
+                                                                class="@(conflict ? "rf-project-full rf-project-invalid" : "rf-project-full")"
                                                                 AriaLabel="@AppText.F("web.toolbox.project.chooseLang", Path.GetFileName(element.SourcePath))"
                                                                 Change="@((object value) => Orchestrator.SetManualMatch(element.Id, lang.Id, value as string))">
                                                     <FooterTemplate>
@@ -277,13 +279,20 @@
                                 }
                                 @if (project.Langs.Count > 0)
                                 {
-                                    <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnMatch")" Width="9rem" CssClass="rf-project-wrap"
+                                    <RadzenDataGridColumn TItem="SourceLine" Title="@AppText.T("web.toolbox.project.columnMatch")" Width="11.5rem" CssClass="rf-project-wrap"
                                                           Frozen="true" FrozenPosition="FrozenColumnPosition.Right">
                                         <Template Context="line">
                                             @if (line.Element != null)
                                             {
-                                                // Lo stato guarda tutte le Lang: senza abbinamento se ne manca uno, a mano se uno lo è
-                                                @if (!project.IsMatched(line.Element))
+                                                // Lo stato guarda tutte le Lang: in conflitto se il pattern non distingue l'episodio o se una Lang ha più file
+                                                // dell'episodio, senza abbinamento se ne manca uno, a mano se uno lo è
+                                                string conflict = MatchConflict(project, line.Element);
+                                                @if (conflict.Length > 0)
+                                                {
+                                                    <span class="rf-project-state rf-project-state-missing"><RadzenIcon Icon="call_split" aria-hidden="true" />@AppText.T("web.toolbox.project.matchConflict")</span>
+                                                    <span class="rf-project-wait">@conflict</span>
+                                                }
+                                                else if (!project.IsMatched(line.Element))
                                                 {
                                                     <span class="rf-project-state rf-project-state-missing"><RadzenIcon Icon="link_off" aria-hidden="true" />@AppText.T("web.toolbox.project.unmatched")</span>
                                                 }
@@ -852,6 +861,21 @@
             RUN => project.RunState == ProjectRunState.NotStarted && ProjectRun.StartError(project, inventory).Length > 0,
             _ => !tracks && (section.StartsWith(SYNC, StringComparison.Ordinal) || section.StartsWith(TRANSLATION, StringComparison.Ordinal))
         }).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Conflitto dell'abbinamento di un episodio: altri file Source con lo stesso episodio, oppure più file dell'episodio in una Lang, che
+    /// la sua scelta propone
+    /// </summary>
+    /// <param name="project">Project aperto</param>
+    /// <param name="element">Episodio</param>
+    /// <returns>Motivo, vuoto senza conflitto</returns>
+    private static string MatchConflict(Project project, ProjectElement element)
+    {
+        if (element.SameEpisodeSources.Count > 0 && !project.IsMatched(element))
+            return AppText.F("web.toolbox.project.conflictSource", string.Join(", ", element.SameEpisodeSources.Select(Path.GetFileName)));
+        ProjectLang lang = project.Langs.Find(item => element.MatchOf(item.Id) is { LangPath.Length: 0, Excluded: false, Candidates.Count: > 0 });
+        return lang == null ? "" : AppText.F("web.toolbox.project.conflictLang", project.LangLabel(lang));
     }
 
     /// <summary>

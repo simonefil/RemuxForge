@@ -275,6 +275,11 @@
     color: var(--rz-text-secondary-color);
 }
 
+/* Stato dell'abbinamento su una riga, il motivo di un conflitto sotto */
+.rf-project .rf-project-content .rz-grid-table td.rf-project-wrap .rf-project-state {
+    white-space: nowrap;
+}
+
 .rf-project .rf-project-state {
     display: inline-flex;
     align-items: center;
