@@ -79,11 +79,12 @@ namespace RemuxForge.Core.Pipeline
             return new RemuxPreviewSnapshot(pairs.AsReadOnly(), groups.AsReadOnly(), errors.AsReadOnly());
         }
 
-        public static string CreateGroupKey(RemuxTrackSide side, TrackInfo track)
+        /// <summary>Chiave del gruppo di una traccia: lato, tipo, lingua, codec, canali, flag e, se richiesto, nome.</summary>
+        public static string CreateGroupKey(RemuxTrackSide side, TrackInfo track, bool includeTitle = true)
         {
             string type = (track.Type ?? "").Trim().ToUpperInvariant();
             string language = CanonicalLanguage(track.Language);
-            string title = Regex.Replace((track.Name ?? "").Normalize(NormalizationForm.FormC).Trim(), @"\s+", " ").ToUpperInvariant();
+            string title = includeTitle ? Regex.Replace((track.Name ?? "").Normalize(NormalizationForm.FormC).Trim(), @"\s+", " ").ToUpperInvariant() : "";
             string[] values = { side.ToString(), type, language.ToUpperInvariant(), (track.Codec ?? "").Trim().ToUpperInvariant(),
                 type == "AUDIO" ? track.Channels.ToString(CultureInfo.InvariantCulture) : "",
                 track.DefaultTrack ? "1" : "0", track.ForcedTrack ? "1" : "0", title };
@@ -117,12 +118,12 @@ namespace RemuxForge.Core.Pipeline
         }
 
         /// <summary>Gruppi delle tracce audio e sottotitoli con la chiave di CreateGroupKey; la copertura di un gruppo si conta sulle
-        /// chiavi distinte dei suoi membri.</summary>
-        public static IEnumerable<RemuxTrackGroup> BuildGroups(IReadOnlyList<RemuxTrackMember> members, int totalPairs)
+        /// chiavi distinte dei suoi membri. Senza il nome nella chiave, tracce uguali con nomi diversi stanno nello stesso gruppo.</summary>
+        public static IEnumerable<RemuxTrackGroup> BuildGroups(IReadOnlyList<RemuxTrackMember> members, int totalPairs, bool includeTitle = true)
         {
             foreach (var group in members.Where(member => string.Equals(member.Track.Type, "audio", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(member.Track.Type, "subtitles", StringComparison.OrdinalIgnoreCase))
-                .GroupBy(member => CreateGroupKey(member.Side, member.Track), StringComparer.Ordinal))
+                .GroupBy(member => CreateGroupKey(member.Side, member.Track, includeTitle), StringComparer.Ordinal))
             {
                 RemuxTrackMember first = group.First();
                 TrackInfo track = first.Track;

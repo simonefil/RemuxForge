@@ -76,7 +76,8 @@ namespace RemuxForge.Core.Toolbox.Projects
     }
 
     /// <summary>
-    /// Gruppo di tracce di un input del Project: la chiave è quella di CreateGroupKey, i membri hanno come chiave l'identificativo
+    /// Gruppo di tracce di un input del Project: la chiave è quella di CreateGroupKey senza il nome della traccia, così una traccia che in
+    /// qualche episodio ha un nome diverso resta nella stessa riga; i membri hanno come chiave l'identificativo
     /// dell'episodio
     /// </summary>
     /// <param name="InputId">Input che fornisce le tracce: il Source o una Lang</param>
@@ -153,7 +154,7 @@ namespace RemuxForge.Core.Toolbox.Projects
 
             List<RemuxTrackMember> sourceMembers = included.SelectMany(element => reading.Files[element.SourcePath].Tracks
                 .Select(track => new RemuxTrackMember(element.Id, RemuxTrackSide.Source, track))).ToList();
-            groups.AddRange(RemuxConfigurationPreviewService.BuildGroups(sourceMembers, included.Count).Select(group => new ProjectTrackGroup(Project.SOURCE_INPUT_ID, group)));
+            groups.AddRange(RemuxConfigurationPreviewService.BuildGroups(sourceMembers, included.Count, false).Select(group => new ProjectTrackGroup(Project.SOURCE_INPUT_ID, group)));
             foreach (string inputId in project.Langs.Select(lang => lang.Id))
             {
                 List<RemuxTrackMember> langMembers = new List<RemuxTrackMember>();
@@ -163,7 +164,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     if (match != null && match.LangPath.Length > 0)
                         langMembers.AddRange(reading.Files[match.LangPath].Tracks.Select(track => new RemuxTrackMember(element.Id, RemuxTrackSide.Lang, track)));
                 }
-                groups.AddRange(RemuxConfigurationPreviewService.BuildGroups(langMembers, included.Count).Select(group => new ProjectTrackGroup(inputId, group)));
+                groups.AddRange(RemuxConfigurationPreviewService.BuildGroups(langMembers, included.Count, false).Select(group => new ProjectTrackGroup(inputId, group)));
             }
 
             foreach (ProjectElement element in included)

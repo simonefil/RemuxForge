@@ -364,11 +364,11 @@ namespace RemuxForge.Core.Toolbox.Projects
             foreach (ProjectElement element in this.Elements)
             {
                 foreach (TrackInfo track in reading.Files[element.SourcePath].Tracks)
-                    present.Add((SOURCE_INPUT_ID, RemuxConfigurationPreviewService.CreateGroupKey(RemuxTrackSide.Source, track)));
+                    present.Add((SOURCE_INPUT_ID, RemuxConfigurationPreviewService.CreateGroupKey(RemuxTrackSide.Source, track, false)));
                 foreach (ProjectLangMatch match in element.Matches.Where(item => item.LangPath.Length > 0))
                 {
                     foreach (TrackInfo track in reading.Files[match.LangPath].Tracks)
-                        present.Add((match.LangId, RemuxConfigurationPreviewService.CreateGroupKey(RemuxTrackSide.Lang, track)));
+                        present.Add((match.LangId, RemuxConfigurationPreviewService.CreateGroupKey(RemuxTrackSide.Lang, track, false)));
                 }
             }
             HashSet<string> vanished = this.Rows.Where(row => row.Kind == ProjectRowKind.Group && !present.Contains((row.InputId, row.GroupKey))).Select(row => row.Id)
