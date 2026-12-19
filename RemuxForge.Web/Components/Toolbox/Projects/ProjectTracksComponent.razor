@@ -3,6 +3,7 @@
 @using System.Linq
 @using System.Threading.Tasks
 @inject ProjectOrchestrator Orchestrator
+@inject DialogService DialogService
 
 @{
     // Tracce del file nell'ordine della tabella: il video, i gruppi tenuti e i tradotti dei gruppi presenti negli episodi inclusi, poi i
@@ -54,11 +55,12 @@
                 }
                 <span class="rf-project-detail-field">
                     <RadzenLabel class="rf-project-muted" Text="@AppText.T("web.config.label.audioGain")" Component="@("Gain" + rowId)" />
+                    @* Senza gain la voce si chiama come nelle altre scelte del Project *@
                     <RadzenDropDown TValue="string" Name="@("Gain" + rowId)" Data="@RemuxConfigWizardComponent.GainModes" Value="@(conversion.PeakNormalize ? "peak" : conversion.FixedGain ? "fixed" : "none")"
-                                    Disabled="@Disabled" class="rf-project-gain"
+                                    Disabled="@Disabled" class="rf-project-gain" aria-label="@AppText.T("web.config.label.audioGain")"
                                     Change="@((object value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, (string)value == "peak", item.PeakTargetDb, (string)value == "fixed", item.FixedGainDb)))">
-                        <Template Context="gain">@RemuxConfigWizardComponent.GainModeLabel((string)gain)</Template>
-                        <ValueTemplate Context="gain">@RemuxConfigWizardComponent.GainModeLabel((string)gain)</ValueTemplate>
+                        <Template Context="gain">@((string)gain == "none" ? AppText.T("web.toolbox.project.none") : RemuxConfigWizardComponent.GainModeLabel((string)gain))</Template>
+                        <ValueTemplate Context="gain">@((string)gain == "none" ? AppText.T("web.toolbox.project.none") : RemuxConfigWizardComponent.GainModeLabel((string)gain))</ValueTemplate>
                     </RadzenDropDown>
                 </span>
                 @if (conversion.PeakNormalize)
@@ -115,13 +117,13 @@
                 }
             </Template>
         </RadzenDataGridColumn>
-        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnLanguage")" Width="3.25rem">
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnLanguage")" Width="4.25rem">
             <Template Context="line">
                 @if (line.Row?.Kind == ProjectRowKind.Group && Project.IsTracksLang(line.Row.InputId))
                 {
                     @* Le tracce sfuse non hanno sempre una lingua: si sceglie nella riga *@
                     string rowId = line.Row.Id;
-                    <RadzenTextBox Value="@Language(line)" Disabled="@Disabled" MaxLength="3" class="rf-project-full" aria-label="@AppText.T("web.toolbox.project.columnLanguage")"
+                    <RadzenTextBox Value="@Language(line)" Disabled="@Disabled" MaxLength="3" class="rf-project-full rf-project-language" aria-label="@AppText.T("web.toolbox.project.columnLanguage")"
                                    Change="@((string value) => ChangeRow(rowId, row => row.Language = LanguageValidator.TryNormalizeToIso6392((value ?? "").Trim(), out string language) ? language : ""))" />
                 }
                 else
@@ -166,7 +168,7 @@
                 }
             </Template>
         </RadzenDataGridColumn>
-        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="10.5rem">
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="31rem" CssClass="rf-project-proc-cell">
             <Template Context="line">
                 @if (line.Row?.Kind == ProjectRowKind.Video)
                 {
@@ -179,7 +181,7 @@
                         <RadzenLabel class="rf-project-proc-label" Text="@AppText.T("web.toolbox.project.reencode")" Component="ProjectReencode" />
                         <RadzenDropDown TValue="string" Name="ProjectReencode" Data="@profiles" Disabled="@Disabled" AllowClear="true"
                                         Value="@(Project.Reencode && Project.EncodingProfileName.Length > 0 ? Project.EncodingProfileName : null)"
-                                        Placeholder="@(profileMissing ? "—" : AppText.T("web.toolbox.project.none"))"
+                                        Placeholder="@(profileMissing ? "—" : AppText.T("web.toolbox.project.none"))" aria-label="@AppText.T("web.toolbox.project.reencode")"
                                         class="@(profileMissing ? "rf-project-proc-choice rf-project-invalid" : "rf-project-proc-choice")"
                                         Change="@((object value) => Orchestrator.Update(project =>
                                         {
@@ -188,6 +190,11 @@
                                             if (value is string name)
                                                 project.EncodingProfileName = name;
                                         }))" />
+                        @* Senza profili si crea il primo, come nella card Remux *@
+                        @if (profiles.Count == 0)
+                        {
+                            <RadzenButton Text="@AppText.T("web.remux.createProfile")" Icon="add" Variant="Variant.Outlined" Size="ButtonSize.Small" Disabled="@Disabled" Click="@CreateProfileAsync" />
+                        }
                     </span>
                 }
                 else if (line.Row?.Kind == ProjectRowKind.Translation)
@@ -207,16 +214,22 @@
                     <span class="rf-project-proc">
                         <RadzenLabel class="rf-project-proc-label" Text="@AppText.T("web.toolbox.project.convert")" Component="@("Convert" + rowId)" />
                         <RadzenDropDown TValue="string" Name="@("Convert" + rowId)" Data="@RemuxConfigWizardComponent.AudioFormats" Value="@conversion?.Format"
-                                        Disabled="@Disabled" AllowClear="@(!required)" Placeholder="@(required ? "—" : AppText.T("web.toolbox.project.none"))"
+                                        Disabled="@Disabled" AllowClear="@(!required)" Placeholder="@(required ? "—" : AppText.T("web.toolbox.project.none"))" aria-label="@AppText.T("web.toolbox.project.convert")"
                                         class="@(required && conversion == null ? "rf-project-proc-choice rf-project-invalid" : "rf-project-proc-choice")"
-                                        Change="@((object value) => ChangeRow(rowId, row =>
+                                        Change="@(async (object value) =>
                                         {
-                                            // Senza formato l'audio resta com'è; la riduzione a 16 bit vale solo per FLAC e LPCM
-                                            string format = value as string;
-                                            AudioConversion current = row.Conversion ?? AudioConversion.FromOptions(new Options());
-                                            row.Conversion = string.IsNullOrEmpty(format) ? null : new AudioConversion(format, current.Downsample24To16 && (format == "flac" || format == "lpcm"),
-                                                current.PeakNormalize, current.PeakTargetDb, current.FixedGain, current.FixedGainDb);
-                                        }))">
+                                            ChangeRow(rowId, row =>
+                                            {
+                                                // Senza formato l'audio resta com'è; la riduzione a 16 bit vale solo per FLAC e LPCM
+                                                string format = value as string;
+                                                AudioConversion current = row.Conversion ?? AudioConversion.FromOptions(new Options());
+                                                row.Conversion = string.IsNullOrEmpty(format) ? null : new AudioConversion(format, current.Downsample24To16 && (format == "flac" || format == "lpcm"),
+                                                    current.PeakNormalize, current.PeakTargetDb, current.FixedGain, current.FixedGainDb);
+                                            });
+                                            // Senza conversione le sue opzioni aperte si chiudono
+                                            if (value == null)
+                                                await _grid.CollapseRows(new[] { line });
+                                        })">
                             <Template Context="format">@(((string)format).ToUpperInvariant())</Template>
                             <ValueTemplate Context="format">@(((string)format).ToUpperInvariant())</ValueTemplate>
                         </RadzenDropDown>
@@ -232,7 +245,7 @@
                     string rowId = line.Row.Id;
                     <span class="rf-project-proc">
                         <RadzenLabel class="rf-project-proc-label" Text="@AppText.T("web.toolbox.project.delay")" Component="@("Delay" + rowId)" />
-                        <RadzenNumeric TValue="int" Name="@("Delay" + rowId)" Value="@line.Row.Delay" Disabled="@Disabled" ShowUpDown="false" class="rf-project-proc-choice"
+                        <RadzenNumeric TValue="int" Name="@("Delay" + rowId)" Value="@line.Row.Delay" Disabled="@Disabled" ShowUpDown="false" class="rf-project-delay"
                                        Change="@((int value) => ChangeRow(rowId, row => row.Delay = value))" />
                     </span>
                     @if (line.Group?.IsTranslatable == true)
@@ -240,14 +253,14 @@
                         <span class="rf-project-proc">
                             <RadzenLabel class="rf-project-proc-label" Text="@AppText.T("web.toolbox.project.charset")" Component="@("Charset" + rowId)" />
                             <RadzenDropDown TValue="string" Name="@("Charset" + rowId)" Data="@SubtitleCharsets.Choices" TextProperty="Value" ValueProperty="Key" Value="@line.Row.Charset"
-                                            Disabled="@Disabled" class="rf-project-proc-choice"
+                                            Disabled="@Disabled" class="rf-project-charset" aria-label="@AppText.T("web.toolbox.project.charset")"
                                             Change="@((object value) => ChangeRow(rowId, row => row.Charset = value as string ?? ExternalSubtitle.DEFAULT_CHARSET))" />
                         </span>
                     }
                 }
             </Template>
         </RadzenDataGridColumn>
-        <RadzenDataGridColumn TItem="TrackLine" Width="6.5rem" TextAlign="TextAlign.Right" CssClass="rf-project-actions">
+        <RadzenDataGridColumn TItem="TrackLine" Width="12rem" TextAlign="TextAlign.Right" CssClass="rf-project-actions">
             <Template Context="line">
                 @* Le opzioni della conversione aprono il dettaglio della riga *@
                 @if (line.Group?.Group.Type == "audio" && line.Row.Conversion != null)
@@ -294,7 +307,7 @@
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnOrigin")" Width="6.5rem">
                 <Template Context="line">@OriginChip(line.Row.InputId)</Template>
             </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnLanguage")" Width="3.25rem">
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnLanguage")" Width="4.25rem">
                 <Template Context="line">@Language(line)</Template>
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="TrackLine" Title="Codec" Width="7.75rem" CssClass="rf-project-wrap">
@@ -310,10 +323,10 @@
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDefault")" Width="5rem" TextAlign="TextAlign.Center" />
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnForced")" Width="3.5rem" TextAlign="TextAlign.Center" />
-            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="10.5rem">
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="31rem" CssClass="rf-project-proc-cell">
                 <Template Context="line">@TranslateCell(line)</Template>
             </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="TrackLine" Width="6.5rem" TextAlign="TextAlign.Right" CssClass="rf-project-actions">
+            <RadzenDataGridColumn TItem="TrackLine" Width="12rem" TextAlign="TextAlign.Right" CssClass="rf-project-actions">
                 <Template Context="line">
                     @{ string rowId = line.Row.Id; }
                     <RadzenButton Text="@AppText.T("web.toolbox.project.includeTrack")" Icon="add_circle_outline" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.Small"
@@ -393,9 +406,28 @@
     /// </summary>
     [Parameter] public EventCallback<string> OnOpenSection { get; set; }
 
+    /// <summary>
+    /// Modulo JS della pagina, per i dialog
+    /// </summary>
+    [Parameter] public IJSObjectReference JsModule { get; set; }
+
     #endregion
 
     #region Metodi privati
+
+    /// <summary>
+    /// Crea un profilo di ricodifica con il dialog dei profili, come la card Remux, e lo sceglie per il video
+    /// </summary>
+    private async Task CreateProfileAsync()
+    {
+        string name = await AppDialogs.OpenEncodingProfilesAsync(this.DialogService, this.JsModule);
+        if (name != null)
+            this.Orchestrator.Update(project =>
+            {
+                project.Reencode = true;
+                project.EncodingProfileName = name;
+            });
+    }
 
     /// <summary>
     /// Riga mostrata di una riga della tabella, la stessa a ogni disegno

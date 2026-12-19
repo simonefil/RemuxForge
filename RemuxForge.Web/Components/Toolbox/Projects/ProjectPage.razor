@@ -323,7 +323,7 @@
                         </div>
                         @if (inventory != null && inventory.Complete && inventory.EpisodeCount > 0)
                         {
-                            <ProjectTracksComponent Project="@project" Inventory="@inventory" Disabled="@busy" OnOpenSection="@((string section) => _section = section)" />
+                            <ProjectTracksComponent Project="@project" Inventory="@inventory" Disabled="@busy" JsModule="@JsModule" OnOpenSection="@((string section) => _section = section)" />
                         }
                     </section>
 

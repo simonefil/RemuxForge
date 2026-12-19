@@ -358,28 +358,41 @@
     font-size: 1rem;
 }
 
-/* Elaborazione: l'etichetta sopra la scelta, così la colonna resta stretta */
-.rf-project .rf-project-proc {
+/* Elaborazione: etichetta e scelta in linea; delay e codifica di una traccia sfusa accanto, a capo se non ci stanno */
+.rf-project .rf-project-content .rz-grid-table td.rf-project-proc-cell .rz-cell-data {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.125rem;
-    width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 1rem;
+    overflow: visible;
 }
 
-/* Delay e codifica di una traccia sfusa sotto la sua elaborazione */
-.rf-project .rf-project-proc + .rf-project-proc {
-    margin-top: 0.375rem;
+.rf-project .rf-project-proc {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-proc:first-child .rf-project-proc-label {
+    flex: none;
+    width: 5.5rem;
+}
+
+.rf-project .rf-project-delay {
+    width: 5rem;
+}
+
+.rf-project .rf-project-charset {
+    width: 18rem;
 }
 
 .rf-project .rf-project-proc-label {
     padding: 0;
-    color: var(--rz-text-secondary-color);
-    font-size: 0.8125rem;
+    white-space: nowrap;
 }
 
 .rf-project .rf-project-proc-choice {
-    width: 100%;
+    width: 9.5rem;
 }
 
 .rf-project .rf-project-proc-choice .rz-dropdown {
@@ -404,11 +417,12 @@
     font-weight: 400;
 }
 
-/* Azioni di una riga una sotto l'altra */
+/* Azioni di una riga in linea, Escludi sempre in fondo */
 .rf-project .rf-project-content .rz-grid-table td.rf-project-actions .rz-cell-data {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.5rem;
     overflow: visible;
 }
 
@@ -523,9 +537,15 @@
     color: var(--rz-info);
 }
 
-/* Lingua scelta nella cella stretta dell'elaborazione: il chip resta su una riga */
+/* Lingua scelta nell'elaborazione: il chip si legge come il valore delle altre scelte e resta su una riga */
 .rf-project .rf-project-proc-choice .rz-chip {
     max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
 }
 
 .rf-project .rf-project-proc-choice .rz-chip-text {
