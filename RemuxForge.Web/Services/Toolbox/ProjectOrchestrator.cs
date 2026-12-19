@@ -782,7 +782,17 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Nome, vuoto per un giro non avviato</returns>
         public static string RunStateLabel(ProjectRunState state)
         {
-            return state == ProjectRunState.NotStarted ? "" : AppText.T(TEXT_PREFIX + ".run." + state);
+            return state == ProjectRunState.NotStarted ? "" : AppText.T(RunStateKey(state));
+        }
+
+        /// <summary>
+        /// Chiave del nome dello stato del giro, tradotta da chi la mostra nella lingua corrente
+        /// </summary>
+        /// <param name="state">Stato del giro</param>
+        /// <returns>Chiave, vuota per un giro non avviato</returns>
+        public static string RunStateKey(ProjectRunState state)
+        {
+            return state == ProjectRunState.NotStarted ? "" : TEXT_PREFIX + ".run." + state;
         }
 
         /// <summary>
@@ -925,7 +935,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     {
                         if (this._project != project)
                             return;
-                        this.ProgressState.IdleStatus = RunStateLabel(project.RunState);
+                        this.ProgressState.IdleStatusKey = RunStateKey(project.RunState);
                         this._store.Save(project);
                     }
                     this.NotifyRecordsChanged();
@@ -938,7 +948,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     session.Dispose();
                 this._editorSessions.Clear();
             }
-            this.ProgressState.IdleStatus = project != null ? RunStateLabel(project.RunState) : "";
+            this.ProgressState.IdleStatusKey = project != null ? RunStateKey(project.RunState) : "";
         }
 
         /// <summary>
@@ -957,7 +967,7 @@ namespace RemuxForge.Web.Services.Toolbox
             }
             this._run.Inventory = this._inventory;
             if (this._run.ApplyDefinition())
-                this.ProgressState.IdleStatus = RunStateLabel(this._project.RunState);
+                this.ProgressState.IdleStatusKey = RunStateKey(this._project.RunState);
         }
 
         /// <summary>
@@ -1106,7 +1116,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 lock (this.StateLock)
                 {
                     if (this._project == project)
-                        this.ProgressState.IdleStatus = RunStateLabel(project.RunState);
+                        this.ProgressState.IdleStatusKey = RunStateKey(project.RunState);
                 }
                 this.SetBusy(false, "");
                 this.NotifyRecordsChanged();
