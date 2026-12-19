@@ -152,7 +152,7 @@
                 {
                     string rowId = line.Row.Id;
                     <RadzenCheckBox TValue="bool" Value="@line.Row.Default" Disabled="@Disabled" AriaLabel="@AppText.T("web.toolbox.project.columnDefault")"
-                                    Change="@((bool value) => ChangeRow(rowId, row => row.Default = value))" />
+                                    Change="@((bool value) => Orchestrator.Update(project => project.SetDefault(rowId, value, Inventory)))" />
                 }
             </Template>
         </RadzenDataGridColumn>

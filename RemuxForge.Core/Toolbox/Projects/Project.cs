@@ -299,8 +299,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <summary>
         /// Allinea la tabella del risultato all'inventario: il video Source in testa e, in fondo, una riga per ogni gruppo che non ne ha
         /// ancora una, tenuta se il gruppo è del Source o di una Lang di tracce sfuse; nome e flag partono da quelli d'origine. La lingua di un
-        /// gruppo di tracce sfuse senza lingua viene dal nome del file, come nome.ita.srt. Le righe esistenti restano come sono.
-        /// Senza un inventario completo di almeno un episodio incluso la tabella non cambia
+        /// gruppo di tracce sfuse senza lingua viene dal nome del file, come nome.ita.srt. Le righe esistenti restano come sono, salvo la spunta
+        /// Predefinita dell'audio, che resta su una riga sola. Senza un inventario completo di almeno un episodio incluso la tabella non cambia
         /// </summary>
         /// <param name="inventory">Inventario degli episodi inclusi</param>
         public void SyncRows(ProjectInventory inventory)
@@ -308,6 +308,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             if (inventory == null || !inventory.Complete || inventory.EpisodeCount == 0)
                 return;
 
+            bool audioRows = this.Rows.Exists(row => row.Kind == ProjectRowKind.Group && inventory.GroupOf(row)?.Group.Type == "audio");
             if (!this.Rows.Exists(row => row.Kind == ProjectRowKind.Video))
             {
                 TrackInfo video = inventory.SourceVideo;
@@ -347,6 +348,30 @@ namespace RemuxForge.Core.Toolbox.Projects
                     Forced = group.Group.ForcedTrack
                 });
             }
+
+            // Un solo audio predefinito: al primo inventario la prima riga audio tenuta, poi quella già predefinita, se tenuta
+            List<ProjectResultRow> audio = this.Rows.Where(row => row.Kind == ProjectRowKind.Group && inventory.GroupOf(row)?.Group.Type == "audio").ToList();
+            ProjectResultRow defaultAudio = audioRows ? audio.Where(row => row.Default).OrderBy(row => row.Kept ? 0 : 1).FirstOrDefault() : audio.Find(row => row.Kept);
+            foreach (ProjectResultRow row in audio)
+                row.Default = row == defaultAudio;
+        }
+
+        /// <summary>
+        /// Cambia la spunta Predefinita di una riga: l'audio predefinito è uno solo, così accenderla su un audio la spegne sugli altri
+        /// </summary>
+        /// <param name="rowId">Riga</param>
+        /// <param name="value">True per predefinita</param>
+        /// <param name="inventory">Inventario degli episodi inclusi, per riconoscere l'audio</param>
+        public void SetDefault(string rowId, bool value, ProjectInventory inventory)
+        {
+            ProjectResultRow target = this.Rows.Find(row => row.Id == rowId);
+            if (target == null)
+                return;
+            target.Default = value;
+            if (!value || inventory?.GroupOf(target)?.Group.Type != "audio")
+                return;
+            foreach (ProjectResultRow row in this.Rows.Where(row => row != target && row.Kind == ProjectRowKind.Group && inventory.GroupOf(row)?.Group.Type == "audio"))
+                row.Default = false;
         }
 
         /// <summary>
