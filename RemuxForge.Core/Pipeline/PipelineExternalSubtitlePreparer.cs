@@ -109,7 +109,7 @@ namespace RemuxForge.Core.Pipeline
                 }
                 else if (string.IsNullOrEmpty(file))
                 {
-                    record.Fail(LogSection.Deep, AppText.F("remux.externalSubtitles.editMapFailed", name));
+                    record.FailWith(LogSection.Deep, "remux.externalSubtitles.editMapFailed", name);
                     return false;
                 }
                 else

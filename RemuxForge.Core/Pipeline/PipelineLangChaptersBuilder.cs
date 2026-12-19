@@ -46,7 +46,7 @@ namespace RemuxForge.Core.Pipeline
             if (read.Error.Length > 0)
             {
                 // Capitoli ordered o illeggibili bloccano il file: copiarli in parte darebbe un output ingannevole (C16)
-                record.Fail(LogSection.Merge, AppText.F("remux.langChapters.readFailed", read.Error));
+                record.FailWith(LogSection.Merge, "remux.langChapters.readFailed", read.Error);
                 return false;
             }
             foreach (string warning in read.Warnings)
@@ -59,7 +59,7 @@ namespace RemuxForge.Core.Pipeline
             }
             if (!EditMapTimelineHelper.TryParseStretchFactor(stretchFactor, out double ratio, out _))
             {
-                record.Fail(LogSection.Merge, AppText.F("remux.langChapters.invalidStretch", stretchFactor));
+                record.FailWith(LogSection.Merge, "remux.langChapters.invalidStretch", stretchFactor);
                 return false;
             }
 

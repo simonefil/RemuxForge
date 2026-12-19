@@ -926,7 +926,7 @@ namespace RemuxForge.Core.Pipeline
                 if (langTracks == null)
                 {
                     // Errore lettura tracce lingua
-                    record.Fail(LogSection.Merge, AppText.T("remux.pipeline.langTracksReadFailed"));
+                    record.FailWith(LogSection.Merge, "remux.pipeline.langTracksReadFailed");
                     done = true;
                 }
                 else if (pieces.LangAudioTracks.Count == 0 && pieces.LangSubTracks.Count == 0 && record.ExternalSubtitles.Count == 0 &&
@@ -938,7 +938,7 @@ namespace RemuxForge.Core.Pipeline
                     else
                     {
                         record.SkipCode = FileProcessingRecord.SKIP_NO_MATCHING_TRACKS;
-                        record.ErrorMessage = AppText.T("remux.pipeline.noMatchingTracks");
+                        record.SetError("remux.pipeline.noMatchingTracks");
                         record.Status = FileStatus.Error;
                     }
                     done = true;
@@ -959,7 +959,7 @@ namespace RemuxForge.Core.Pipeline
                 AudioProcessingRequest audioRequest = this._audioRequestBuilder.Build(record, media, this._opts, AudioConversion.FromOptions(this._opts), sourceInfo, langInfo, sourceTracks, pieces.SourceAudioIds, pieces.LangAudioTracks, this._needsMerge, this._filterSourceAudio, pieces.AudioDelayMs);
                 if (!audioRequest.HasFormatForEveryTrack())
                 {
-                    record.Fail(LogSection.Conv, AppText.T("remux.pipeline.audioFormatMissing"));
+                    record.FailWith(LogSection.Conv, "remux.pipeline.audioFormatMissing");
                     done = true;
                 }
                 else if (this._opts.DryRun)
@@ -1079,7 +1079,7 @@ namespace RemuxForge.Core.Pipeline
                             if (written)
                                 mediaTracks.AddRange(origins);
                             else
-                                record.Fail(LogSection.Merge, AppText.T("remux.pipeline.langPiecesMismatch"));
+                                record.FailWith(LogSection.Merge, "remux.pipeline.langPiecesMismatch");
                         }
                     }
                     if (written && !string.IsNullOrEmpty(pieces.ChaptersFile))

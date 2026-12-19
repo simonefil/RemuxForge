@@ -200,7 +200,7 @@ namespace RemuxForge.Core.Pipeline
             if (langTracks == null)
             {
                 ConsoleHelper.Write(LogSection.Merge, LogLevel.Error, AppText.T("remux.pipeline.langTrackInfoReadFailed"));
-                record.ErrorMessage = AppText.T("remux.pipeline.langTracksReadFailed");
+                record.SetError("remux.pipeline.langTracksReadFailed");
                 record.Status = FileStatus.Error;
             }
             else

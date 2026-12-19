@@ -123,7 +123,7 @@ namespace RemuxForge.Core.Pipeline
                         ConsoleHelper.Write(LogSection.Merge, LogLevel.Error, "  Output: " + mergeOutput);
                     }
 
-                    record.ErrorMessage = AppText.F("remux.pipeline.mergeFailed", exitCode);
+                    record.SetError("remux.pipeline.mergeFailed", exitCode);
                     record.Status = FileStatus.Error;
                 }
             }
@@ -189,7 +189,7 @@ namespace RemuxForge.Core.Pipeline
             else
             {
                 ConsoleHelper.Write(LogSection.Encode, LogLevel.Error, AppText.T("remux.pipeline.encodingFailedLog"));
-                record.ErrorMessage = AppText.F("remux.pipeline.encodingFailed", profile.Name);
+                record.SetError("remux.pipeline.encodingFailed", profile.Name);
                 record.Status = FileStatus.Error;
             }
         }

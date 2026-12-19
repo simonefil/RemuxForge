@@ -95,7 +95,6 @@ namespace RemuxForge.Core.Audio
             List<AudioTrackJob> jobs = new List<AudioTrackJob>();
             AudioProcessingPlan plan;
             int maxParallel;
-            string errorMessage;
 
             if (request == null || request.Options == null || request.Record == null)
             {
@@ -114,10 +113,9 @@ namespace RemuxForge.Core.Audio
 
             if (!request.HasFormatForEveryTrack())
             {
-                errorMessage = AppText.T("remux.pipeline.audioFormatMissing");
-                request.Record.Fail(LogSection.Conv, errorMessage);
+                request.Record.FailWith(LogSection.Conv, "remux.pipeline.audioFormatMissing");
                 result.Success = false;
-                result.ErrorMessage = errorMessage;
+                result.ErrorMessage = request.Record.ErrorMessage;
                 return result;
             }
 
@@ -210,9 +208,9 @@ namespace RemuxForge.Core.Audio
                          !File.Exists(result.LangOutputFiles[requiredPlan.Track.Id])))
                     {
                         result.Success = false;
-                        result.ErrorMessage = AppText.F("remux.audio.requiredLangOutputMissing", requiredPlan.Track != null ? requiredPlan.Track.Id.ToString(CultureInfo.InvariantCulture) : "?");
                         this.DeleteCreatedFiles();
-                        request.Record.Fail(LogSection.Conv, result.ErrorMessage);
+                        request.Record.FailWith(LogSection.Conv, "remux.audio.requiredLangOutputMissing", requiredPlan.Track != null ? requiredPlan.Track.Id.ToString(CultureInfo.InvariantCulture) : "?");
+                        result.ErrorMessage = request.Record.ErrorMessage;
                         return result;
                     }
                 }

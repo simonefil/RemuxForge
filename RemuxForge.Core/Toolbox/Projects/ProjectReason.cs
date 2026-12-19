@@ -84,7 +84,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <returns>Text</returns>
         public override string ToString()
         {
-            return this.Key.Length > 0 ? AppText.F(this.Key, this.Args.ToArray<object>()) : this.Text;
+            return this.Key.Length > 0 ? AppText.F(this.Key, this.Args.ToArray<object>()).Trim() : this.Text;
         }
 
         #endregion

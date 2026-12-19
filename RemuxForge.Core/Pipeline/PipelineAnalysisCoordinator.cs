@@ -175,7 +175,7 @@ namespace RemuxForge.Core.Pipeline
                 if (mediaError.Length > 0)
                 {
                     ConsoleHelper.Write(LogSection.General, LogLevel.Error, mediaError);
-                    this.FailAndFinalizeRecord(record, mediaError, true);
+                    this.FailAndFinalizeRecord(record, item => item.ErrorMessage = mediaError, true);
                     return;
                 }
             }
@@ -268,14 +268,14 @@ namespace RemuxForge.Core.Pipeline
             {
                 // Interrompe l'analisi perché senza metadata non è possibile costruire il merge
                 ConsoleHelper.Write(LogSection.General, LogLevel.Error, AppText.T("remux.pipeline.langTrackInfoReadFailed"));
-                return this.FailAndFinalizeRecord(record, AppText.T("remux.pipeline.langTracksReadFailed"), false);
+                return this.FailAndFinalizeRecord(record, item => item.SetError("remux.pipeline.langTracksReadFailed"), false);
             }
 
             if (sourceTracks == null && (this._opts.DeepAnalysis || (this._opts.FrameSync && this._frameSyncService != null)))
             {
                 // Deep e FrameSync leggono i fotogrammi dai Matroska aperti, che senza metadata del sorgente non si aprono
                 ConsoleHelper.Write(LogSection.General, LogLevel.Error, AppText.T("remux.pipeline.sourceTrackInfoReadFailed"));
-                return this.FailAndFinalizeRecord(record, AppText.T("remux.pipeline.sourceTracksReadFailed"), false);
+                return this.FailAndFinalizeRecord(record, item => item.SetError("remux.pipeline.sourceTracksReadFailed"), false);
             }
 
             return false;
@@ -293,12 +293,13 @@ namespace RemuxForge.Core.Pipeline
             for (int i = 0; i < files.Length; i++)
             {
                 // Una scansione non letta non vale progressivo: il file va in errore
-                string scanError = !mediaInfo.TryGetVideoScanType(files[i], out VideoScanType scanType) ? AppText.F("remux.pipeline.scanTypeReadFailed", Path.GetFileName(files[i])) :
-                    scanType.IsInterlaced ? AppText.F("remux.pipeline.interlacedUnsupported", Path.GetFileName(files[i]), scanType) : "";
-                if (scanError.Length > 0)
+                bool read = mediaInfo.TryGetVideoScanType(files[i], out VideoScanType scanType);
+                if (!read || scanType.IsInterlaced)
                 {
-                    ConsoleHelper.Write(LogSection.General, LogLevel.Error, scanError);
-                    return this.FailAndFinalizeRecord(run.Record, scanError, true);
+                    string scanKey = !read ? "remux.pipeline.scanTypeReadFailed" : "remux.pipeline.interlacedUnsupported";
+                    object[] scanArgs = !read ? new object[] { Path.GetFileName(files[i]) } : new object[] { Path.GetFileName(files[i]), scanType };
+                    ConsoleHelper.Write(LogSection.General, LogLevel.Error, AppText.F(scanKey, scanArgs));
+                    return this.FailAndFinalizeRecord(run.Record, item => item.SetError(scanKey, scanArgs), true);
                 }
             }
 
@@ -322,7 +323,7 @@ namespace RemuxForge.Core.Pipeline
                 string ffmpegUnavailable = AppText.T("speed.pipeline.ffmpegUnavailable");
                 ConsoleHelper.Write(LogSection.Speed, LogLevel.Error, ffmpegUnavailable);
                 ConsoleHelper.Progress(LogSection.Speed, 90, AppText.T("speed.pipeline.progressNotApplied"));
-                return this.FailAndFinalizeRecord(record, ffmpegUnavailable, true);
+                return this.FailAndFinalizeRecord(record, item => item.SetError("speed.pipeline.ffmpegUnavailable"), true);
             }
 
             ConsoleHelper.Progress(LogSection.Speed, 14, AppText.T("speed.pipeline.progressFfmpeg"));
@@ -338,7 +339,7 @@ namespace RemuxForge.Core.Pipeline
             {
                 string speedFailure = AppText.F("speed.pipeline.manualFailed", speedService.GetDetailSummary());
                 ConsoleHelper.Write(LogSection.Speed, LogLevel.Error, speedFailure);
-                return this.FailAndFinalizeRecord(record, speedFailure, true);
+                return this.FailAndFinalizeRecord(record, item => item.SetError("speed.pipeline.manualFailed", speedService.GetDetailSummary()), true);
             }
 
             run.SyncOffset = speedService.SyncDelayMs;
@@ -382,7 +383,7 @@ namespace RemuxForge.Core.Pipeline
                 string ffmpegUnavailableReason = AppText.T("deep.temporal.pipeline.ffmpegUnavailable");
                 ConsoleHelper.Write(LogSection.Deep, LogLevel.Error, ffmpegUnavailableReason);
                 ConsoleHelper.Progress(LogSection.Deep, 98, AppText.T("deep.temporal.pipeline.progressError"));
-                return this.FailAndFinalizeRecord(record, ffmpegUnavailableReason.Trim(), true);
+                return this.FailAndFinalizeRecord(record, item => item.SetError("deep.temporal.pipeline.ffmpegUnavailable"), true);
             }
 
             // Usa la timeline video perché la durata container può includere tracce non importate
@@ -401,7 +402,7 @@ namespace RemuxForge.Core.Pipeline
                 string insufficientVideoData = AppText.T("deep.temporal.pipeline.insufficientVideoData");
                 ConsoleHelper.Write(LogSection.Deep, LogLevel.Error, insufficientVideoData);
                 ConsoleHelper.Progress(LogSection.Deep, 98, AppText.T("deep.temporal.pipeline.progressError"));
-                return this.FailAndFinalizeRecord(record, insufficientVideoData.Trim(), true);
+                return this.FailAndFinalizeRecord(record, item => item.SetError("deep.temporal.pipeline.insufficientVideoData"), true);
             }
 
             EditMap editMap;
@@ -441,7 +442,7 @@ namespace RemuxForge.Core.Pipeline
                 ConsoleHelper.Write(LogSection.Deep, LogLevel.Error, deepFailure);
                 ConsoleHelper.Progress(LogSection.Deep, 98, AppText.T("deep.temporal.pipeline.progressError"));
                 this._diagnosticsWriter.WriteDeepAnalysisIfEnabled(record, this._opts);
-                return this.FailAndFinalizeRecord(record, deepFailure.Trim(), true);
+                return this.FailAndFinalizeRecord(record, item => item.SetError("deep.temporal.pipeline.failed", deepRejectReason), true);
             }
 
             record.DeepAnalysisMap = editMap;
@@ -541,7 +542,7 @@ namespace RemuxForge.Core.Pipeline
             {
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Error, AppText.T("framesync.pipeline.failed"));
                 ConsoleHelper.Progress(LogSection.FrameSync, 76, AppText.T("framesync.pipeline.inconclusive"));
-                return this.FailAndFinalizeRecord(record, AppText.T("framesync.pipeline.failureReason"), true);
+                return this.FailAndFinalizeRecord(record, item => item.SetError("framesync.pipeline.failureReason"), true);
             }
 
             return false;
@@ -551,10 +552,10 @@ namespace RemuxForge.Core.Pipeline
         /// Imposta lo stato di errore del record, notifica l'aggiornamento e chiude il redirect del log
         /// </summary>
         /// <param name="record">Record da portare in errore</param>
-        /// <param name="errorMessage">Messaggio da registrare nel record</param>
+        /// <param name="setError">Scrive nel record il messaggio d'errore, da una risorsa di testo o libero</param>
         /// <param name="buildMergePreview">Indica se ricostruire l'anteprima di merge prima di chiudere in errore</param>
         /// <returns>True per indicare che il flusso è stato finalizzato</returns>
-        private bool FailAndFinalizeRecord(FileProcessingRecord record, string errorMessage, bool buildMergePreview)
+        private bool FailAndFinalizeRecord(FileProcessingRecord record, Action<FileProcessingRecord> setError, bool buildMergePreview)
         {
             if (record != null)
             {
@@ -568,7 +569,7 @@ namespace RemuxForge.Core.Pipeline
                     this._buildMergeCommand(record);
                 }
 
-                record.ErrorMessage = errorMessage;
+                setError(record);
                 if (this._fileUpdated != null)
                 {
                     this._fileUpdated(record);

@@ -1388,7 +1388,7 @@ namespace RemuxForge.Web.Services
             result.ManualSubDelayMs = record.ManualSubDelayMs;
             result.ExternalSubtitles = record.ExternalSubtitles.Select(external => external.Clone()).ToList();
             result.AnalysisLog = new List<string>(record.AnalysisLog);
-            result.ErrorMessage = record.ErrorMessage;
+            result.CopyErrorFrom(record);
             result.ErrorFromPreview = record.ErrorFromPreview;
             result.SourceFilePath = record.SourceFilePath;
             result.LangFilePath = record.LangFilePath;

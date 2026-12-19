@@ -51,7 +51,7 @@ namespace RemuxForge.Core.Pipeline
 
             if (string.IsNullOrEmpty(ffmpegPath))
             {
-                record.Fail(LogSection.Deep, AppText.T("deep.temporal.applySubtitles.ffmpegRequired"));
+                record.FailWith(LogSection.Deep, "deep.temporal.applySubtitles.ffmpegRequired");
                 return false;
             }
 
@@ -84,7 +84,7 @@ namespace RemuxForge.Core.Pipeline
                 else
                 {
                     // Interrompe l'applicazione per evitare di proseguire con un merge parziale
-                    record.Fail(LogSection.Deep, AppText.F("deep.temporal.applySubtitles.failedTrack", subtitleTracks[s].Id));
+                    record.FailWith(LogSection.Deep, "deep.temporal.applySubtitles.failedTrack", subtitleTracks[s].Id);
                     return false;
                 }
             }

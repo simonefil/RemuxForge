@@ -1836,7 +1836,11 @@ namespace RemuxForge.Core.Toolbox.Projects
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
-                    record.Fail(LogSection.General, this.FailureReason(ex).ToString());
+                    ProjectReason exception = this.FailureReason(ex);
+                    if (exception.Key.Length > 0)
+                        record.FailWith(LogSection.General, exception.Key, exception.Args.ToArray<object>());
+                    else
+                        record.Fail(LogSection.General, exception.Text);
                 }
 
                 ProjectRemuxWork work;
@@ -1859,14 +1863,18 @@ namespace RemuxForge.Core.Toolbox.Projects
                         this._log(AppText.F("toolbox.project.mapNotRestored", this.ElementLabel(element), error));
                 }
 
-                (ProjectStepStatus status, string reason) = record.Status switch
+                // Lo skip con un codice e l'errore da una risorsa di testo restano risorse, mostrate nella lingua del momento
+                ProjectReason skip = record.SkippedByTrackSelection ? ProjectReason.Of("remuxConfiguration.noLangSelected") :
+                    !string.IsNullOrEmpty(record.SkipCode) ? ProjectReason.Of(record.SkipCode) : record.SkipReason ?? "";
+                ProjectReason failure = record.ErrorKey.Length > 0 ? new ProjectReason(record.ErrorKey, record.ErrorArgs, "") : record.ErrorMessage ?? "";
+                (ProjectStepStatus status, ProjectReason reason) = record.Status switch
                 {
-                    FileStatus.Analyzed => (ProjectStepStatus.Analyzed, ""),
-                    FileStatus.Skipped => (ProjectStepStatus.Error, record.SkipReason ?? ""),
+                    FileStatus.Analyzed => (ProjectStepStatus.Analyzed, ProjectReason.None),
+                    FileStatus.Skipped => (ProjectStepStatus.Error, skip),
                     // Un'analisi rifiutata con la mappa candidata, o un frame-sync riuscito sotto soglia, attende l'utente nell'editor
                     FileStatus.Error when (run.Options.FrameSync && !run.Options.DeepAnalysis ? record.FrameSyncResult != null && record.FrameSyncResult.Success : record.DeepAnalysisMap != null)
-                        => (ProjectStepStatus.WaitingForUser, record.ErrorMessage ?? ""),
-                    _ => (ProjectStepStatus.Error, record.ErrorMessage ?? "")
+                        => (ProjectStepStatus.WaitingForUser, failure),
+                    _ => (ProjectStepStatus.Error, failure)
                 };
                 lock (this._lock)
                 {
@@ -1958,7 +1966,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                 if (cancellationToken.IsCancellationRequested)
                     element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Pending, "");
                 else if (!written)
-                    element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Error, record.ErrorMessage ?? "");
+                    element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Error,
+                        record.ErrorKey.Length > 0 ? new ProjectReason(record.ErrorKey, record.ErrorArgs, "") : record.ErrorMessage ?? "");
                 else
                 {
                     // Un sottotitolo esterno ha l'ID negativo del record: -(i+1) per l'i-esimo tradotto
