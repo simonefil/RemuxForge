@@ -106,7 +106,7 @@
                 @if (line.Row == null)
                 {
                     <RadzenDropDown TValue="string" Data="@inputs" TextProperty="Label" ValueProperty="Id" Value="@Project.ChaptersInputId" Disabled="@Disabled"
-                                    class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.chapters")"
+                                    class="rf-project-full" aria-label="@AppText.T("web.toolbox.project.chapters")"
                                     Change="@((object value) => Orchestrator.Update(project => project.ChaptersInputId = value as string ?? Project.SOURCE_INPUT_ID))" />
                 }
                 else
@@ -121,7 +121,7 @@
                 {
                     @* Le tracce sfuse non hanno sempre una lingua: si sceglie nella riga *@
                     string rowId = line.Row.Id;
-                    <RadzenTextBox Value="@Language(line)" Disabled="@Disabled" MaxLength="3" class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.columnLanguage")"
+                    <RadzenTextBox Value="@Language(line)" Disabled="@Disabled" MaxLength="3" class="rf-project-full" aria-label="@AppText.T("web.toolbox.project.columnLanguage")"
                                    Change="@((string value) => ChangeRow(rowId, row => row.Language = LanguageValidator.TryNormalizeToIso6392((value ?? "").Trim(), out string language) ? language : ""))" />
                 }
                 else
@@ -141,7 +141,7 @@
                 @if (line.Row != null)
                 {
                     string rowId = line.Row.Id;
-                    <RadzenTextBox Value="@line.Row.Name" Disabled="@Disabled" class="rf-project-full" AriaLabel="@AppText.T("web.toolbox.project.name")"
+                    <RadzenTextBox Value="@line.Row.Name" Disabled="@Disabled" class="rf-project-full" aria-label="@AppText.T("web.toolbox.project.name")"
                                    Change="@((string value) => ChangeRow(rowId, row => row.Name = (value ?? "").Trim()))" />
                 }
             </Template>

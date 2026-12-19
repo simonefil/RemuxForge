@@ -275,6 +275,17 @@
     color: var(--rz-text-secondary-color);
 }
 
+/* Episodi non inclusi attenuati, tranne la loro casella */
+.rf-project tr.rf-project-not-included > td:not(:first-child) .rz-cell-data {
+    opacity: 0.5;
+}
+
+/* «Togli» accanto all'etichetta della Lang */
+.rf-project .rf-project-inline .rf-project-remove-lang {
+    flex: none;
+    padding-inline: 0.25rem;
+}
+
 /* Stato dell'abbinamento su una riga, il motivo di un conflitto sotto */
 .rf-project .rf-project-content .rz-grid-table td.rf-project-wrap .rf-project-state {
     white-space: nowrap;
@@ -594,10 +605,24 @@
 
 /* Episodi di Sorgenti: Source e ogni Lang hanno la stessa larghezza, almeno quanto basta a etichetta, percorso leggibile, Sfoglia
    e cestino; oltre la larghezza del contenitore la tabella scorre in orizzontale con Episodio e Abbinamento fermi */
-/* Lo spazio in fondo tiene la barra di scorrimento fuori dall'ultima riga */
+/* Lo spazio in fondo tiene la barra di scorrimento fuori dall'ultima riga; la barra resta visibile, così si vede che la tabella scorre */
 .rf-project .rf-project-content .rf-project-sources .rz-data-grid-data {
     overflow-x: auto;
     padding-bottom: 0.5rem;
+}
+
+.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar {
+    height: 0.625rem;
+}
+
+.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar-track {
+    background: color-mix(in srgb, var(--rz-text-color) 6%, transparent);
+    border-radius: 0.3125rem;
+}
+
+.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--rz-text-color) 35%, transparent);
+    border-radius: 0.3125rem;
 }
 
 .rf-project .rf-project-sources .rz-grid-table {
