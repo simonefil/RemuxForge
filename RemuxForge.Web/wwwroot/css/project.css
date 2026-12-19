@@ -542,8 +542,8 @@
     color: var(--rz-info);
 }
 
-/* Lingua scelta nell'elaborazione: il chip si legge come il valore delle altre scelte e resta su una riga */
-.rf-project .rf-project-proc-choice .rz-chip {
+/* Lingua scelta, nell'elaborazione e nel Titolo: il chip si legge come il valore delle altre scelte e resta su una riga */
+.rf-project .rf-language-single .rz-chip {
     max-width: 100%;
     padding: 0;
     border: 0;
@@ -553,7 +553,7 @@
     font-weight: inherit;
 }
 
-.rf-project .rf-project-proc-choice .rz-chip-text {
+.rf-project .rf-language-single .rz-chip-text {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -572,10 +572,12 @@
 }
 
 .rf-project .rf-project-content .form-row > .rz-dropdown,
-.rf-project .rf-project-content .form-row > .rz-numeric {
+.rf-project .rf-project-content .form-row > .rz-numeric,
+.rf-project .rf-project-content .form-row > .form-field:has(> .rf-language-single) {
     flex: 0 1 16rem;
 }
 
+.rf-project .rf-project-content .form-row > .catalog-match-url,
 .rf-project .rf-project-content .form-row > .rz-textbox:is([name^="CatalogMatchTemplate"], [name^="RenamerNamePattern"], [name^="RenamerCatalogPattern"]),
 .rf-project .rf-project-content .form-row > .rz-dropdown:has(input[name^="CatalogMatchPreviewFile"], input[name^="MetadataPresetPreviewFile"]) {
     flex: 1 1 auto;

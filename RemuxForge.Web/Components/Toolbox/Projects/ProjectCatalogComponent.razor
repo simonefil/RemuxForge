@@ -30,7 +30,7 @@
 {
     <RadzenPanel Text="@AppText.T("web.mediaCatalogMatch.step.Episodes")" AllowCollapse="false">
         <MediaCatalogEpisodesComponent State="@_state" Disabled="@locked" LoadEpisodes="@LoadEpisodesAsync" Changed="@StateHasChanged" />
-        <div>
+        <div class="form-row form-row-offset">
             <RadzenButton Text="@AppText.T("web.toolbox.project.matchEpisodes")" Icon="link" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
                           Disabled="@(locked || _state.SelectedEpisodes.Count == 0 || !Project.Elements.Exists(element => element.Included))" Click="@MatchEpisodesAsync" />
         </div>
