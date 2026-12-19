@@ -177,15 +177,20 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
-        /// Lingua di una Lang: quella dell'audio presente nel maggior numero di episodi
+        /// Lingua di una Lang: quella dell'audio presente nel maggior numero di episodi; per una Lang di tracce sfuse conta la lingua
+        /// scelta nella riga, e senza audio vale quella dei sottotitoli
         /// </summary>
         /// <param name="langId">Lang</param>
-        /// <returns>Lingua, vuota se la Lang non ha audio con lingua</returns>
-        public string LanguageOf(string langId)
+        /// <param name="rows">Righe della tabella del risultato</param>
+        /// <returns>Lingua, vuota se la Lang non ha tracce con lingua</returns>
+        public string LanguageOf(string langId, List<ProjectResultRow> rows)
         {
-            ProjectTrackGroup audio = this.Groups.Where(item => item.InputId == langId && item.Group.Type == "audio" && !string.IsNullOrEmpty(item.Group.Language))
-                .OrderByDescending(item => item.Group.CoveredPairs).FirstOrDefault();
-            return audio != null ? audio.Group.Language : "";
+            return this.Groups.Where(item => item.InputId == langId && item.Group.Type != "video")
+                .Select(item => (item.Group, Row: rows.Find(row => row.Kind == ProjectRowKind.Group && row.InputId == langId && row.GroupKey == item.Group.Key)))
+                .Select(item => (item.Group, Language: item.Row?.Language.Length > 0 ? item.Row.Language : item.Group.Language))
+                .Where(item => !string.IsNullOrEmpty(item.Language) && item.Language != "und")
+                .OrderBy(item => item.Group.Type == "audio" ? 0 : 1).ThenByDescending(item => item.Group.CoveredPairs)
+                .Select(item => item.Language).FirstOrDefault() ?? "";
         }
 
         /// <summary>

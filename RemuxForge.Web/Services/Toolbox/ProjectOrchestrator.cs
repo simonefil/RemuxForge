@@ -941,13 +941,19 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Inventario degli episodi inclusi dall'ultima lettura delle tracce e tabella del risultato allineata a lui; a giro avviato i
-        /// passi a valle di ciò che è cambiato diventano da rifare. Da chiamare sotto StateLock
+        /// Inventario degli episodi inclusi dall'ultima lettura delle tracce, tabella del risultato e lingua delle Lang allineate a lui; a
+        /// giro avviato i passi a valle di ciò che è cambiato diventano da rifare. Da chiamare sotto StateLock
         /// </summary>
         private void RebuildInventory()
         {
             this._inventory = this._reading != null ? ProjectInventory.Build(this._project, this._reading) : null;
             this._project.SyncRows(this._inventory);
+            foreach (ProjectLang lang in this._inventory != null ? this._project.Langs : new List<ProjectLang>())
+            {
+                string language = this._inventory.LanguageOf(lang.Id, this._project.Rows);
+                if (language.Length > 0)
+                    lang.Language = language;
+            }
             this._run.Inventory = this._inventory;
             if (this._run.ApplyDefinition())
                 this.ProgressState.IdleStatus = RunStateLabel(this._project.RunState);
@@ -1016,12 +1022,6 @@ namespace RemuxForge.Web.Services.Toolbox
                     HashSet<string> before = project.TranslationTaskIds();
                     project.RemoveVanishedRows(reading);
                     this.RebuildInventory();
-                    foreach (ProjectLang lang in project.Langs)
-                    {
-                        string language = this._inventory.LanguageOf(lang.Id);
-                        if (language.Length > 0)
-                            lang.Language = language;
-                    }
                     this._store.Save(project);
                     used = project.TranslationTaskIds();
                     released = !before.IsSubsetOf(used);

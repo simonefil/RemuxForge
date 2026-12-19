@@ -43,7 +43,7 @@
                         <Template Context="item"><CellText Text="@item.Elements.Count(element => element.Included).ToString(CultureInfo.CurrentCulture)" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="Project" Title="@AppText.T("web.toolbox.project.columnLangs")" Width="22%">
-                        <Template Context="item"><CellText Text="@(string.Join(" · ", item.Langs.Select((lang, index) => AppText.F("web.toolbox.project.lang", string.IsNullOrEmpty(lang.Language) ? (index + 1).ToString(CultureInfo.CurrentCulture) : lang.Language))))" /></Template>
+                        <Template Context="item"><CellText Text="@(string.Join(", ", item.Langs.Select(item.LangLabel)))" /></Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="Project" Title="@AppText.T("web.dashboard.status")" Width="24%">
                         <Template Context="item">
@@ -881,7 +881,8 @@
     }
 
     /// <summary>
-    /// Nome di un tradotto: lingua del gruppo tradotto, lingua d'arrivo e input, per esempio «eng → ita · Lang 1»
+    /// Nome di un tradotto: lingua del gruppo tradotto, lingua d'arrivo e input, per esempio «eng → ita · Lang 1»; la lingua della Lang
+    /// non si ripete, le lingue sono già nel nome
     /// </summary>
     /// <param name="project">Project aperto</param>
     /// <param name="row">Riga del tradotto</param>
@@ -891,7 +892,8 @@
     {
         ProjectResultRow origin = project.Rows.Find(item => item.Id == row.TranslatedRowId);
         string source = origin == null ? "" : origin.Language.Length > 0 ? origin.Language : inventory?.GroupOf(origin)?.Group.Language ?? "";
-        return AppText.F("web.toolbox.project.translationLabel", source, row.Language, project.InputLabel(row.InputId));
+        ProjectLang lang = project.Langs.Find(item => item.Id == row.InputId);
+        return AppText.F("web.toolbox.project.translationLabel", source, row.Language, lang != null ? AppText.F("web.toolbox.project.lang", project.Langs.IndexOf(lang) + 1) : project.InputLabel(row.InputId));
     }
 
     /// <summary>
