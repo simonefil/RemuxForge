@@ -553,6 +553,11 @@
     font-weight: inherit;
 }
 
+.rf-project .rf-language-single .rz-chip .rz-button.rz-variant-text,
+.rf-project .rf-language-single .rz-chip .rz-button.rz-variant-text .rzi {
+    color: var(--rz-text-color);
+}
+
 .rf-project .rf-language-single .rz-chip-text {
     overflow: hidden;
     white-space: nowrap;
