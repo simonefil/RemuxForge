@@ -96,7 +96,9 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
                 @* Area Pannelli *@
                 @if (currentCard.PageType != null)
                 {
-                    <DynamicComponent @ref="_toolPageHost"
+                    @* A card's page is a new instance: from one card page to another the host is created again and the reference follows it *@
+                    <DynamicComponent @key="currentCard.Id"
+                                      @ref="_toolPageHost"
                                       Type="@currentCard.PageType"
                                       Parameters="@ToolPageParameters(currentCard)" />
                 }
