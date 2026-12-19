@@ -4454,7 +4454,7 @@
   "web.toolbox.project.panelTranslation": "Tutte le traduzioni",
   "web.toolbox.project.panelTranslationJob": "Lavoro",
   "web.toolbox.project.panelCatalog": "Metadati dal catalogo",
-  "web.toolbox.project.panelPreset": "Preset",
+  "web.toolbox.project.panelPreset": "Regole sui metadati",
   "web.toolbox.project.panelRenameMethod": "Metodo",
   "web.toolbox.project.preview": "Anteprima",
   "web.toolbox.project.runStep": "Esegui",
