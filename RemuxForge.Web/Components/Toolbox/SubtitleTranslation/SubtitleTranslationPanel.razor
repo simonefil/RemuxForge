@@ -25,32 +25,31 @@
                 </Items>
             </RadzenRadioButtonList>
         </div>
-        @if (Context.TranslationCommandsState != PanelFieldState.Absent)
-        {
-            <div class="rf-tool-field rf-translation-commands">
+    </div>
+    @* Dove il pannello comanda glossario e modelli, ognuno ha la sua riga e il glossario caricato sta accanto al suo pulsante *@
+    @if (Context.TranslationCommandsState != PanelFieldState.Absent)
+    {
+        <div class="rf-tool-options-row">
+            <div class="rf-tool-field">
+                <span class="rf-tool-label">@AppText.T("web.toolbox.subtitleTranslation.glossary")</span>
                 <RadzenButton Text="@AppText.T("web.toolbox.subtitleTranslation.importGlossary")" Icon="upload_file" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
                               Disabled="@(Context.Disabled || !Context.CanImportGlossary)" Click="@(() => ImportGlossaryAsync(""))" />
+                @LoadedGlossary
+            </div>
+        </div>
+        <div class="rf-tool-options-row">
+            <div class="rf-tool-field">
+                <span class="rf-tool-label">@AppText.T("web.toolbox.subtitleTranslation.models")</span>
                 <RadzenButton Text="@AppText.T("web.toolbox.subtitleTranslation.models")" Icon="tune" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
                               Disabled="@Context.Disabled" Click="@OpenModelsAsync" />
             </div>
-        }
-    </div>
+        </div>
+    }
 </div>
 
-@if (Context.ImportedGlossary != null)
+@if (Context.TranslationCommandsState == PanelFieldState.Absent)
 {
-    <div class="rf-translation-loaded">
-        <RadzenIcon Icon="menu_book" IconStyle="IconStyle.Primary" aria-hidden="true" />
-        <span>
-            @AppText.T("web.toolbox.subtitleTranslation.loadedGlossary")
-            <strong>@Context.ImportedGlossary.FileName</strong>
-            · @AppText.Count("web.toolbox.subtitleTranslation.termsCount", Context.ImportedGlossary.TermCount)
-            · @AppText.Count("web.toolbox.subtitleTranslation.charactersCount", Context.ImportedGlossary.CharacterCount)
-        </span>
-        <RadzenButton class="rf-translation-loaded-remove" Icon="close" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
-                      Disabled="@(Context.Disabled || !Context.CanImportGlossary)" title="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")"
-                      aria-label="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")" Click="@Context.RemoveImportedGlossary" />
-    </div>
+    @LoadedGlossary
 }
 
 @code {
@@ -84,6 +83,31 @@
     /// Righe dell'ospite fra il nome e la revisione
     /// </summary>
     [Parameter] public RenderFragment ChildContent { get; set; }
+
+    #endregion
+
+    #region Frammenti
+
+    /// <summary>
+    /// Glossario caricato con il pulsante per toglierlo
+    /// </summary>
+    private RenderFragment LoadedGlossary => @<text>
+    @if (Context.ImportedGlossary != null)
+    {
+    <div class="rf-translation-loaded">
+        <RadzenIcon Icon="menu_book" IconStyle="IconStyle.Primary" aria-hidden="true" />
+        <span>
+            @AppText.T("web.toolbox.subtitleTranslation.loadedGlossary")
+            <strong>@Context.ImportedGlossary.FileName</strong>
+            · @AppText.Count("web.toolbox.subtitleTranslation.termsCount", Context.ImportedGlossary.TermCount)
+            · @AppText.Count("web.toolbox.subtitleTranslation.charactersCount", Context.ImportedGlossary.CharacterCount)
+        </span>
+        <RadzenButton class="rf-translation-loaded-remove" Icon="close" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
+                      Disabled="@(Context.Disabled || !Context.CanImportGlossary)" title="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")"
+                      aria-label="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")" Click="@Context.RemoveImportedGlossary" />
+    </div>
+    }
+    </text>;
 
     #endregion
 

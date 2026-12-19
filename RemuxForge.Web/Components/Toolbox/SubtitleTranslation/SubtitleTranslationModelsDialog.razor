@@ -9,7 +9,10 @@
     <div class="rf-dialog-body">
         @if (_loading)
         {
-            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+                <span>@AppText.T("web.toolbox.subtitleTranslation.models.loading")</span>
+            </RadzenStack>
         }
         else if (_models.Count > 0)
         {

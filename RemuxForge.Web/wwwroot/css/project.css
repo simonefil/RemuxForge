@@ -617,15 +617,9 @@
     width: 32rem;
 }
 
-/* Comandi della traduzione su una riga propria, allineati ai campi */
-.rf-project .rf-project-content .rf-translation-commands {
-    flex-basis: 100%;
-    gap: 0.5rem;
-    padding-inline-start: calc(var(--rf-form-label-width) + var(--rf-form-gap));
-}
-
+/* Il glossario caricato sta sulla riga del Glossario, accanto al pulsante */
 .rf-project .rf-project-content .rf-translation-loaded {
-    margin: 0 0 0 calc(var(--rf-form-label-width) + var(--rf-form-gap));
+    margin: 0;
 }
 
 /* Episodi di Sorgenti: Source e ogni Lang hanno la stessa larghezza, almeno quanto basta a etichetta, percorso leggibile, Sfoglia

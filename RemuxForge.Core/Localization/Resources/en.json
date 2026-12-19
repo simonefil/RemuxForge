@@ -1953,6 +1953,8 @@
   "web.toolbox.subtitleTranslation.importGlossary": "Import glossary",
   "web.toolbox.subtitleTranslation.exportGlossary": "Export glossary",
   "web.toolbox.subtitleTranslation.models": "Models",
+  "web.toolbox.subtitleTranslation.glossary": "Glossary",
+  "web.toolbox.subtitleTranslation.models.loading": "Reading the models",
   "web.toolbox.subtitleTranslation.approve": "Approve",
   "web.toolbox.subtitleTranslation.name": "Task name",
   "web.toolbox.subtitleTranslation.source": "Source",
