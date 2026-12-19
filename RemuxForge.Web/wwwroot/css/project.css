@@ -662,3 +662,9 @@
 .rf-project .rf-project-sources tr.rf-project-input-row > td.rz-frozen-cell {
     background: color-mix(in srgb, var(--rz-text-color) 4%, var(--rz-grid-background-color));
 }
+
+/* Aiuto sui tag della Rinomina leggibile come il resto del Project */
+.rf-project .renamer-tag-help {
+    color: var(--rz-text-secondary-color);
+    font-size: var(--rz-text-body2-font-size);
+}
