@@ -86,6 +86,9 @@
         if (!sections.Contains(_section) || blocked.Contains(_section))
             _section = GENERAL;
         int current = sections.IndexOf(_section);
+        // Indietro e Avanti saltano le sezioni bloccate
+        string previous = sections.Take(current).LastOrDefault(section => !blocked.Contains(section));
+        string next = sections.Skip(current + 1).FirstOrDefault(section => !blocked.Contains(section));
         int included = project.Elements.Count(element => element.Included);
         <div class="rf-project-layout">
             <nav class="rf-remux-sections rf-project-nav" aria-label="@AppText.T("web.toolbox.project.sections")">
@@ -539,9 +542,9 @@
         <div class="rf-remux-bottom">
             <div class="rf-remux-nav">
                 <RadzenButton Text="@AppText.T("web.remux.back")" Icon="arrow_back" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
-                              Disabled="@(current == 0 || blocked.Contains(sections[current - 1]))" Click="@(() => _section = sections[current - 1])" />
+                              Disabled="@(previous == null)" Click="@(() => _section = previous)" />
                 <RadzenButton Text="@AppText.T("web.remux.next")" Icon="arrow_forward" ButtonStyle="ButtonStyle.Primary"
-                              Disabled="@(current == sections.Count - 1 || blocked.Contains(sections[current + 1]))" Click="@(() => _section = sections[current + 1])" />
+                              Disabled="@(next == null)" Click="@(() => _section = next)" />
             </div>
         </div>
     }
