@@ -96,7 +96,7 @@
                 @NavStep(GENERAL, "1.", AppText.T("web.toolbox.project.section.general"), false, errors, blocked)
                 @NavStep(SOURCES, "2.", AppText.T("web.toolbox.project.section.sources"), false, errors, blocked)
                 @NavStep(TRACKS, "3.", AppText.T("web.toolbox.project.section.tracks"), false, errors, blocked)
-                <div class="rf-project-nav-group"><span class="rf-remux-step-number">4.</span><span>@AppText.T("web.toolbox.project.section.sync")</span></div>
+                <div class="@(videoLangs.Count == 0 ? "rf-project-nav-group rf-project-nav-group-empty" : "rf-project-nav-group")"><span class="rf-remux-step-number">4.</span><span>@AppText.T("web.toolbox.project.section.sync")</span></div>
                 @foreach (ProjectLang lang in videoLangs)
                 {
                     @NavStep(SYNC + lang.Id, "", project.LangLabel(lang), true, errors, blocked)

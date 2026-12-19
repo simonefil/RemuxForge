@@ -64,6 +64,11 @@
     line-height: 1.4;
 }
 
+/* Un gruppo senza voci appare spento come una voce bloccata */
+.rf-project .rf-project-nav-group-empty {
+    opacity: 0.5;
+}
+
 .rf-project .rf-project-step-extra {
     display: inline-flex;
     justify-content: flex-end;
