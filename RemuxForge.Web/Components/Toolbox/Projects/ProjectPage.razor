@@ -876,16 +876,18 @@
     }
 
     /// <summary>
-    /// Conflitto dell'abbinamento di un episodio: altri file Source con lo stesso episodio, oppure più file dell'episodio in una Lang, che
-    /// la sua scelta propone
+    /// Conflitto dell'abbinamento di un episodio: altri file Source inclusi con lo stesso episodio, oppure più file dell'episodio in una Lang,
+    /// che la sua scelta propone
     /// </summary>
     /// <param name="project">Project aperto</param>
     /// <param name="element">Episodio</param>
     /// <returns>Motivo, vuoto senza conflitto</returns>
     private static string MatchConflict(Project project, ProjectElement element)
     {
-        if (element.SameEpisodeSources.Count > 0 && !project.IsMatched(element))
-            return AppText.F("web.toolbox.project.conflictSource", string.Join(", ", element.SameEpisodeSources.Select(Path.GetFileName)));
+        // A same-episode Source taken out of the project no longer conflicts
+        List<string> sameSources = element.SameEpisodeSources.Where(path => project.Elements.Exists(other => other.Included && other.SourcePath == path)).ToList();
+        if (sameSources.Count > 0 && !project.IsMatched(element))
+            return AppText.F("web.toolbox.project.conflictSource", string.Join(", ", sameSources.Select(Path.GetFileName)));
         ProjectLang lang = project.Langs.Find(item => element.MatchOf(item.Id) is { LangPath.Length: 0, Excluded: false, Candidates.Count: > 0 });
         return lang == null ? "" : AppText.F("web.toolbox.project.conflictLang", project.LangLabel(lang));
     }
