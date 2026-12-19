@@ -1003,12 +1003,27 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <returns>Primo passo fermo, null se nessuno</returns>
         public static ProjectStepState StuckState(ProjectElement element)
         {
-            return element.States.Find(state => state.Step is ProjectStepKind.Synchronization or ProjectStepKind.Pieces &&
-                state.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser) ??
-                element.States.Find(state => state.Step == ProjectStepKind.Extraction && state.Status == ProjectStepStatus.Error &&
-                    element.FindState(ProjectStepKind.Translation, state.InputId, state.RowId)?.Status != ProjectStepStatus.Excluded) ??
-                element.States.Find(state => state.Step == ProjectStepKind.Translation && state.Status == ProjectStepStatus.Error) ??
-                element.States.Find(state => IsResultStep(state.Step) && state.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser);
+            return StuckStates(element).FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Passi fermi di un episodio allo stesso punto di StuckState: tutte le sincronizzazioni e i pezzi fermi, tutti i tradotti che
+        /// non arrivano, oppure l'Assemblaggio o le rifiniture ferme
+        /// </summary>
+        /// <param name="element">Episodio</param>
+        /// <returns>Passi fermi, vuoto se nessuno</returns>
+        public static List<ProjectStepState> StuckStates(ProjectElement element)
+        {
+            List<ProjectStepState> stuck = element.States.FindAll(state => state.Step is ProjectStepKind.Synchronization or ProjectStepKind.Pieces &&
+                state.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser);
+            if (stuck.Count == 0)
+                stuck = element.States.FindAll(state => state.Step == ProjectStepKind.Extraction && state.Status == ProjectStepStatus.Error &&
+                    element.FindState(ProjectStepKind.Translation, state.InputId, state.RowId)?.Status != ProjectStepStatus.Excluded);
+            if (stuck.Count == 0)
+                stuck = element.States.FindAll(state => state.Step == ProjectStepKind.Translation && state.Status == ProjectStepStatus.Error);
+            if (stuck.Count == 0)
+                stuck = element.States.FindAll(state => IsResultStep(state.Step) && state.Status is ProjectStepStatus.Error or ProjectStepStatus.WaitingForUser);
+            return stuck;
         }
 
         /// <summary>
