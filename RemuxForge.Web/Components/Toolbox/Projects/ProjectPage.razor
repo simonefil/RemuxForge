@@ -84,9 +84,9 @@
         sections.AddRange(translations.Select(panel => TRANSLATION + panel.Id));
         sections.AddRange(new[] { TITLE, CATALOG, PRESET, RENAME, RUN });
         HashSet<string> blocked = BlockedSections(project, inventory, sections);
-        if (!sections.Contains(_section) || blocked.Contains(_section))
-            _section = GENERAL;
-        int current = sections.IndexOf(_section);
+        if (!sections.Contains(Orchestrator.Section) || blocked.Contains(Orchestrator.Section))
+            Orchestrator.Section = GENERAL;
+        int current = sections.IndexOf(Orchestrator.Section);
         // Indietro e Avanti saltano le sezioni bloccate
         string previous = sections.Take(current).LastOrDefault(section => !blocked.Contains(section));
         string next = sections.Skip(current + 1).FirstOrDefault(section => !blocked.Contains(section));
@@ -324,7 +324,7 @@
                         </div>
                         @if (inventory != null && inventory.Complete && inventory.EpisodeCount > 0)
                         {
-                            <ProjectTracksComponent Project="@project" Inventory="@inventory" Disabled="@busy" JsModule="@JsModule" OnOpenSection="@((string section) => _section = section)" />
+                            <ProjectTracksComponent Project="@project" Inventory="@inventory" Disabled="@busy" JsModule="@JsModule" OnOpenSection="@((string section) => Orchestrator.Section = section)" />
                         }
                     </section>
 
@@ -561,9 +561,9 @@
         <div class="rf-remux-bottom">
             <div class="rf-remux-nav">
                 <RadzenButton Text="@AppText.T("web.remux.back")" Icon="arrow_back" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
-                              Disabled="@(previous == null)" Click="@(() => _section = previous)" />
+                              Disabled="@(previous == null)" Click="@(() => Orchestrator.Section = previous)" />
                 <RadzenButton Text="@AppText.T("web.remux.next")" Icon="arrow_forward" ButtonStyle="ButtonStyle.Primary"
-                              Disabled="@(next == null)" Click="@(() => _section = next)" />
+                              Disabled="@(next == null)" Click="@(() => Orchestrator.Section = next)" />
             </div>
         </div>
     }
@@ -667,11 +667,6 @@
     /// Pannelli delle fasi del Project aperto
     /// </summary>
     private ProjectPanelSet _panels;
-
-    /// <summary>
-    /// Sezione mostrata del Project aperto
-    /// </summary>
-    private string _section = GENERAL;
 
     #endregion
 
@@ -789,8 +784,8 @@
     /// <param name="blocked">Sezioni bloccate</param>
     /// <returns>Voce</returns>
     private RenderFragment NavStep(string key, string number, string label, bool child, Dictionary<string, string> errors, HashSet<string> blocked) =>
-        @<RadzenButton class="@(child ? "rf-remux-step rf-project-step rf-project-step-child" : "rf-remux-step rf-project-step")" Variant="@(_section == key ? Variant.Filled : Variant.Text)"
-                       ButtonStyle="ButtonStyle.Base" aria-current="@(_section == key ? "step" : null)" Disabled="@blocked.Contains(key)" Click="@(() => _section = key)">
+        @<RadzenButton class="@(child ? "rf-remux-step rf-project-step rf-project-step-child" : "rf-remux-step rf-project-step")" Variant="@(Orchestrator.Section == key ? Variant.Filled : Variant.Text)"
+                       ButtonStyle="ButtonStyle.Base" aria-current="@(Orchestrator.Section == key ? "step" : null)" Disabled="@blocked.Contains(key)" Click="@(() => Orchestrator.Section = key)">
             <span class="rf-remux-step-content">
                 <span class="rf-remux-step-number">@number</span>
                 <span>@label</span>
@@ -815,7 +810,7 @@
     /// <returns>Classe</returns>
     private string SectionClass(string key)
     {
-        return this._section == key ? "rf-project-section rf-project-active" : "rf-project-section";
+        return this.Orchestrator.Section == key ? "rf-project-section rf-project-active" : "rf-project-section";
     }
 
     /// <summary>

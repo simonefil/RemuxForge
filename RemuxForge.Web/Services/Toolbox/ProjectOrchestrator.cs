@@ -911,6 +911,7 @@ namespace RemuxForge.Web.Services.Toolbox
         private void ResetOpenState(Project project)
         {
             this._project = project;
+            this.Section = "";
             this._langFiles.Clear();
             this._reading = null;
             this._inventory = null;
@@ -1137,6 +1138,11 @@ namespace RemuxForge.Web.Services.Toolbox
         #endregion
 
         #region Proprietà
+
+        /// <summary>
+        /// Section shown by the page of the open project, empty for the first one; it outlives the page, which the EditMap editor replaces
+        /// </summary>
+        public string Section { get; set; } = "";
 
         /// <summary>
         /// True se la card Traduzione ha aperto un lavoro di traduzione del Project aperto
