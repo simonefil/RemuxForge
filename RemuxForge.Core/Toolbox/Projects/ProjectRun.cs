@@ -84,6 +84,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         private readonly Action _changed;
 
         /// <summary>
+        /// Errore imprevisto di un episodio, con lo stack, per il log del server
+        /// </summary>
+        private readonly Action<Exception> _fault;
+
+        /// <summary>
         /// Lavori di traduzione delle righe «traduci»
         /// </summary>
         private readonly IProjectTranslator _translator;
@@ -130,16 +135,18 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <param name="stateLock">Lock dello stato del Project</param>
         /// <param name="log">Righe di log per l'utente</param>
         /// <param name="changed">Avviso di Project cambiato, chiamato fuori dal lock</param>
+        /// <param name="fault">Errore imprevisto di un episodio, per il log del server</param>
         /// <param name="translator">Lavori di traduzione delle righe «traduci»</param>
         /// <param name="downloader">Scaricamento della copertina del catalogo</param>
-        public ProjectRun(Project project, string projectFolder, object stateLock, Action<string> log, Action changed, IProjectTranslator translator,
-            MediaCatalogImageDownloader downloader)
+        public ProjectRun(Project project, string projectFolder, object stateLock, Action<string> log, Action changed, Action<Exception> fault,
+            IProjectTranslator translator, MediaCatalogImageDownloader downloader)
         {
             this._project = project;
             this._projectFolder = projectFolder;
             this._lock = stateLock;
             this._log = log;
             this._changed = changed;
+            this._fault = fault;
             this._translator = translator;
             this._pendingGlossaries = new HashSet<string>(StringComparer.Ordinal);
             this._langs = new Dictionary<string, (Options, ProcessingPipeline)>(StringComparer.Ordinal);
@@ -285,6 +292,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             lock (this._lock)
             {
                 approved = this._project.RunPhase == ProjectRunPhase.Pieces;
+                this.ResetInterruptedSteps();
                 this._project.RunState = ProjectRunState.Working;
             }
             this._changed();
@@ -305,10 +313,9 @@ namespace RemuxForge.Core.Toolbox.Projects
             lock (this._lock)
             {
                 prior = this._project.RunState;
+                this.ResetInterruptedSteps();
                 foreach (ProjectElement element in this._project.Elements.Where(item => item.Included))
                 {
-                    foreach (ProjectStepState state in element.States.Where(item => item.Status == ProjectStepStatus.Running))
-                        state.Status = ProjectStepStatus.Pending;
                     if (element.FindState(ProjectStepKind.Assembly, "")?.Status == ProjectStepStatus.Done &&
                         !IsIntact(element.Pieces.Find(piece => piece.Kind == ProjectPieceKind.Result)))
                         this.SupersedeResult(element);
@@ -368,6 +375,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 return;
             lock (this._lock)
             {
+                this.ResetInterruptedSteps();
                 this.SupersedeResult(element);
                 this._project.RunState = ProjectRunState.Working;
             }
@@ -1194,21 +1202,32 @@ namespace RemuxForge.Core.Toolbox.Projects
                     try
                     {
                         ResetFolder(target);
-                        // Il file si rilegge: la traccia è quella dell'inventario, se il file la ha ancora
-                        TrackExtractionSource source = service.ReadTracks(path, cancellationToken);
-                        ExtractableTrack chosen = source.Tracks.FirstOrDefault(item => item.Number == track.Id && item.Kind == TrackExtractionKind.Subtitles);
-                        if (chosen == null)
-                            reason = AppText.F("toolbox.project.extractionNoTrack", track.Id, Path.GetFileName(path));
+                        // Il sottotitolo sfuso è già il file da tradurre: si copia così com'è, nella sua codifica
+                        if (this._project.IsTracksLang(row.InputId))
+                        {
+                            extracted = Path.Combine(target, Path.GetFileName(path));
+                            File.Copy(path, extracted);
+                        }
                         else
                         {
-                            TrackExtractionResult result = service.Extract(source, new List<ExtractableTrack> { chosen }, target, new OutputPathAllocator(new[] { source.Path }), null,
-                                new List<string>())[0];
-                            cancellationToken.ThrowIfCancellationRequested();
-                            if (result.IsDone)
-                                extracted = result.OutputPath;
+                            // Il file si rilegge: la traccia è quella dell'inventario, se il file la ha ancora
+                            TrackExtractionSource source = service.ReadTracks(path, cancellationToken);
+                            ExtractableTrack chosen = source.Tracks.FirstOrDefault(item => item.Number == track.Id && item.Kind == TrackExtractionKind.Subtitles);
+                            if (chosen == null)
+                                reason = AppText.F("toolbox.project.extractionNoTrack", track.Id, Path.GetFileName(path));
+                            else if (!chosen.IsExtractable)
+                                reason = chosen.UnavailableReason;
                             else
-                                reason = result.Message;
-                            warnings = result.Status == ToolboxItemStatus.DoneWithWarnings;
+                            {
+                                TrackExtractionResult result = service.Extract(source, new List<ExtractableTrack> { chosen }, target, new OutputPathAllocator(new[] { source.Path }), null,
+                                    new List<string>())[0];
+                                cancellationToken.ThrowIfCancellationRequested();
+                                if (result.IsDone)
+                                    extracted = result.OutputPath;
+                                else
+                                    reason = result.Message;
+                                warnings = result.Status == ToolboxItemStatus.DoneWithWarnings;
+                            }
                         }
                     }
                     catch (OperationCanceledException)
@@ -1222,9 +1241,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                         this._changed();
                         throw;
                     }
-                    catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+                    catch (Exception ex)
                     {
-                        reason = ex.Message;
+                        extracted = "";
+                        reason = this.FailureReason(ex);
                     }
 
                     string sha256 = extracted.Length > 0 ? TranslationFilePreparer.ComputeSha256(File.ReadAllBytes(extracted)) : "";
@@ -1805,7 +1825,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
-                    record.Fail(LogSection.General, ex.Message);
+                    record.Fail(LogSection.General, this.FailureReason(ex));
                 }
 
                 ProjectRemuxWork work;
@@ -2038,7 +2058,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                error = ex.Message;
+                error = this.FailureReason(ex);
             }
             finally
             {
@@ -2113,6 +2133,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                     }
                     this._changed();
                     throw;
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    error = this.FailureReason(ex);
                 }
 
                 string superseded = "";
@@ -2504,6 +2528,31 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
+        /// Rimette in attesa i passi rimasti in corso da un'operazione interrotta, così l'operazione che parte li rifà. Da chiamare sotto il
+        /// lock
+        /// </summary>
+        private void ResetInterruptedSteps()
+        {
+            foreach (ProjectStepState state in this._project.Elements.Where(item => item.Included).SelectMany(item => item.States)
+                .Where(item => item.Status == ProjectStepStatus.Running))
+                state.Status = ProjectStepStatus.Pending;
+        }
+
+        /// <summary>
+        /// Motivo per l'utente di un passo di un episodio fallito per un'eccezione: il messaggio degli errori di file e strumenti, un testo
+        /// generico per quelli imprevisti, che vanno con lo stack nel log del server
+        /// </summary>
+        /// <param name="ex">Eccezione</param>
+        /// <returns>Motivo</returns>
+        private string FailureReason(Exception ex)
+        {
+            if (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+                return ex.Message;
+            this._fault(ex);
+            return AppText.T("toolbox.project.unexpectedError");
+        }
+
+        /// <summary>
         /// Mette in corso un passo di un episodio con l'impronta degli ingressi con cui si fa. Da chiamare sotto il lock
         /// </summary>
         /// <param name="element">Episodio</param>
@@ -2574,9 +2623,16 @@ namespace RemuxForge.Core.Toolbox.Projects
                     parts.AddRange(this.TranslationRows().SelectMany(row => this._project.Elements.Where(element => element.Included && !IsExcluded(element))
                         .Select(element => element.FindState(ProjectStepKind.Translation, row.InputId, row.Id)).Where(item => item?.Status == ProjectStepStatus.WaitingForUser)
                         .Select(item => AppText.F("toolbox.project.waitingTranslation", row.Language, item.Reason))).Distinct());
+                    // Senza episodi fermi la fermata aspetta «Prosegui» per i sincronizzati; senza sincronizzati, nomina i passi rimasti da fare
+                    int analyzed = this._project.Elements.Count(element => element.States.Exists(item => item.Step == ProjectStepKind.Synchronization &&
+                        item.Status == ProjectStepStatus.Analyzed));
+                    if (parts.Count == 0 && analyzed == 0)
+                        parts.AddRange(this._project.Elements.Where(element => element.Included && !IsExcluded(element)).Select(element => (element, state: element.States
+                            .Where(item => item.Status is ProjectStepStatus.Pending or ProjectStepStatus.Running or ProjectStepStatus.Superseded).MinBy(item => item.Step)))
+                            .Where(item => item.state != null).Select(item => AppText.F("toolbox.project.waitingStep", this.ElementLabel(item.element),
+                                AppText.T("web.toolbox.project.stepName." + item.state.Step), AppText.T("web.toolbox.project.status." + item.state.Status))));
                     title = AppText.T("web.toolbox.project.run.WaitingForUser");
-                    detail = parts.Count > 0 ? string.Join(" · ", parts) : AppText.Count("toolbox.project.waitingAnalyzed",
-                        this._project.Elements.Count(element => element.States.Exists(item => item.Step == ProjectStepKind.Synchronization && item.Status == ProjectStepStatus.Analyzed)));
+                    detail = parts.Count > 0 ? string.Join(" · ", parts) : AppText.Count("toolbox.project.waitingAnalyzed", analyzed);
                 }
                 else if (state == ProjectRunState.FinishedWithStuck)
                 {

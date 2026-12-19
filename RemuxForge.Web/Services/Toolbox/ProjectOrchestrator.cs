@@ -6,6 +6,7 @@ using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
 using RemuxForge.Core.Toolbox.Projects;
 using RemuxForge.Core.Toolbox.SubtitleTranslation;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -52,6 +53,11 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Scaricamento della copertina del catalogo per la rifinitura
         /// </summary>
         private readonly MediaCatalogImageDownloader _downloader;
+
+        /// <summary>
+        /// Log del server, per lo stack degli errori imprevisti del giro
+        /// </summary>
+        private readonly ILogger<ProjectOrchestrator> _logger;
 
         /// <summary>
         /// Lavori di traduzione del giro nella card Traduzione
@@ -122,11 +128,15 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         /// <param name="store">Project salvati</param>
         /// <param name="translation">Card Traduzione</param>
-        public ProjectOrchestrator(ProjectStore store, SubtitleTranslationOrchestrator translation, MediaCatalogImageDownloader downloader) : base(TEXT_PREFIX)
+        /// <param name="downloader">Scaricamento della copertina del catalogo</param>
+        /// <param name="logger">Log del server</param>
+        public ProjectOrchestrator(ProjectStore store, SubtitleTranslationOrchestrator translation, MediaCatalogImageDownloader downloader,
+            ILogger<ProjectOrchestrator> logger) : base(TEXT_PREFIX)
         {
             this._store = store;
             this._translation = translation;
             this._downloader = downloader;
+            this._logger = logger;
             this._translator = new ProjectTranslator(translation, this.AppendLog);
             this._project = null;
             this._langFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -917,7 +927,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         this._store.Save(project);
                     }
                     this.NotifyRecordsChanged();
-                }, this._translator, this._downloader);
+                }, ex => this._logger.LogError(ex, "Project step failed"), this._translator, this._downloader);
                 this._run.Notice += (title, detail) => this.RunNotice?.Invoke(title, detail);
             }
             lock (this._editorSessions)
@@ -1055,6 +1065,8 @@ namespace RemuxForge.Web.Services.Toolbox
             }
             catch (Exception ex)
             {
+                if (!this.IsOperationStopped(ex))
+                    this._logger.LogError(ex, "Project run failed");
                 this.AppendLog(this.IsOperationStopped(ex) ? AppText.T("toolbox.project.runStopped") : AppText.F(TEXT_PREFIX + ".runFailed", ex.Message));
                 lock (this.StateLock)
                 {
