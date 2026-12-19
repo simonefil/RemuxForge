@@ -673,3 +673,8 @@
     color: var(--rz-text-secondary-color);
     font-size: var(--rz-text-body2-font-size);
 }
+
+/* Le card del tipo di sincronizzazione si alzano al passaggio del mouse: il pannello, che non si chiude, non le taglia */
+.rf-project .rz-panel .rz-expander-content:has(.rf-mux-cards) {
+    overflow: visible;
+}
