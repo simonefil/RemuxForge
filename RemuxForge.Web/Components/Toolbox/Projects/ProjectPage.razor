@@ -434,7 +434,11 @@
                                 <Columns>
                                     <RadzenDataGridColumn TItem="ProjectElement" Title="@AppText.T("web.toolbox.project.columnEpisode")" Width="20%">
                                         <Template Context="element">
-                                            @{ List<ProjectStepState> stuckStates = ProjectRun.StuckStates(element); }
+                                            @{
+                                                // Translations waiting for the user (refusal, pause, glossary, review) do not stop the episode but are waits all the same
+                                                List<ProjectStepState> stuckStates = ProjectRun.StuckStates(element);
+                                                stuckStates.AddRange(element.States.Where(state => state.Step == ProjectStepKind.Translation && state.Status == ProjectStepStatus.WaitingForUser));
+                                            }
                                             <span class="rf-project-episode">
                                                 @projectRun.ElementLabel(element)
                                                 @if (ProjectRun.IsExcluded(element))
