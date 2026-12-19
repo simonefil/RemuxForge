@@ -387,8 +387,10 @@
     width: 5rem;
 }
 
+/* The chosen encoding reads whole in every theme: themes with a larger font or padding widen the dropdown */
 .rf-project .rf-project-charset {
-    width: 18rem;
+    min-width: 18rem;
+    width: max-content;
 }
 
 .rf-project .rf-project-proc-label {
