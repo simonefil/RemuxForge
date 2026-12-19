@@ -796,8 +796,9 @@
     }
 
     /// <summary>
-    /// Errori delle sezioni: incoerenze come il titolo non abbinato con Catalogo o Rinomina attivi, la conversione obbligatoria mancante,
-    /// il profilo di codifica o il preset Metadata tolti dalla libreria. I campi ancora vuoti li segnala la validazione di «Avvia»
+    /// Errori delle sezioni: Sorgenti senza Source o senza episodi inclusi, incoerenze come il titolo non abbinato con Catalogo o Rinomina
+    /// attivi, la conversione obbligatoria mancante, il profilo di codifica o il preset Metadata tolti dalla libreria. Gli altri campi
+    /// ancora vuoti li segnala la validazione di «Avvia»
     /// </summary>
     /// <param name="project">Project aperto</param>
     /// <param name="inventory">Inventario degli episodi inclusi</param>
@@ -807,6 +808,10 @@
     {
         Dictionary<string, string> errors = new Dictionary<string, string>(StringComparer.Ordinal);
         List<ProjectElement> included = project.Elements.Where(element => element.Included).ToList();
+        if (string.IsNullOrWhiteSpace(project.SourcePath))
+            errors[SOURCES] = AppText.T("toolbox.project.sourceRequired");
+        else if (included.Count == 0)
+            errors[SOURCES] = AppText.T("toolbox.project.noEpisodes");
         if (project.IsTitleRequired() && (project.Catalog == null || string.IsNullOrEmpty(project.Catalog.Title)))
             errors[TITLE] = AppText.T("toolbox.project.titleRequired");
         else if (project.IsTitleRequired() && included.Find(element => !project.Catalog.IsMatched(element.Id)) is ProjectElement unmatched)
