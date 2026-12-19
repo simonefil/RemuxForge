@@ -515,6 +515,18 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <summary>
+        /// True con il titolo abbinato: il film, o la serie con almeno un episodio incluso abbinato a un suo episodio
+        /// </summary>
+        /// <returns>True se il titolo è abbinato</returns>
+        public bool IsTitleMatched()
+        {
+            if (this.Catalog == null || this.Catalog.Title.Length == 0)
+                return false;
+            return this.Catalog.Series == null || this.Catalog.Rows.Exists(row => row.Episodes.Count > 0 &&
+                this.Elements.Exists(element => element.Included && element.Id == row.ElementId));
+        }
+
+        /// <summary>
         /// Nome della Lang con il suo numero e la lingua letta, per esempio «Lang 1 · ita»
         /// </summary>
         /// <param name="lang">Lang</param>

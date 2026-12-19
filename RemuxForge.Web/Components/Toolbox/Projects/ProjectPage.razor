@@ -851,7 +851,7 @@
 
     /// <summary>
     /// Sezioni bloccate perché mancano i loro prerequisiti: Tracce, Sincronizzazione e traduzioni senza le tracce lette degli episodi,
-    /// Catalogo e Rinomina senza titolo abbinato, l'Esecuzione mai avviata finché «Avvia» non passa la validazione
+    /// Catalogo e Rinomina senza tracce lette o senza titolo abbinato, l'Esecuzione mai avviata finché «Avvia» non passa la validazione
     /// </summary>
     /// <param name="project">Project aperto</param>
     /// <param name="inventory">Inventario degli episodi inclusi</param>
@@ -863,7 +863,8 @@
         return sections.Where(section => section switch
         {
             TRACKS => !tracks,
-            CATALOG or RENAME => project.Catalog == null,
+            // Catalogo e Rinomina mostrano i file risultato: chiedono le tracce lette e il titolo abbinato
+            CATALOG or RENAME => !tracks || !project.IsTitleMatched(),
             RUN => project.RunState == ProjectRunState.NotStarted && ProjectRun.StartError(project, inventory).Length > 0,
             _ => !tracks && (section.StartsWith(SYNC, StringComparison.Ordinal) || section.StartsWith(TRANSLATION, StringComparison.Ordinal))
         }).ToHashSet(StringComparer.Ordinal);

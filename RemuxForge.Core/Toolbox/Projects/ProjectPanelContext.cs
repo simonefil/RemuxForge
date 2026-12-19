@@ -562,7 +562,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// </summary>
         public override bool Disabled
         {
-            get { return this._set.Busy || (this.Kind == ProjectPanelKind.Catalog && this._set.Project.Catalog == null); }
+            get { return this._set.Busy || (this.Kind == ProjectPanelKind.Catalog && !this._set.Project.IsTitleMatched()); }
         }
 
         /// <inheritdoc />

@@ -87,9 +87,12 @@
         if (catalog == null)
             return;
 
+        // La ricerca riparte dal titolo abbinato
         this._state.Provider = catalog.Provider;
         this._state.HitsProvider = catalog.Provider;
         this._state.Source = this.SourceProvider.GetSource(catalog.Provider);
+        this._state.Query = catalog.Movie != null ? catalog.Movie.Title : catalog.Series?.Title ?? "";
+        this._state.Year = catalog.Movie != null ? catalog.Movie.Year : catalog.Series?.Year;
         if (catalog.Movie != null)
         {
             this._state.Movie = catalog.Movie;
@@ -106,8 +109,9 @@
         if (catalog.Rows.Count == 0)
             return;
 
-        // Gli episodi inclusi senza riga, nuovi dall'ultimo abbinamento, si aggiungono in fondo senza episodi del catalogo
-        this._state.Rows = catalog.ToMatch(id => this.Project.Elements.Find(element => element.Id == id)?.SourcePath ?? "").Rows;
+        // Si vedono solo i file del Project; gli episodi inclusi senza riga, nuovi dall'ultimo abbinamento, si aggiungono in fondo senza
+        // episodi del catalogo
+        this._state.Rows = catalog.ToMatch(id => this.Project.Elements.Find(element => element.Id == id)?.SourcePath ?? "").Rows.Where(row => row.FilePath.Length > 0).ToList();
         foreach (ProjectElement element in this.Project.Elements.Where(element => element.Included && !this._state.Rows.Exists(row => row.FilePath == element.SourcePath)))
             this._state.Rows.Add(new MediaCatalogMatchRow(element.SourcePath, new List<MediaCatalogEpisode>()));
     }
@@ -163,7 +167,8 @@
 
 
     /// <summary>
-    /// Carica il titolo scelto e lo salva nel Project: il film con il suo episodio, la serie con le stagioni dei file e senza episodi
+    /// Carica il titolo scelto e lo salva nel Project: il film con il suo episodio, la serie con gli episodi delle stagioni dei file già
+    /// abbinati ai file
     /// </summary>
     /// <param name="hit">Titolo scelto</param>
     private async Task SelectHitAsync(MediaCatalogSearchHit hit)
@@ -209,7 +214,11 @@
             this._state.CompletedEpisodes = new HashSet<MediaCatalogEpisode>();
             this._state.Rows = new List<MediaCatalogMatchRow>();
             this.SaveSeries();
+            if (this._state.Seasons.Any())
+                await this.ReadEpisodesAsync(language, cancellationToken);
         });
+        if (this._state.Series != null && this._state.Episodes.Count > 0)
+            await this.MatchEpisodesAsync();
     }
 
     /// <summary>
@@ -218,12 +227,19 @@
     private async Task LoadEpisodesAsync()
     {
         string language = this._state.GetLanguage(this.SettingsService);
-        await this.RunLoadAsync(async (progress, cancellationToken) =>
-        {
-            this._state.Episodes = await this._state.Source.GetEpisodesAsync(this._state.Series, this._state.Seasons.OrderBy(number => number).ToList(), language, cancellationToken);
-            this._state.SelectedEpisodes = new HashSet<MediaCatalogEpisode>(this._state.Episodes);
-            this._state.CompletedEpisodes = new HashSet<MediaCatalogEpisode>();
-        });
+        await this.RunLoadAsync((progress, cancellationToken) => this.ReadEpisodesAsync(language, cancellationToken));
+    }
+
+    /// <summary>
+    /// Elenco degli episodi delle stagioni scelte, tutti spuntati
+    /// </summary>
+    /// <param name="language">Lingua dei testi</param>
+    /// <param name="cancellationToken">Annullamento</param>
+    private async Task ReadEpisodesAsync(string language, CancellationToken cancellationToken)
+    {
+        this._state.Episodes = await this._state.Source.GetEpisodesAsync(this._state.Series, this._state.Seasons.OrderBy(number => number).ToList(), language, cancellationToken);
+        this._state.SelectedEpisodes = new HashSet<MediaCatalogEpisode>(this._state.Episodes);
+        this._state.CompletedEpisodes = new HashSet<MediaCatalogEpisode>();
     }
 
     /// <summary>
@@ -242,7 +258,8 @@
             }))
             return;
 
-        this._state.Rows = MediaCatalogEpisodeMatcher.BuildRows(this.IncludedFiles(), episodes);
+        // Si vedono solo i file del Project
+        this._state.Rows = MediaCatalogEpisodeMatcher.BuildRows(this.IncludedFiles(), episodes).Where(row => row.FilePath.Length > 0).ToList();
         this.SaveSeries();
     }
 
