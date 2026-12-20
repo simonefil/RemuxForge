@@ -180,7 +180,7 @@ namespace RemuxForge.Core.Audio
             result.IsSource = isSource;
             result.Track = track;
             result.GenericProcessing = genericProcessing;
-            result.TimelinePolicyRenderRequired = !isSource && request.MandatoryLangProcessing;
+            result.TimelinePolicyRenderRequired = !isSource && request.MandatoryLangProcessing && !(track != null && request.OnlyWhereNeededLangTrackIds.Contains(track.Id));
 
             if (track == null)
             {

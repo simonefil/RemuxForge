@@ -344,6 +344,11 @@ namespace RemuxForge.Core.Configuration
                 result.AddError(AppText.T("validation.audioFormatRequiredWithScope"), nameof(Options.AudioFormat), "Processing");
             }
 
+            if (options.AudioProcessingScope == Options.AUDIO_SCOPE_NEEDED && !options.DeepAnalysis)
+            {
+                result.AddError(AppText.T("validation.audioScopeNeededNeedsDeep"), nameof(Options.AudioProcessingScope), "Processing");
+            }
+
             if ((options.AudioPeakNormalize || options.AudioFixedGain || options.AudioDownsample24To16) && (string.IsNullOrEmpty(options.AudioFormat) || options.AudioProcessingScope == "disabled"))
             {
                 result.AddError(AppText.T("validation.audioNormalizeNeedsFormat"), nameof(Options.AudioFormat), "Processing");
@@ -418,7 +423,7 @@ namespace RemuxForge.Core.Configuration
                 }
             }
 
-            if (options.AudioProcessingScope != "lang" && options.AudioProcessingScope != "all")
+            if (options.AudioProcessingScope != "lang" && options.AudioProcessingScope != "all" && options.AudioProcessingScope != Options.AUDIO_SCOPE_NEEDED)
             {
                 result.AddError(AppText.T("validation.timelineAudioNeedsLangScope"), nameof(Options.AudioProcessingScope), "Processing");
             }
@@ -441,7 +446,7 @@ namespace RemuxForge.Core.Configuration
         /// <returns>True se valido</returns>
         private static bool IsValidScope(string value)
         {
-            return value == "disabled" || value == "lang" || value == "all";
+            return value == "disabled" || value == "lang" || value == "all" || value == Options.AUDIO_SCOPE_NEEDED;
         }
 
         /// <summary>

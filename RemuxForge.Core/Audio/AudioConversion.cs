@@ -19,7 +19,8 @@ namespace RemuxForge.Core.Audio
         /// <param name="peakTargetDb">Picco massimo in dB della normalizzazione</param>
         /// <param name="fixedGain">True per applicare un gain fisso</param>
         /// <param name="fixedGainDb">Gain fisso in dB</param>
-        public AudioConversion(string format, bool downsample24To16, bool peakNormalize, double peakTargetDb, bool fixedGain, double fixedGainDb)
+        /// <param name="allEpisodes">True per convertire la traccia in tutti gli episodi anche con «Solo dove serve»</param>
+        public AudioConversion(string format, bool downsample24To16, bool peakNormalize, double peakTargetDb, bool fixedGain, double fixedGainDb, bool allEpisodes = false)
         {
             this.Format = format != null ? format : "";
             this.Downsample24To16 = downsample24To16;
@@ -27,6 +28,7 @@ namespace RemuxForge.Core.Audio
             this.PeakTargetDb = peakTargetDb;
             this.FixedGain = fixedGain;
             this.FixedGainDb = fixedGainDb;
+            this.AllEpisodes = allEpisodes;
         }
 
         #endregion
@@ -62,6 +64,12 @@ namespace RemuxForge.Core.Audio
         /// Gain fisso in dB
         /// </summary>
         public double FixedGainDb { get; init; }
+
+        /// <summary>
+        /// Conversione di una riga audio del Project con la sincronizzazione automatica: true la applica a tutti gli episodi, false
+        /// solo a quelli in cui la traccia va riscritta
+        /// </summary>
+        public bool AllEpisodes { get; init; }
 
         #endregion
 

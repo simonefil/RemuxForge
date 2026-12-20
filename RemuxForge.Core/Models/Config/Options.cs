@@ -105,6 +105,11 @@ namespace RemuxForge.Core.Models
         public const string SPEED_CORRECTION_MANUAL = "manual";
 
         /// <summary>
+        /// Scope audio «Solo dove serve»: con la Deep Analysis converte l'audio Lang solo negli episodi in cui va riscritto
+        /// </summary>
+        public const string AUDIO_SCOPE_NEEDED = "needed";
+
+        /// <summary>
         /// Modalità audio source fill: inizio file
         /// </summary>
         public const string AUDIO_SOURCE_FILL_START = "start";
@@ -729,6 +734,10 @@ namespace RemuxForge.Core.Models
             {
                 result = "all";
             }
+            else if (trimmed == AUDIO_SCOPE_NEEDED)
+            {
+                result = AUDIO_SCOPE_NEEDED;
+            }
 
             return result;
         }
@@ -1189,7 +1198,7 @@ namespace RemuxForge.Core.Models
         public string AudioFormat { get; set; }
 
         /// <summary>
-        /// Scope del processing audio: disabled, lang, all
+        /// Scope del processing audio: disabled, lang, all, needed
         /// </summary>
         public string AudioProcessingScope { get; set; }
 

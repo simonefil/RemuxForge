@@ -47,6 +47,7 @@ namespace RemuxForge.Core.Pipeline
             request.LangEditMap = record.DeepAnalysisMap;
             request.EffectiveAudioDelayMs = effectiveAudioDelay;
             request.MandatoryLangProcessing = mandatoryLangProcessing;
+            this.ResolveOnlyWhereNeeded(request, record, options, audioTracks);
 
             if (options.AudioProcessingScope == "all")
             {
@@ -65,7 +66,7 @@ namespace RemuxForge.Core.Pipeline
                 }
             }
 
-            if (mandatoryLangProcessing || deepAudioRequired || sourceFillRequired)
+            if (mandatoryLangProcessing || deepAudioRequired || sourceFillRequired || request.OnlyWhereNeededLangTrackIds.Count > 0)
             {
                 this.AddMissingLangTracks(request, record, audioTracks, conversion);
             }
@@ -76,6 +77,26 @@ namespace RemuxForge.Core.Pipeline
         #endregion
 
         #region Metodi privati
+
+        /// <summary>
+        /// Con la sincronizzazione automatica raccoglie le tracce Lang da convertire solo dove l'episodio le riscrive: tutte con
+        /// «Solo dove serve», oppure quelle la cui conversione di riga non vale per tutti gli episodi
+        /// </summary>
+        private void ResolveOnlyWhereNeeded(AudioProcessingRequest request, FileProcessingRecord record, Options options, List<TrackInfo> tracks)
+        {
+            if (!options.DeepAnalysis)
+                return;
+
+            Dictionary<int, AudioConversion> conversions = record.ExplicitTrackSelection?.LangAudioConversions;
+            for (int i = 0; i < tracks.Count; i++)
+            {
+                if (options.AudioProcessingScope == Options.AUDIO_SCOPE_NEEDED ||
+                    conversions != null && conversions.TryGetValue(tracks[i].Id, out AudioConversion conversion) && conversion != null && !conversion.AllEpisodes)
+                {
+                    request.OnlyWhereNeededLangTrackIds.Add(tracks[i].Id);
+                }
+            }
+        }
 
         /// <summary>
         /// Aggiunge tracce source allo scope generico, con la loro conversione
@@ -92,7 +113,7 @@ namespace RemuxForge.Core.Pipeline
 
         /// <summary>
         /// Aggiunge tracce language allo scope generico, con la loro conversione; con le conversioni per traccia della selezione entrano
-        /// solo le tracce che ne hanno una
+        /// solo le tracce che ne hanno una. Le tracce da convertire solo dove servono restano fuori
         /// </summary>
         private void AddLangGenericTracks(AudioProcessingRequest request, FileProcessingRecord record, List<TrackInfo> tracks, AudioConversion conversion)
         {
@@ -100,7 +121,7 @@ namespace RemuxForge.Core.Pipeline
             for (int i = 0; i < tracks.Count; i++)
             {
                 AudioConversion trackConversion = conversion;
-                if (conversions != null && !conversions.TryGetValue(tracks[i].Id, out trackConversion))
+                if (conversions != null && !conversions.TryGetValue(tracks[i].Id, out trackConversion) || request.OnlyWhereNeededLangTrackIds.Contains(tracks[i].Id))
                     continue;
                 request.LangTracksToProcess.Add(tracks[i]);
                 request.GenericLangTrackIds.Add(tracks[i].Id);

@@ -291,7 +291,9 @@ namespace RemuxForge.Core.Audio
             else
             {
                 result.Success = true;
-                ConsoleHelper.Write(LogSection.Conv, LogLevel.Notice, AppText.F("remux.audio.alreadyInFormat", this.FormatAudioTrackLabel(job.IsSource, job.Track)));
+                // Una traccia fuori dallo scope generico è nella richiesta solo per le riscritture dell'episodio, che qui non servono
+                string skippedKey = trackPlan != null && !trackPlan.GenericProcessing ? "remux.audio.notRewritten" : "remux.audio.alreadyInFormat";
+                ConsoleHelper.Write(LogSection.Conv, LogLevel.Notice, AppText.F(skippedKey, this.FormatAudioTrackLabel(job.IsSource, job.Track)));
                 return result;
             }
 
@@ -1674,6 +1676,7 @@ namespace RemuxForge.Core.Audio
             this.SourceConversions = new Dictionary<int, AudioConversion>();
             this.LangConversions = new Dictionary<int, AudioConversion>();
             this.MandatoryLangProcessing = false;
+            this.OnlyWhereNeededLangTrackIds = new HashSet<int>();
             this.Plan = null;
         }
 
@@ -1731,6 +1734,11 @@ namespace RemuxForge.Core.Audio
         /// True se Speed Correction o DeepAnalysis impongono il render di tutte le tracce Language
         /// </summary>
         public bool MandatoryLangProcessing { get; set; }
+
+        /// <summary>
+        /// ID delle tracce language convertite solo dove l'episodio le riscrive: non generiche e fuori dalla policy obbligatoria
+        /// </summary>
+        public HashSet<int> OnlyWhereNeededLangTrackIds { get; set; }
 
         /// <summary>
         /// EditMap da applicare alle tracce language
