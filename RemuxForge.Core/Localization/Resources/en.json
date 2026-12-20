@@ -1144,7 +1144,7 @@
   "remux.externalSubtitles.missing": "External subtitle {0} not found",
   "remux.externalSubtitles.companionMissing": "The .sub next to {0} is missing",
   "remux.externalSubtitles.utf16WithoutBom": "{0} looks like UTF-16 without BOM, which mkvmerge cannot read: save it as UTF-8 or as UTF-16 with BOM",
-  "remux.externalSubtitles.notUtf8": "{0} is not UTF-8: choose its encoding in the «Files» step",
+  "remux.externalSubtitles.notUtf8": "{0} is not UTF-8: choose its encoding in «Encoding»",
   "remux.externalSubtitles.charsetUnknown": "Unknown encoding {0}",
   "remux.externalSubtitles.charsetMismatch": "{0} cannot be read with the {1} encoding",
   "remux.externalSubtitles.applyEditMap": "  External subtitle {0}: EditMap with {1} operations",
