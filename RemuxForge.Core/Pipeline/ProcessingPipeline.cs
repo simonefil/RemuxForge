@@ -460,7 +460,7 @@ namespace RemuxForge.Core.Pipeline
                     }
 
                     bool manualSpeedCorrection = string.Equals(this._opts.SpeedCorrectionMode, Options.SPEED_CORRECTION_MANUAL, StringComparison.OrdinalIgnoreCase);
-                    bool requiresFfmpeg = this._opts.FrameSync || this._opts.DeepAnalysis || manualSpeedCorrection ||
+                    bool requiresFfmpeg = this._opts.DeepAnalysis || manualSpeedCorrection ||
                         (!this._opts.DryRun && !string.IsNullOrEmpty(this._opts.AudioFormat)) ||
                         !string.IsNullOrEmpty(this._opts.EncodingProfileName) ||
                         (!this._opts.DryRun && this._opts.AudioSourceFillThresholdMs > 0);
@@ -479,14 +479,14 @@ namespace RemuxForge.Core.Pipeline
                     else if (requiresFfmpeg)
                     {
                         // ffmpeg richiesto per analisi sync, conversione audio, audio source fill o encoding video
-                        string reason = this._opts.FrameSync ? "FrameSync" : (this._opts.DeepAnalysis ? "Deep Analysis" : (manualSpeedCorrection ? AppText.T("remuxConfiguration.reason.manualSpeed") : (this._opts.AudioSourceFillThresholdMs > 0 ? AppText.T("remuxConfiguration.reason.audioFill") : (!string.IsNullOrEmpty(this._opts.EncodingProfileName) ? AppText.T("remuxConfiguration.reason.videoEncoding") : AppText.T("remuxConfiguration.reason.audioProcessing")))));
+                        string reason = this._opts.DeepAnalysis ? "Deep Analysis" : (manualSpeedCorrection ? AppText.T("remuxConfiguration.reason.manualSpeed") : (this._opts.AudioSourceFillThresholdMs > 0 ? AppText.T("remuxConfiguration.reason.audioFill") : (!string.IsNullOrEmpty(this._opts.EncodingProfileName) ? AppText.T("remuxConfiguration.reason.videoEncoding") : AppText.T("remuxConfiguration.reason.audioProcessing"))));
                         this.Log(LogSection.Config, LogLevel.Error, AppText.F("remuxConfiguration.ffmpegUnavailable", reason));
                         result.AddError(new PipelineInitializationIssue("tools.ffmpegUnavailable", AppText.F("remuxConfiguration.ffmpegUnavailable", reason), "FfmpegPath", "Tools"));
                         success = false;
                     }
 
-                    // FrameSync e Deep leggono la scansione del video con MediaInfo (D06): senza MediaInfo non parte nulla
-                    if (success && (this._opts.FrameSync || this._opts.DeepAnalysis))
+                    // Deep legge la scansione del video con MediaInfo (D06): senza MediaInfo non parte nulla
+                    if (success && this._opts.DeepAnalysis)
                     {
                         result.CurrentField = "MediaInfoPath";
                         string mediaInfoPath = this._toolPathResolver.ResolveMediaInfoPath(true);
@@ -496,9 +496,8 @@ namespace RemuxForge.Core.Pipeline
                         }
                         else
                         {
-                            string reason = this._opts.FrameSync ? "FrameSync" : "Deep Analysis";
-                            this.Log(LogSection.Config, LogLevel.Error, AppText.F("remuxConfiguration.mediaInfoUnavailable", reason));
-                            result.AddError(new PipelineInitializationIssue("tools.mediaInfoUnavailable", AppText.F("remuxConfiguration.mediaInfoUnavailable", reason), "MediaInfoPath", "Tools"));
+                            this.Log(LogSection.Config, LogLevel.Error, AppText.F("remuxConfiguration.mediaInfoUnavailable", "Deep Analysis"));
+                            result.AddError(new PipelineInitializationIssue("tools.mediaInfoUnavailable", AppText.F("remuxConfiguration.mediaInfoUnavailable", "Deep Analysis"), "MediaInfoPath", "Tools"));
                             success = false;
                         }
                     }
@@ -510,10 +509,10 @@ namespace RemuxForge.Core.Pipeline
                         success = false;
                     }
 
-                    // Crea servizio frame-sync, usato anche per cercare il delay costante prima della Deep Analysis
-                    if (success && (this._opts.FrameSync || this._opts.DeepAnalysis && this._opts.ConstantDelayFirst) && !string.IsNullOrEmpty(this._ffmpegPath))
+                    // Crea il servizio frame-sync che cerca il delay costante prima della Deep Analysis
+                    if (success && this._opts.DeepAnalysis && this._opts.ConstantDelayFirst && !string.IsNullOrEmpty(this._ffmpegPath))
                     {
-                        result.CurrentField = this._opts.FrameSync ? nameof(Options.FrameSync) : nameof(Options.ConstantDelayFirst);
+                        result.CurrentField = nameof(Options.ConstantDelayFirst);
                         result.CurrentSection = "Synchronization";
                         this._frameSyncService = new FrameSyncService(this._ffmpegPath, this._toolPathResolver);
                         this._frameSyncService.SetAnalysisCrop(this._opts.AnalysisCropSourcePx, this._opts.AnalysisCropLanguagePx);

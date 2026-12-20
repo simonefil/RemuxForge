@@ -177,7 +177,7 @@ namespace RemuxForge.Web.Services
         /// <inheritdoc />
         public override void SetMuxKind(RemuxMuxKind kind)
         {
-            this._draft.SetMuxKind(kind);
+            this._draft.ChooseMuxKind(kind);
         }
 
         /// <inheritdoc />
@@ -304,7 +304,7 @@ namespace RemuxForge.Web.Services
         /// <inheritdoc />
         public override PanelFieldState CanvasState
         {
-            get { return this._draft.Options.FrameSync || this._draft.Options.DeepAnalysis ? PanelFieldState.Editable : PanelFieldState.ReadOnly; }
+            get { return this._draft.Options.DeepAnalysis ? PanelFieldState.Editable : PanelFieldState.ReadOnly; }
         }
 
         /// <inheritdoc />

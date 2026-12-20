@@ -1569,7 +1569,6 @@ namespace RemuxForge.Core.Toolbox.Projects
                     LanguageFolder = lang.Path,
                     Recursive = this._project.Recursive,
                     MatchPattern = this._project.MatchPattern,
-                    FrameSync = lang.MuxKind == RemuxMuxKind.DelayCorrection,
                     DeepAnalysis = lang.MuxKind == RemuxMuxKind.DeepAnalysis,
                     DestinationFolder = this._project.DestinationFolder,
                     CopyLangChapters = this._project.ChaptersInputId == lang.Id,
@@ -1871,9 +1870,8 @@ namespace RemuxForge.Core.Toolbox.Projects
                 {
                     FileStatus.Analyzed => (ProjectStepStatus.Analyzed, ProjectReason.None),
                     FileStatus.Skipped => (ProjectStepStatus.Error, skip),
-                    // Un'analisi rifiutata con la mappa candidata, o un frame-sync riuscito sotto soglia, attende l'utente nell'editor
-                    FileStatus.Error when (run.Options.FrameSync && !run.Options.DeepAnalysis ? record.FrameSyncResult != null && record.FrameSyncResult.Success : record.DeepAnalysisMap != null)
-                        => (ProjectStepStatus.WaitingForUser, failure),
+                    // Un'analisi rifiutata con la mappa candidata attende l'utente nell'editor
+                    FileStatus.Error when record.DeepAnalysisMap != null => (ProjectStepStatus.WaitingForUser, failure),
                     _ => (ProjectStepStatus.Error, failure)
                 };
                 lock (this._lock)

@@ -41,7 +41,7 @@ namespace RemuxForge.Web.Services
             if (this._savedPreset == null) this.PresetName = "";
             this.NormalizeLanguages();
             this.NormalizeAudio();
-            IRemuxLangSettings.ResetIncompatibleSynchronization(this.Options, this.Options.FrameSync || this.Options.DeepAnalysis);
+            IRemuxLangSettings.ResetIncompatibleSynchronization(this.Options, this.Options.DeepAnalysis);
             this._inputsRequest = this.PreviewRequest();
             if (this.Advanced && trackUiState != null && trackUiState.Matches(this.PreviewRequest()))
             {
@@ -126,13 +126,29 @@ namespace RemuxForge.Web.Services
             if (!string.IsNullOrEmpty(this.Options.AudioSourceFillLanguage)) this.Options.AudioSourceFillLanguage = Normalize(this.Options.AudioSourceFillLanguage);
         }
 
-        /// <summary>Ogni tipo coincide con un metodo: manuale, FrameSync o Deep Analysis.</summary>
+        /// <summary>Ogni tipo coincide con un metodo: manuale o Deep Analysis. «Solo dove serve» esiste solo con la Deep Analysis.</summary>
         public void SetMuxKind(RemuxMuxKind kind)
         {
             this.MuxKind = kind;
             this.Options.DeepAnalysis = kind == RemuxMuxKind.DeepAnalysis;
-            this.Options.FrameSync = kind == RemuxMuxKind.DelayCorrection;
-            IRemuxLangSettings.ResetIncompatibleSynchronization(this.Options, this.Options.FrameSync || this.Options.DeepAnalysis);
+            IRemuxLangSettings.ResetIncompatibleSynchronization(this.Options, this.Options.DeepAnalysis);
+            if (!this.Options.DeepAnalysis && this.Options.AudioProcessingScope == Core.Models.Options.AUDIO_SCOPE_NEEDED)
+            {
+                this.Options.AudioProcessingScope = "disabled";
+                this.NormalizeAudio();
+            }
+        }
+
+        /// <summary>Tipo scelto dall'utente: passando alla sincronizzazione automatica la ricerca del delay costante si accende e, senza
+        /// elaborazione audio, l'audio si elabora solo dove serve</summary>
+        public void ChooseMuxKind(RemuxMuxKind kind)
+        {
+            if (kind == RemuxMuxKind.DeepAnalysis && this.MuxKind != RemuxMuxKind.DeepAnalysis)
+            {
+                this.Options.ConstantDelayFirst = true;
+                if (this.Options.AudioProcessingScope == "disabled") this.Options.AudioProcessingScope = Core.Models.Options.AUDIO_SCOPE_NEEDED;
+            }
+            this.SetMuxKind(kind);
         }
 
         public void SetAdvanced(bool value)
@@ -366,15 +382,15 @@ namespace RemuxForge.Web.Services
             {
                 if (string.IsNullOrWhiteSpace(candidate.AudioFormat) && !errors.Any(e => e.Field == nameof(Options.AudioFormat)))
                     errors.Add(new PipelineInitializationIssue("audioFormatRequired", AppText.T("web.remux.validation.audioFormatRequired"), nameof(Options.AudioFormat), "Processing"));
-                if (candidate.AudioProcessingScope != "lang" && candidate.AudioProcessingScope != "all" &&
+                if (candidate.AudioProcessingScope != "lang" && candidate.AudioProcessingScope != "all" && candidate.AudioProcessingScope != Core.Models.Options.AUDIO_SCOPE_NEEDED &&
                     !errors.Any(e => e.Field == nameof(Options.AudioProcessingScope)))
                     errors.Add(new PipelineInitializationIssue("audioScopeRequired", AppText.T("web.remux.validation.audioScopeRequired"), nameof(Options.AudioProcessingScope), "Processing"));
             }
-            if (!Enum.IsDefined(this.MuxKind) || candidate.FrameSync != (this.MuxKind == RemuxMuxKind.DelayCorrection) ||
+            if (!Enum.IsDefined(this.MuxKind) || candidate.DeepAnalysis != (this.MuxKind == RemuxMuxKind.DeepAnalysis) ||
                 (this.MuxKind == RemuxMuxKind.Simple && candidate.SpeedCorrectionMode != Core.Models.Options.SPEED_CORRECTION_OFF))
                 errors.Add(new PipelineInitializationIssue("mode", AppText.T("web.remux.invalidMode"), "Mode", "Mode"));
-            if (((candidate.FrameSync || candidate.DeepAnalysis) && (candidate.AudioDelay != 0 || candidate.SubtitleDelay != 0)) ||
-                (!(candidate.FrameSync || candidate.DeepAnalysis) && (!string.IsNullOrEmpty(candidate.AnalysisCropSourcePx) ||
+            if ((candidate.DeepAnalysis && (candidate.AudioDelay != 0 || candidate.SubtitleDelay != 0)) ||
+                (!candidate.DeepAnalysis && (!string.IsNullOrEmpty(candidate.AnalysisCropSourcePx) ||
                     !string.IsNullOrEmpty(candidate.AnalysisCropLanguagePx) || candidate.SubtitleCanvasRewrite)))
                 errors.Add(new PipelineInitializationIssue("mode", AppText.T("web.remux.invalidMode"), "Mode", "Mode"));
             if (!string.IsNullOrEmpty(candidate.EncodingProfileName) && AppSettingsService.Instance.GetProfile(candidate.EncodingProfileName) == null)

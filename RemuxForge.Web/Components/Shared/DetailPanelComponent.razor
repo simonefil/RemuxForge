@@ -13,9 +13,9 @@
                               Disabled="@(!CanDownloadDeepAnalysisDiagnostics())"
                               Click="@DownloadDeepAnalysisDiagnosticsAsync" />
             }
-            <RadzenButton Icon="@(IsFrameSyncVerification() ? "visibility" : "edit")"
-                          Text="@AppText.T(IsFrameSyncVerification() ? "web.editMap.verify" : "web.editMap.change")"
-                          title="@AppText.T(IsFrameSyncVerification() ? "web.editMap.verify" : "web.editMap.change")"
+            <RadzenButton Icon="edit"
+                          Text="@AppText.T("web.editMap.change")"
+                          title="@AppText.T("web.editMap.change")"
                           Size="ButtonSize.Small"
                           Variant="Variant.Text"
                           ButtonStyle="ButtonStyle.Base"
@@ -387,6 +387,8 @@
     {
         if (this.Record.DeepAnalysisApplied && this.Record.DeepAnalysisMap != null)
             return AppText.T("web.detail.applied");
+        if (this.Record.ConstantDelayResolved)
+            return AppText.T("web.detail.constantDelay");
         if (this.Record.DeepAnalysisResult != null)
             return AppText.T("web.detail.failed");
         return AppText.T("web.editMap.notAnalyzed");
@@ -399,8 +401,6 @@
     {
         if (this.Record == null || string.IsNullOrEmpty(this.Record.SourceFilePath) || string.IsNullOrEmpty(this.Record.LangFilePath))
             return false;
-        if (this.IsFrameSyncVerification() && (this.Record.FrameSyncResult == null || !this.Record.FrameSyncResult.Success))
-            return false;
 
         // Con un'operazione in corso gli episodi ancora in coda non sono modificabili: la coda di AnalyzeAll e'
         // fotografata all'avvio e i record che deve ancora processare vengono mutati in place, cancellando la mappa manuale
@@ -410,14 +410,6 @@
         // Un episodio completato si corregge e si rielabora solo con la cartella di destinazione
         return this.Record.Status == FileStatus.Pending || this.Record.Status == FileStatus.Analyzed || this.Record.Status == FileStatus.Error ||
             this.Record.Status == FileStatus.MuxError || (this.Record.Status == FileStatus.Done && this.Options != null && !this.Options.Overwrite);
-    }
-
-    /// <summary>
-    /// True quando FrameSync offre soltanto la verifica visuale del delay calcolato
-    /// </summary>
-    private bool IsFrameSyncVerification()
-    {
-        return this.Options != null && this.Options.FrameSync && !this.Options.DeepAnalysis;
     }
 
     /// <summary>

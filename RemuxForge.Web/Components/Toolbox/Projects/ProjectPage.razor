@@ -475,9 +475,9 @@
                                                     ProjectStepState shownState = syncState?.Status == ProjectStepStatus.Done ? element.FindState(ProjectStepKind.Pieces, lang.Id) ?? syncState : syncState;
                                                     <span class="rf-project-you">
                                                         @StepCell(element, shownState)
-                                                        @if (!ProjectRun.IsExcluded(element) && shownState?.Status == ProjectStepStatus.WaitingForUser && lang.MuxKind != RemuxMuxKind.Simple && Orchestrator.RecordOf(element.Id, lang.Id) != null)
+                                                        @if (!ProjectRun.IsExcluded(element) && shownState?.Status == ProjectStepStatus.WaitingForUser && lang.MuxKind == RemuxMuxKind.DeepAnalysis && Orchestrator.RecordOf(element.Id, lang.Id) != null)
                                                         {
-                                                            <RadzenButton Text="@AppText.T(lang.MuxKind == RemuxMuxKind.DelayCorrection ? "web.editMap.verify" : "web.editMap.change")" Icon="edit" Variant="Variant.Text"
+                                                            <RadzenButton Text="@AppText.T("web.editMap.change")" Icon="edit" Variant="Variant.Text"
                                                                           Size="ButtonSize.ExtraSmall" class="rf-project-open" Disabled="@busy" Click="@(() => Orchestrator.OpenEditMap(element.Id, lang.Id))" />
                                                         }
                                                     </span>
@@ -961,11 +961,9 @@
             // Con più Lang ogni voce dice la sua
             string suffix = langs.Count > 1 ? " · " + project.LangLabel(lang) : "";
             FileProcessingRecord record = this.Orchestrator.RecordOf(element.Id, lang.Id);
-            // FrameSync apre l'editor per il solo controllo, che chiede una sincronizzazione riuscita
-            if (lang.MuxKind != RemuxMuxKind.Simple)
-                Add(AppText.T(lang.MuxKind == RemuxMuxKind.DelayCorrection ? "web.editMap.verify" : "web.editMap.change") + suffix, "edit", busy || excluded || record == null || (lang.MuxKind == RemuxMuxKind.DelayCorrection && record.FrameSyncResult?.Success != true),
-                    () => this.Orchestrator.OpenEditMap(element.Id, lang.Id));
-            if (lang.MuxKind != RemuxMuxKind.DeepAnalysis)
+            if (lang.MuxKind == RemuxMuxKind.DeepAnalysis)
+                Add(AppText.T("web.editMap.change") + suffix, "edit", busy || excluded || record == null, () => this.Orchestrator.OpenEditMap(element.Id, lang.Id));
+            if (lang.MuxKind == RemuxMuxKind.Simple)
                 Add(AppText.T("web.context.delay") + suffix, "schedule", busy || excluded || record == null, () => _ = this.InvokeAsync(async () =>
                 {
                     // Il delay corretto rifà i pezzi già scritti

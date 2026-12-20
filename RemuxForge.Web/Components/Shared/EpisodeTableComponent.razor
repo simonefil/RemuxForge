@@ -37,7 +37,7 @@
                     <Template Context="record"><CellText Text="@(!string.IsNullOrEmpty(record.StretchFactor) ? record.StretchFactor : "-")" /></Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="FileProcessingRecord" Title="@AppText.T("web.episode.deep")" Width="10%" MinWidth="2.5rem" MaxWidth="160px">
-                    <Template Context="record"><CellText Text="@(record.DeepAnalysisMap != null ? AppText.Count(record.DeepAnalysisApplied ? "cli.report.deepOps" : "web.episode.deepCandidateOps", record.DeepAnalysisMap.Operations.Count) : "-")" /></Template>
+                    <Template Context="record"><CellText Text="@(record.DeepAnalysisMap != null ? AppText.Count(record.DeepAnalysisApplied ? "cli.report.deepOps" : "web.episode.deepCandidateOps", record.DeepAnalysisMap.Operations.Count) : record.ConstantDelayResolved ? AppText.T("web.episode.deepConstantDelay") : "-")" /></Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="FileProcessingRecord" Title="@AppText.T("web.episode.size")" Width="10%" MinWidth="2.5rem" MaxWidth="160px">
                     <Template Context="record"><CellText Text="@Utils.FormatSize(record.SourceSize)" /></Template>

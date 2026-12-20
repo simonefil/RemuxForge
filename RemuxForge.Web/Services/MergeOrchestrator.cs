@@ -1111,7 +1111,7 @@ namespace RemuxForge.Web.Services
             // Le regole tracce restano fuori: l'analisi legge solo video e, con Deep, gli audio espliciti della coppia.
             // Conta soltanto il passaggio con/senza file lingua, che cambia il percorso dell'analisi.
             if (NeedsMerge(previousOptions) != NeedsMerge(newOptions) ||
-                previousOptions.FrameSync != newOptions.FrameSync ||
+                previousOptions.ConstantDelayFirst != newOptions.ConstantDelayFirst ||
                 previousOptions.DeepAnalysis != newOptions.DeepAnalysis ||
                 !string.Equals(previousOptions.SpeedCorrectionMode, newOptions.SpeedCorrectionMode, StringComparison.Ordinal) ||
                 !string.Equals(previousOptions.ManualStretchFactor, newOptions.ManualStretchFactor, StringComparison.Ordinal) ||
@@ -1219,7 +1219,7 @@ namespace RemuxForge.Web.Services
                 options?.AudioDelay,
                 options?.SubtitleDelay,
                 options?.DeepAnalysis,
-                options?.FrameSync,
+                options?.ConstantDelayFirst,
                 options?.SpeedCorrectionMode,
                 options?.ManualStretchFactor
             });

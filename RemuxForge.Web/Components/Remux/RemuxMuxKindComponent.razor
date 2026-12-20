@@ -27,7 +27,6 @@
     [Parameter] public EventCallback<RemuxMuxKind> OnHelp { get; set; }
     private static readonly (RemuxMuxKind Kind, string Icon)[] MuxCards = {
         (RemuxMuxKind.Simple, "call_merge"),
-        (RemuxMuxKind.DelayCorrection, "more_time"),
         (RemuxMuxKind.DeepAnalysis, "query_stats")
     };
     private readonly ElementReference[] _muxCardRefs = new ElementReference[MuxCards.Length];

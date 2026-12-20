@@ -42,7 +42,6 @@ namespace RemuxForge.Core.Models
             this.AudioSourceFillGainDb = 0.0;
             this.SpeedCorrectionMode = SPEED_CORRECTION_OFF;
             this.ManualStretchFactor = "";
-            this.FrameSync = false;
             this.FrameSyncDiagnostics = false;
             this.DeepAnalysis = false;
             this.ConstantDelayFirst = false;
@@ -1114,11 +1113,6 @@ namespace RemuxForge.Core.Models
         /// Fattore temporale manuale applicato alla timeline Language
         /// </summary>
         public string ManualStretchFactor { get; set; }
-
-        /// <summary>
-        /// Indica se il raffinamento frame sync è abilitato (-fs, --framesync)
-        /// </summary>
-        public bool FrameSync { get; set; }
 
         /// <summary>
         /// Scrive diagnostica JSON per il frame-sync (--framesync-diagnostics)

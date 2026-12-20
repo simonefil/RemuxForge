@@ -442,6 +442,10 @@ namespace RemuxForge.Web.Services
                 sb.Append(AppText.T("web.detail.deepCandidate")).Append('\n');
                 this.AppendEditOperations(sb, record.DeepAnalysisMap.Operations);
             }
+            else if (record.ConstantDelayResolved)
+            {
+                sb.Append(AppText.T("web.detail.constantDelayLine")).Append('\n');
+            }
         }
 
         /// <summary>

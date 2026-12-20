@@ -8,7 +8,8 @@
 }
 else
 {
-    <RadzenText>@AppText.T(Context.MuxKind == RemuxMuxKind.DeepAnalysis ? "web.remux.deepDescription" : "web.remux.frameDescription")</RadzenText>
+    <RadzenText>@AppText.T("web.remux.deepDescription")</RadzenText>
+    <RemuxFieldComponent Label="@AppText.T("web.remux.label.constantDelayFirst")" Field="ConstantDelayFirst" Component="@Context.FieldName("ConstantDelayFirst")" HelpKey="constantDelayFirst"><RadzenSwitch TValue="bool" Name="@Context.FieldName("ConstantDelayFirst")" Value="@O.ConstantDelayFirst" Change="@(v => Edit(settings => settings.ConstantDelayFirst = v))" Disabled="@Context.Disabled" /></RemuxFieldComponent>
     <RemuxFieldComponent Label="@AppText.T("web.remux.label.speed")" Field="SpeedCorrectionMode" Component="@Context.FieldName("SpeedCorrectionMode")" HelpKey="speed">
         <RadzenDropDown TValue="string" Name="@Context.FieldName("SpeedCorrectionMode")" Data="@SpeedFactors" Value="@SpeedValue" Change="ChangeSpeedFactor" Disabled="@Context.Disabled" Style="width:100%">
             <Template Context="factor">@SpeedFactorLabel((string)factor)</Template>

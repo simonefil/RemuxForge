@@ -82,11 +82,6 @@ namespace RemuxForge.Core.Configuration
                 result.AddError(AppText.F("validation.externalSubtitleFolderMissing", options.ExternalSubtitleFolder), nameof(Options.ExternalSubtitleFolder), "Files");
             }
 
-            if (options.FrameSync && options.DeepAnalysis)
-            {
-                result.AddError(AppText.T("validation.frameSyncDeepExclusive"), nameof(Options.FrameSync), "Synchronization");
-            }
-
             if (options.ConstantDelayFirst && !options.DeepAnalysis)
             {
                 result.AddError(AppText.T("validation.constantDelayFirstNeedsDeep"), nameof(Options.ConstantDelayFirst), "Synchronization");

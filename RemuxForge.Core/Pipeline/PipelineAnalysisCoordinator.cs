@@ -140,7 +140,7 @@ namespace RemuxForge.Core.Pipeline
         }
 
         /// <summary>
-        /// Analizza un record applicando speed correction, DeepAnalysis o FrameSync secondo le opzioni configurate
+        /// Analizza un record applicando speed correction, ricerca del delay costante e DeepAnalysis secondo le opzioni configurate
         /// </summary>
         /// <param name="record">Record da analizzare e aggiornare con l'esito dell'elaborazione</param>
         /// <param name="cancellationToken">Token per interrompere cooperativamente le analisi lunghe</param>
@@ -158,7 +158,7 @@ namespace RemuxForge.Core.Pipeline
                 return;
             }
 
-            bool comparesFrames = this._opts.DeepAnalysis || this._opts.FrameSync;
+            bool comparesFrames = this._opts.DeepAnalysis;
             bool readsVideo = run.SourceInfo != null && run.LangInfo != null && (comparesFrames || run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL);
             if (readsVideo && comparesFrames && this.RejectInterlacedVideo(run))
             {
@@ -194,7 +194,7 @@ namespace RemuxForge.Core.Pipeline
             // della velocità, altrimenti FrameSync. Un esito non conclusivo passa all'analisi del montaggio
             if (this._opts.DeepAnalysis && this._opts.ConstantDelayFirst && run.SourceInfo != null && run.LangInfo != null)
             {
-                bool finalized = run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? this.ApplyManualSpeed(run, true) : this.RunFrameSync(run, true);
+                bool finalized = run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? this.ApplyManualSpeed(run, true) : this.RunFrameSync(run);
                 if (finalized)
                 {
                     return;
@@ -206,12 +206,6 @@ namespace RemuxForge.Core.Pipeline
 
             // Avvia la modalità avanzata per gestire file con edit temporali diversi
             if (!run.SpeedCorrectionActive && !record.ConstantDelayResolved && this._opts.DeepAnalysis && this.RunDeepAnalysis(run))
-            {
-                return;
-            }
-
-            // Esegue il frame-sync solo se non è già disponibile una correzione temporale
-            if (!run.SpeedCorrectionActive && this._opts.FrameSync && this._frameSyncService != null && this.RunFrameSync(run, false))
             {
                 return;
             }
@@ -287,7 +281,7 @@ namespace RemuxForge.Core.Pipeline
                 return this.FailAndFinalizeRecord(record, item => item.SetError("remux.pipeline.langTracksReadFailed"), false);
             }
 
-            if (sourceTracks == null && (this._opts.DeepAnalysis || (this._opts.FrameSync && this._frameSyncService != null)))
+            if (sourceTracks == null && this._opts.DeepAnalysis)
             {
                 // Deep e FrameSync leggono i fotogrammi dai Matroska aperti, che senza metadata del sorgente non si aprono
                 ConsoleHelper.Write(LogSection.General, LogLevel.Error, AppText.T("remux.pipeline.sourceTrackInfoReadFailed"));
@@ -493,19 +487,19 @@ namespace RemuxForge.Core.Pipeline
         }
 
         /// <summary>
-        /// FrameSync: offset raffinato sui fotogrammi, accettato solo con abbastanza punti e confidenza
+        /// Ricerca del delay costante con FrameSync prima dell'analisi del montaggio: offset raffinato sui fotogrammi, accettato solo con
+        /// abbastanza punti e confidenza. Un esito non conclusivo lascia proseguire l'analisi, solo un errore operativo chiude il record
+        /// in errore
         /// </summary>
         /// <param name="run">Analisi in corso con i Matroska aperti; riceve l'offset accettato</param>
-        /// <param name="constantDelaySearch">True quando è la ricerca del delay costante prima dell'analisi del montaggio: un esito non
-        /// conclusivo lascia proseguire l'analisi, solo un errore operativo chiude il record in errore</param>
         /// <returns>True se il record è stato finalizzato in errore</returns>
-        private bool RunFrameSync(AnalysisRun run, bool constantDelaySearch)
+        private bool RunFrameSync(AnalysisRun run)
         {
             FileProcessingRecord record = run.Record;
             ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Phase, AppText.T("framesync.pipeline.start"));
             ConsoleHelper.Progress(LogSection.FrameSync, 10, AppText.T("framesync.pipeline.progressSetup"));
 
-            int frameSyncOffset = this._frameSyncService.RefineOffset(run.Media.Source.Path, run.Media.Lang.Path, run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? this._opts.ManualStretchFactor : "");
+            int frameSyncOffset = this._frameSyncService.RefineOffset(run.Media.Source.Path, run.Media.Lang.Path, "");
             record.FrameSyncTimeMs = this._frameSyncService.FrameSyncTimeMs;
             record.FrameSyncResult = this._frameSyncService.LastResult;
 
@@ -568,14 +562,11 @@ namespace RemuxForge.Core.Pipeline
                     }
                 }
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Debug, AppText.F("framesync.pipeline.detail", this._frameSyncService.GetDetailSummary()));
-                if (constantDelaySearch)
-                {
-                    record.ConstantDelayResolved = true;
-                    ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Success, AppText.T("framesync.pipeline.constantDelayFound"));
-                }
+                record.ConstantDelayResolved = true;
+                ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Success, AppText.T("framesync.pipeline.constantDelayFound"));
                 ConsoleHelper.Progress(LogSection.FrameSync, 88, AppText.T("framesync.pipeline.completed"));
             }
-            else if (constantDelaySearch && (record.FrameSyncResult == null || !record.FrameSyncResult.OperationalError))
+            else if (record.FrameSyncResult == null || !record.FrameSyncResult.OperationalError)
             {
                 string reason = record.FrameSyncResult != null && !string.IsNullOrEmpty(record.FrameSyncResult.FailureReason) ? record.FrameSyncResult.FailureReason : AppText.T("framesync.pipeline.inconclusive");
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Warning, AppText.F("framesync.pipeline.constantDelayNotFound", reason.Trim()));

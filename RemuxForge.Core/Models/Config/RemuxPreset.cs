@@ -2,7 +2,8 @@ using System.Collections.Generic;
 
 namespace RemuxForge.Core.Models
 {
-    public enum RemuxMuxKind { Simple, DelayCorrection, DeepAnalysis }
+    /// <summary>Tipo di sincronizzazione: Mux semplice o sincronizzazione automatica. I preset salvano il numero: il 1 era FrameSync</summary>
+    public enum RemuxMuxKind { Simple = 0, DeepAnalysis = 2 }
 
     /// <summary>Whitelist riutilizzabile. Non contiene Options, percorsi, strumenti, record, ID traccia o la sovrascrittura del sorgente.</summary>
     public sealed class RemuxPreset
@@ -18,6 +19,7 @@ namespace RemuxForge.Core.Models
         public List<string> KeepSourceSubtitleLangs { get; set; } = new List<string>();
         public bool SubOnly { get; set; }
         public bool AudioOnly { get; set; }
+        public bool ConstantDelayFirst { get; set; } = true;
         public string SpeedCorrectionMode { get; set; } = Options.SPEED_CORRECTION_OFF;
         public string ManualStretchFactor { get; set; } = "";
         public int AudioDelay { get; set; }

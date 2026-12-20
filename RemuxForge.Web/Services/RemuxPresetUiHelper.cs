@@ -15,7 +15,7 @@ namespace RemuxForge.Web.Services
                 TargetLanguage = new List<string>(o.TargetLanguage), AudioCodec = new List<string>(o.AudioCodec),
                 KeepSourceAudioLangs = new List<string>(o.KeepSourceAudioLangs), KeepSourceAudioCodec = new List<string>(o.KeepSourceAudioCodec),
                 KeepSourceSubtitleLangs = new List<string>(o.KeepSourceSubtitleLangs), SubOnly = o.SubOnly, AudioOnly = o.AudioOnly,
-                SpeedCorrectionMode = o.SpeedCorrectionMode, ManualStretchFactor = o.ManualStretchFactor,
+                ConstantDelayFirst = o.ConstantDelayFirst, SpeedCorrectionMode = o.SpeedCorrectionMode, ManualStretchFactor = o.ManualStretchFactor,
                 AudioDelay = o.AudioDelay, SubtitleDelay = o.SubtitleDelay,
                 AnalysisCropSourcePx = o.AnalysisCropSourcePx, AnalysisCropLanguagePx = o.AnalysisCropLanguagePx,
                 SubtitleCanvasRewrite = o.SubtitleCanvasRewrite, CopyLangChapters = o.CopyLangChapters, AudioFormat = o.AudioFormat, AudioProcessingScope = o.AudioProcessingScope,
@@ -33,7 +33,7 @@ namespace RemuxForge.Web.Services
             RemuxPreset p = preset.Clone();
             return new Options
             {
-                Mode = Options.MODE_REMUX, FrameSync = p.MuxKind == RemuxMuxKind.DelayCorrection, DeepAnalysis = p.MuxKind == RemuxMuxKind.DeepAnalysis,
+                Mode = Options.MODE_REMUX, DeepAnalysis = p.MuxKind == RemuxMuxKind.DeepAnalysis, ConstantDelayFirst = p.MuxKind == RemuxMuxKind.DeepAnalysis && p.ConstantDelayFirst,
                 Recursive = p.Recursive, MatchPattern = p.MatchPattern ?? "",
                 TargetLanguage = p.TargetLanguage, AudioCodec = p.AudioCodec, KeepSourceAudioLangs = p.KeepSourceAudioLangs,
                 KeepSourceAudioCodec = p.KeepSourceAudioCodec, KeepSourceSubtitleLangs = p.KeepSourceSubtitleLangs,
@@ -52,7 +52,7 @@ namespace RemuxForge.Web.Services
 
         /// <summary>Tipo di mux che corrisponde ai metodi di sincronizzazione accesi nelle opzioni</summary>
         public static RemuxMuxKind MuxKindOf(Options options) =>
-            options.DeepAnalysis ? RemuxMuxKind.DeepAnalysis : options.FrameSync ? RemuxMuxKind.DelayCorrection : RemuxMuxKind.Simple;
+            options.DeepAnalysis ? RemuxMuxKind.DeepAnalysis : RemuxMuxKind.Simple;
 
         public static Options CloneOptions(Options options, RemuxMuxKind kind)
         {

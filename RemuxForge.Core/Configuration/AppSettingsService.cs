@@ -205,6 +205,7 @@ namespace RemuxForge.Core.Configuration
 
                     this.MigrateSubtitleEditConfig(json);
                     this.MigrateVisionBackendConfig(json);
+                    this.MigrateFrameSyncPresets();
 
                     // Assicura che sotto-oggetti non siano null
                     this.EnsureNotNull();
@@ -753,6 +754,22 @@ namespace RemuxForge.Core.Configuration
             {
                 if (document != null)
                     document.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// I preset Remux salvati con FrameSync (tipo 1) diventano sincronizzazione automatica: il campo della ricerca del delay costante
+        /// manca e resta acceso
+        /// </summary>
+        private void MigrateFrameSyncPresets()
+        {
+            if (this._model == null || this._model.RemuxPresets == null)
+                return;
+
+            foreach (RemuxPreset preset in this._model.RemuxPresets)
+            {
+                if (preset != null && (int)preset.MuxKind == 1)
+                    preset.MuxKind = RemuxMuxKind.DeepAnalysis;
             }
         }
 

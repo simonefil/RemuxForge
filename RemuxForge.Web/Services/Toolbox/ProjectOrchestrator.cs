@@ -714,7 +714,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Apre l'editor EditMap sulla sincronizzazione di un episodio con una Lang: con FrameSync per il solo controllo
+        /// Apre l'editor EditMap sulla sincronizzazione di un episodio con una Lang
         /// </summary>
         /// <param name="elementId">Episodio</param>
         /// <param name="langId">Lang</param>
@@ -726,9 +726,8 @@ namespace RemuxForge.Web.Services.Toolbox
             Options options = projectRun?.OptionsOf(langId);
             if (record == null || options == null || this.IsBusy)
                 return;
-            bool verificationOnly = options.FrameSync && !options.DeepAnalysis;
             // «Applica» salva la mappa nel Project e riscrive i pezzi già scritti
-            this.EditMapRequested?.Invoke(new EditMapEditorRequest(this, index, record, options, verificationOnly, request =>
+            this.EditMapRequested?.Invoke(new EditMapEditorRequest(this, index, record, options, request =>
             {
                 Project project = this.CurrentProject;
                 ProjectRun current = this.CurrentRun;

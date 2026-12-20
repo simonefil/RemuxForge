@@ -54,7 +54,8 @@ namespace RemuxForge.Web.Components.Remux
         private static readonly string[] Sections = { "web.remux.section.preset", "web.remux.section.files", "web.remux.section.tracks", "web.config.section.sync", "web.remux.section.processing", "web.remux.section.output" };
         private bool AudioRequired => this.Draft.RequiresAudioProcessing(this._sourceFill);
         public static readonly string[] AudioFormats = { "flac", "lpcm", "aac", "opus", "ac3" };
-        private static readonly string[] AudioScopes = { "disabled", "lang", "all" };
+        /// <summary>«Solo dove serve» esiste solo con la sincronizzazione automatica</summary>
+        private string[] AudioScopes => this.O.DeepAnalysis ? new[] { "disabled", Options.AUDIO_SCOPE_NEEDED, "lang", "all" } : new[] { "disabled", "lang", "all" };
         private static readonly string[] ExternalTimeBases = { Options.EXTERNAL_SUBTITLE_BASE_SOURCE, Options.EXTERNAL_SUBTITLE_BASE_LANG };
         private bool HasLang => !string.IsNullOrWhiteSpace(this.O.LanguageFolder);
         public static readonly string[] GainModes = { "none", "peak", "fixed" };
@@ -187,6 +188,7 @@ namespace RemuxForge.Web.Components.Remux
             "disabled" => AppText.T("web.remux.scopeNone"),
             "all" => AppText.T("web.config.option.all"),
             "lang" => AppText.T("web.remux.scopeLang"),
+            Options.AUDIO_SCOPE_NEEDED => AppText.T("web.remux.scopeNeeded"),
             _ => scope
         };
         public static string GainModeLabel(string mode) => AppText.T(mode switch
@@ -214,7 +216,6 @@ namespace RemuxForge.Web.Components.Remux
             this._helpText = AppText.T(kind switch
             {
                 RemuxMuxKind.Simple => "web.remuxWizard.help.mode.Simple.text",
-                RemuxMuxKind.DelayCorrection => "web.remuxWizard.help.mode.DelayCorrection.text",
                 _ => "web.remuxWizard.help.mode.DeepAnalysis.text"
             });
             if (!this._disposed) _ = this.InvokeAsync(this.StateHasChanged);
@@ -608,10 +609,11 @@ namespace RemuxForge.Web.Components.Remux
                     AppText.T("web.remux.summary.keepSub") + " " + ListOrAll(o.KeepSourceSubtitleLangs)
                 });
             yield return (2, AppText.T("web.remux.section.tracks"), tracks);
-            string sync = (o.FrameSync || o.DeepAnalysis)
+            string sync = o.DeepAnalysis
                 ? Join(new[]
                 {
-                    o.DeepAnalysis ? "Deep Analysis" : "FrameSync",
+                    RemuxMuxKindComponent.MuxLabel(RemuxMuxKind.DeepAnalysis),
+                    o.ConstantDelayFirst ? AppText.T("web.remux.label.constantDelayFirst") : "",
                     o.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? AppText.T("web.remux.label.speed") + " " + RemuxSynchronizationComponent.SpeedFactorLabel(o.ManualStretchFactor) : "",
                     string.IsNullOrEmpty(o.AnalysisCropSourcePx) ? "" : AppText.T("web.remux.label.cropSource") + " " + o.AnalysisCropSourcePx,
                     string.IsNullOrEmpty(o.AnalysisCropLanguagePx) ? "" : AppText.T("web.remux.label.cropLang") + " " + o.AnalysisCropLanguagePx
