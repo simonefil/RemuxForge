@@ -4314,6 +4314,7 @@
   "web.toolbox.project.excludedFromInput": "{0}: escluso da {1}",
   "web.toolbox.project.delay": "Delay (ms)",
   "web.toolbox.project.charset": "Codifica",
+  "web.toolbox.project.allEpisodes": "Tutti gli episodi",
   "web.toolbox.project.langMixed": "{0} contiene sia video sia tracce sfuse",
   "web.toolbox.project.lang": "Lang {0}",
   "web.toolbox.project.unnamed": "Progetto senza nome",

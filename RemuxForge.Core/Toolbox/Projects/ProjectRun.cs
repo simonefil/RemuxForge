@@ -1570,6 +1570,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     Recursive = this._project.Recursive,
                     MatchPattern = this._project.MatchPattern,
                     DeepAnalysis = lang.MuxKind == RemuxMuxKind.DeepAnalysis,
+                    ConstantDelayFirst = lang.MuxKind == RemuxMuxKind.DeepAnalysis && lang.ConstantDelayFirst,
                     DestinationFolder = this._project.DestinationFolder,
                     CopyLangChapters = this._project.ChaptersInputId == lang.Id,
                     AudioDelay = lang.AudioDelay,

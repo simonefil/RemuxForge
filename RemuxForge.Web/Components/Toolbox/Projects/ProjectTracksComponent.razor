@@ -45,11 +45,24 @@
         {
             @* Opzioni della conversione: la riduzione a 16 bit vale solo per FLAC e LPCM *@
             <div class="rf-project-detail">
+                @if (Project.Langs.Exists(lang => lang.Id == line.Row.InputId && !lang.Tracks && lang.MuxKind == RemuxMuxKind.DeepAnalysis))
+                {
+                    @* Con la sincronizzazione automatica l'audio della Lang si converte solo negli episodi che lo riscrivono, salvo scelta contraria *@
+                    <span class="rf-project-detail-field">
+                        <RadzenLabel class="rf-project-muted" Text="@AppText.T("web.remux.label.audioScope")" Component="@("Where" + rowId)" />
+                        <RadzenDropDown TValue="bool" Name="@("Where" + rowId)" Data="@(new[] { false, true })" Value="@conversion.AllEpisodes" Disabled="@Disabled"
+                                        class="rf-project-gain" aria-label="@AppText.T("web.remux.label.audioScope")"
+                                        Change="@((object value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, item.PeakNormalize, item.PeakTargetDb, item.FixedGain, item.FixedGainDb, (bool)value)))">
+                            <Template Context="all">@AppText.T((bool)all ? "web.toolbox.project.allEpisodes" : "web.remux.scopeNeeded")</Template>
+                            <ValueTemplate Context="all">@AppText.T((bool)all ? "web.toolbox.project.allEpisodes" : "web.remux.scopeNeeded")</ValueTemplate>
+                        </RadzenDropDown>
+                    </span>
+                }
                 @if (conversion.Format == "flac" || conversion.Format == "lpcm")
                 {
                     <span class="rf-project-detail-field">
                         <RadzenSwitch Name="@("Downsample" + rowId)" Value="@conversion.Downsample24To16" Disabled="@Disabled"
-                                      Change="@((bool value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, value, item.PeakNormalize, item.PeakTargetDb, item.FixedGain, item.FixedGainDb)))" />
+                                      Change="@((bool value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, value, item.PeakNormalize, item.PeakTargetDb, item.FixedGain, item.FixedGainDb, item.AllEpisodes)))" />
                         <RadzenLabel Text="@AppText.T("web.config.toggle.audio24")" Component="@("Downsample" + rowId)" />
                     </span>
                 }
@@ -58,7 +71,7 @@
                     @* Senza gain la voce si chiama come nelle altre scelte del Project *@
                     <RadzenDropDown TValue="string" Name="@("Gain" + rowId)" Data="@RemuxConfigWizardComponent.GainModes" Value="@(conversion.PeakNormalize ? "peak" : conversion.FixedGain ? "fixed" : "none")"
                                     Disabled="@Disabled" class="rf-project-gain" aria-label="@AppText.T("web.config.label.audioGain")"
-                                    Change="@((object value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, (string)value == "peak", item.PeakTargetDb, (string)value == "fixed", item.FixedGainDb)))">
+                                    Change="@((object value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, (string)value == "peak", item.PeakTargetDb, (string)value == "fixed", item.FixedGainDb, item.AllEpisodes)))">
                         <Template Context="gain">@((string)gain == "none" ? AppText.T("web.toolbox.project.none") : RemuxConfigWizardComponent.GainModeLabel((string)gain))</Template>
                         <ValueTemplate Context="gain">@((string)gain == "none" ? AppText.T("web.toolbox.project.none") : RemuxConfigWizardComponent.GainModeLabel((string)gain))</ValueTemplate>
                     </RadzenDropDown>
@@ -68,7 +81,7 @@
                     <span class="rf-project-detail-field">
                         <RadzenLabel class="rf-project-muted" Text="@AppText.T("web.remux.label.peakTarget")" Component="@("Peak" + rowId)" />
                         <RadzenNumeric TValue="double" Name="@("Peak" + rowId)" Value="@conversion.PeakTargetDb" Disabled="@Disabled" class="rf-project-db"
-                                       Change="@((double value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, item.PeakNormalize, value, item.FixedGain, item.FixedGainDb)))" />
+                                       Change="@((double value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, item.PeakNormalize, value, item.FixedGain, item.FixedGainDb, item.AllEpisodes)))" />
                         <span class="rf-project-muted">dB</span>
                     </span>
                 }
@@ -77,7 +90,7 @@
                     <span class="rf-project-detail-field">
                         <RadzenLabel class="rf-project-muted" Text="@AppText.T("web.config.option.fixedGain")" Component="@("Fixed" + rowId)" />
                         <RadzenNumeric TValue="double" Name="@("Fixed" + rowId)" Value="@conversion.FixedGainDb" Disabled="@Disabled" class="rf-project-db"
-                                       Change="@((double value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, item.PeakNormalize, item.PeakTargetDb, item.FixedGain, value)))" />
+                                       Change="@((double value) => ChangeConversion(rowId, item => new AudioConversion(item.Format, item.Downsample24To16, item.PeakNormalize, item.PeakTargetDb, item.FixedGain, value, item.AllEpisodes)))" />
                         <span class="rf-project-muted">dB</span>
                     </span>
                 }
@@ -236,7 +249,7 @@
                                                 string format = value as string;
                                                 AudioConversion current = row.Conversion ?? AudioConversion.FromOptions(new Options());
                                                 row.Conversion = string.IsNullOrEmpty(format) ? null : new AudioConversion(format, current.Downsample24To16 && (format == "flac" || format == "lpcm"),
-                                                    current.PeakNormalize, current.PeakTargetDb, current.FixedGain, current.FixedGainDb);
+                                                    current.PeakNormalize, current.PeakTargetDb, current.FixedGain, current.FixedGainDb, current.AllEpisodes);
                                             });
                                             // Senza conversione le sue opzioni aperte si chiudono
                                             if (value == null)

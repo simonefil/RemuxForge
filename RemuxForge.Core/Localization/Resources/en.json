@@ -4314,6 +4314,7 @@
   "web.toolbox.project.excludedFromInput": "{0}: excluded from {1}",
   "web.toolbox.project.delay": "Delay (ms)",
   "web.toolbox.project.charset": "Encoding",
+  "web.toolbox.project.allEpisodes": "All episodes",
   "web.toolbox.project.langMixed": "{0} contains both video and loose tracks",
   "web.toolbox.project.lang": "Lang {0}",
   "web.toolbox.project.unnamed": "Unnamed Project",

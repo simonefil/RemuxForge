@@ -770,6 +770,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <param name="kind">Tipo di sincronizzazione</param>
         public void SetMuxKind(RemuxMuxKind kind)
         {
+            // La sincronizzazione automatica scelta da un altro tipo parte cercando prima un delay costante
+            if (kind == RemuxMuxKind.DeepAnalysis && this.MuxKind != RemuxMuxKind.DeepAnalysis)
+                this.ConstantDelayFirst = true;
             this.MuxKind = kind;
             IRemuxLangSettings.ResetIncompatibleSynchronization(this, kind != RemuxMuxKind.Simple);
         }
