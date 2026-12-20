@@ -83,6 +83,18 @@
                 }
             </div>
         }
+        else if (line.Row?.Kind == ProjectRowKind.Group && Project.IsTracksLang(line.Row.InputId) && line.Group?.IsTranslatable == true)
+        {
+            @* Codifica dei sottotitoli di testo sfusi *@
+            <div class="rf-project-detail">
+                <span class="rf-project-detail-field">
+                    <RadzenLabel class="rf-project-muted" Text="@AppText.T("web.toolbox.project.charset")" Component="@("Charset" + rowId)" />
+                    <RadzenDropDown TValue="string" Name="@("Charset" + rowId)" Data="@SubtitleCharsets.Choices" TextProperty="Value" ValueProperty="Key" Value="@line.Row.Charset"
+                                    Disabled="@Disabled" class="rf-project-charset" aria-label="@AppText.T("web.toolbox.project.charset")"
+                                    Change="@((object value) => ChangeRow(rowId, row => row.Charset = value as string ?? ExternalSubtitle.DEFAULT_CHARSET))" />
+                </span>
+            </div>
+        }
     </Template>
     <Columns>
         <RadzenDataGridColumn TItem="TrackLine" Width="2rem" TextAlign="TextAlign.Center">
@@ -239,7 +251,7 @@
                 {
                     @TranslateCell(line)
                 }
-                @* Le tracce sfuse non si sincronizzano: entrano col delay della riga e, se sottotitoli di testo, con la loro codifica *@
+                @* Le tracce sfuse non si sincronizzano: entrano col delay della riga; la codifica dei sottotitoli di testo sta nelle opzioni *@
                 @if (line.Row?.Kind == ProjectRowKind.Group && Project.IsTracksLang(line.Row.InputId))
                 {
                     string rowId = line.Row.Id;
@@ -248,22 +260,14 @@
                         <RadzenNumeric TValue="int" Name="@("Delay" + rowId)" Value="@line.Row.Delay" Disabled="@Disabled" ShowUpDown="false" class="rf-project-delay"
                                        Change="@((int value) => ChangeRow(rowId, row => row.Delay = value))" />
                     </span>
-                    @if (line.Group?.IsTranslatable == true)
-                    {
-                        <span class="rf-project-proc">
-                            <RadzenLabel class="rf-project-proc-label" Text="@AppText.T("web.toolbox.project.charset")" Component="@("Charset" + rowId)" />
-                            <RadzenDropDown TValue="string" Name="@("Charset" + rowId)" Data="@SubtitleCharsets.Choices" TextProperty="Value" ValueProperty="Key" Value="@line.Row.Charset"
-                                            Disabled="@Disabled" class="rf-project-charset" aria-label="@AppText.T("web.toolbox.project.charset")"
-                                            Change="@((object value) => ChangeRow(rowId, row => row.Charset = value as string ?? ExternalSubtitle.DEFAULT_CHARSET))" />
-                        </span>
-                    }
                 }
             </Template>
         </RadzenDataGridColumn>
         <RadzenDataGridColumn TItem="TrackLine" Width="12rem" TextAlign="TextAlign.Right" CssClass="rf-project-actions">
             <Template Context="line">
-                @* Le opzioni della conversione aprono il dettaglio della riga *@
-                @if (line.Group?.Group.Type == "audio" && line.Row.Conversion != null)
+                @* Le opzioni della conversione e la codifica dei sottotitoli sfusi aprono il dettaglio della riga *@
+                @if ((line.Group?.Group.Type == "audio" && line.Row.Conversion != null)
+                     || (line.Row?.Kind == ProjectRowKind.Group && Project.IsTracksLang(line.Row.InputId) && line.Group?.IsTranslatable == true))
                 {
                     bool open = _grid?.IsRowExpanded(line) == true;
                     <RadzenButton Text="@AppText.T("web.toolbox.project.options")" Icon="@(open ? "expand_less" : "expand_more")" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
@@ -368,7 +372,7 @@
     #region Variabili di classe
 
     /// <summary>
-    /// Tabella delle tracce del file, per le opzioni dell'audio convertito
+    /// Tabella delle tracce del file, per le opzioni dell'audio convertito e dei sottotitoli sfusi
     /// </summary>
     private RadzenDataGrid<TrackLine> _grid;
 
@@ -455,7 +459,7 @@
     private void RenderRow(RowRenderEventArgs<TrackLine> args)
     {
         ProjectResultRow row = args.Data.Row;
-        args.Expandable = row?.Conversion != null;
+        args.Expandable = row?.Conversion != null || (row?.Kind == ProjectRowKind.Group && Project.IsTracksLang(row.InputId) && args.Data.Group?.IsTranslatable == true);
         if (row == null)
             args.Attributes["class"] = "rz-data-row rf-project-chapters-row";
         if (Disabled || row == null || row.Kind == ProjectRowKind.Video)
