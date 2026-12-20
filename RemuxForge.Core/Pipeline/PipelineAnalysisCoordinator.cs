@@ -185,17 +185,16 @@ namespace RemuxForge.Core.Pipeline
                 this.MediaReady?.Invoke(record, run.LangInfo, cancellationToken);
 
             // Applica la correzione manuale quando non è attiva la deep analysis
-            if (run.SourceInfo != null && run.LangInfo != null && !this._opts.DeepAnalysis && run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL && this.ApplyManualSpeed(run, false))
+            if (run.SourceInfo != null && run.LangInfo != null && !this._opts.DeepAnalysis && run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL && this.ApplyManualSpeed(run))
             {
                 return;
             }
 
-            // Prima dell'analisi del montaggio cerca un delay costante: con la velocità manuale lo misura e lo verifica la correzione
-            // della velocità, altrimenti FrameSync. Un esito non conclusivo passa all'analisi del montaggio
+            // Prima dell'analisi del montaggio FrameSync cerca un delay costante, con la velocità manuale applicata ai checkpoint.
+            // Un esito non conclusivo passa all'analisi del montaggio
             if (this._opts.DeepAnalysis && this._opts.ConstantDelayFirst && run.SourceInfo != null && run.LangInfo != null)
             {
-                bool finalized = run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? this.ApplyManualSpeed(run, true) : this.RunFrameSync(run);
-                if (finalized)
+                if (this.RunFrameSync(run))
                 {
                     return;
                 }
@@ -205,7 +204,7 @@ namespace RemuxForge.Core.Pipeline
             }
 
             // Avvia la modalità avanzata per gestire file con edit temporali diversi
-            if (!run.SpeedCorrectionActive && !record.ConstantDelayResolved && this._opts.DeepAnalysis && this.RunDeepAnalysis(run))
+            if (!record.ConstantDelayResolved && this._opts.DeepAnalysis && this.RunDeepAnalysis(run))
             {
                 return;
             }
@@ -319,11 +318,9 @@ namespace RemuxForge.Core.Pipeline
         /// <summary>
         /// Correzione di velocità con il fattore manuale: delay misurato e verificato con lo stretch applicato
         /// </summary>
-        /// <param name="run">Analisi in corso con i Matroska aperti; riceve offset e correzione attiva</param>
-        /// <param name="constantDelaySearch">True quando è la ricerca del delay costante prima dell'analisi del montaggio: una verifica
-        /// fallita lascia proseguire l'analisi invece di chiudere il record in errore</param>
+        /// <param name="run">Analisi in corso con i Matroska aperti; riceve l'offset</param>
         /// <returns>True se il record è stato finalizzato in errore</returns>
-        private bool ApplyManualSpeed(AnalysisRun run, bool constantDelaySearch)
+        private bool ApplyManualSpeed(AnalysisRun run)
         {
             FileProcessingRecord record = run.Record;
             ConsoleHelper.Write(LogSection.Speed, LogLevel.Phase, AppText.F("speed.pipeline.manualStart", this._opts.ManualStretchFactor));
@@ -347,13 +344,6 @@ namespace RemuxForge.Core.Pipeline
             bool speedOk = speedService.FindDelayAndVerifyManual(run.Media.Source.Path, run.Media.Lang.Path, this._opts.ManualStretchFactor);
             record.SpeedCorrectionTimeMs = speedService.ExecutionTimeMs;
 
-            if (!speedOk && constantDelaySearch)
-            {
-                ConsoleHelper.Write(LogSection.Speed, LogLevel.Warning, AppText.F("framesync.pipeline.constantDelayNotFound", speedService.GetDetailSummary()));
-                ConsoleHelper.Progress(LogSection.Speed, 90, AppText.T("speed.pipeline.progressNotApplied"));
-                return false;
-            }
-
             if (!speedOk)
             {
                 string speedFailure = AppText.F("speed.pipeline.manualFailed", speedService.GetDetailSummary());
@@ -364,15 +354,9 @@ namespace RemuxForge.Core.Pipeline
             run.SyncOffset = speedService.SyncDelayMs;
             record.StretchFactor = speedService.StretchFactor;
             record.SpeedCorrectionApplied = true;
-            run.SpeedCorrectionActive = true;
 
             ConsoleHelper.Write(LogSection.Speed, LogLevel.Success, AppText.F("speed.pipeline.manualCompleted", speedService.InitialDelayMs, speedService.SyncDelayMs, speedService.StretchFactor, speedService.ExecutionTimeMs));
             ConsoleHelper.Write(LogSection.Speed, LogLevel.Debug, AppText.F("speed.pipeline.verification", speedService.GetDetailSummary()));
-            if (constantDelaySearch)
-            {
-                record.ConstantDelayResolved = true;
-                ConsoleHelper.Write(LogSection.Speed, LogLevel.Success, AppText.T("framesync.pipeline.constantDelayFound"));
-            }
             ConsoleHelper.Progress(LogSection.Speed, 90, AppText.T("speed.pipeline.progressCompleted"));
             return false;
         }
@@ -487,9 +471,9 @@ namespace RemuxForge.Core.Pipeline
         }
 
         /// <summary>
-        /// Ricerca del delay costante con FrameSync prima dell'analisi del montaggio: offset raffinato sui fotogrammi, accettato solo con
-        /// abbastanza punti e confidenza. Un esito non conclusivo lascia proseguire l'analisi, solo un errore operativo chiude il record
-        /// in errore
+        /// Ricerca del delay costante con FrameSync prima dell'analisi del montaggio: offset raffinato sui fotogrammi, con lo stretch
+        /// della velocità manuale, accettato solo con abbastanza punti e confidenza. Un esito non conclusivo lascia proseguire l'analisi,
+        /// solo un errore operativo chiude il record in errore
         /// </summary>
         /// <param name="run">Analisi in corso con i Matroska aperti; riceve l'offset accettato</param>
         /// <returns>True se il record è stato finalizzato in errore</returns>
@@ -499,7 +483,8 @@ namespace RemuxForge.Core.Pipeline
             ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Phase, AppText.T("framesync.pipeline.start"));
             ConsoleHelper.Progress(LogSection.FrameSync, 10, AppText.T("framesync.pipeline.progressSetup"));
 
-            int frameSyncOffset = this._frameSyncService.RefineOffset(run.Media.Source.Path, run.Media.Lang.Path, "");
+            string manualStretchFactor = run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? this._opts.ManualStretchFactor : "";
+            int frameSyncOffset = this._frameSyncService.RefineOffset(run.Media.Source.Path, run.Media.Lang.Path, manualStretchFactor);
             record.FrameSyncTimeMs = this._frameSyncService.FrameSyncTimeMs;
             record.FrameSyncResult = this._frameSyncService.LastResult;
 
@@ -562,6 +547,12 @@ namespace RemuxForge.Core.Pipeline
                     }
                 }
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Debug, AppText.F("framesync.pipeline.detail", this._frameSyncService.GetDetailSummary()));
+                if (manualStretchFactor.Length > 0)
+                {
+                    SpeedCorrectionService.TryParseStretchFactor(manualStretchFactor, out _, out string normalizedStretchFactor);
+                    record.StretchFactor = normalizedStretchFactor;
+                    record.SpeedCorrectionApplied = true;
+                }
                 record.ConstantDelayResolved = true;
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Success, AppText.T("framesync.pipeline.constantDelayFound"));
                 ConsoleHelper.Progress(LogSection.FrameSync, 88, AppText.T("framesync.pipeline.completed"));
@@ -763,11 +754,6 @@ namespace RemuxForge.Core.Pipeline
             /// Offset di sincronizzazione trovato dall'analisi
             /// </summary>
             public int SyncOffset { get; set; }
-
-            /// <summary>
-            /// Vero quando la correzione manuale della velocità ha già fissato l'offset
-            /// </summary>
-            public bool SpeedCorrectionActive { get; set; }
         }
 
         #endregion
