@@ -1,6 +1,5 @@
 using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Infrastructure;
-using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media.Mkv;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Pipeline;
@@ -63,7 +62,7 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// <param name="expected">File atteso dell'episodio</param>
         /// <param name="cancellationToken">Stop dell'utente: il file non prende il nome finale</param>
         /// <returns>Errore, vuoto se il file è scritto</returns>
-        public string Assemble(ProjectElement element, ProjectExpectedFile expected, CancellationToken cancellationToken)
+        public ProjectReason Assemble(ProjectElement element, ProjectExpectedFile expected, CancellationToken cancellationToken)
         {
             bool reencode;
             string profileName;
@@ -74,10 +73,10 @@ namespace RemuxForge.Core.Toolbox.Projects
                 reencode = this._project.Reencode;
                 profileName = this._project.EncodingProfileName;
                 if (reencode && AppSettingsService.Instance.GetProfile(profileName) == null)
-                    return AppText.F("toolbox.project.profileMissing", profileName);
+                    return ProjectReason.Of("toolbox.project.profileMissing", profileName);
                 string input = new[] { element.SourcePath }.Concat(element.Matches.Select(match => match.LangPath)).FirstOrDefault(path => PathIdentity.IsSame(path, expected.Path));
                 if (input != null)
-                    return AppText.F("toolbox.project.outputIsInput", Path.GetFileName(input));
+                    return ProjectReason.Of("toolbox.project.outputIsInput", Path.GetFileName(input));
 
                 foreach (ProjectExpectedTrack track in expected.Tracks)
                 {
@@ -97,7 +96,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                         // Un audio sfuso convertito ha il suo pezzo; le altre tracce sfuse entrano dal loro file
                         string file = element.MatchOf(row.InputId)?.LangPath ?? "";
                         if (file.Length == 0)
-                            return AppText.F("toolbox.project.trackMissing", track.Kind + " " + track.Language, this._project.InputLabel(row.InputId));
+                            return ProjectReason.Of("toolbox.project.trackMissing", track.Kind + " " + track.Language, this._project.InputLabel(row.InputId));
                         piece = element.Pieces.Find(item => item.Kind == ProjectPieceKind.SourceAudio && item.RowId == row.Id &&
                             Path.GetFileNameWithoutExtension(item.Path) == row.Id + "-t" + track.Track.Id);
                         // Un sottotitolo sfuso di testo entra come nel Remux: si legge nella codifica della riga, altrimenti si ferma col motivo
@@ -116,7 +115,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     {
                         piece = element.Pieces.Find(item => item.Kind == ProjectPieceKind.Translated && item.RowId == row.Id);
                         if (piece == null)
-                            return AppText.F("toolbox.project.trackMissing", track.Kind + " " + row.Language, this._project.InputLabel(row.InputId));
+                            return ProjectReason.Of("toolbox.project.trackMissing", track.Kind + " " + row.Language, this._project.InputLabel(row.InputId));
                         ExternalSubtitle subtitle = new ExternalSubtitle
                         {
                             FilePath = piece.Path,
@@ -132,7 +131,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                         int index = piece == null ? -1 : row.Kind == ProjectRowKind.Translation ? piece.Tracks.FindIndex(item => item.RowId == row.Id) :
                             piece.Tracks.FindIndex(item => item.RowId.Length == 0 && item.TrackId == track.Track.Id);
                         if (index < 0)
-                            return AppText.F("toolbox.project.trackMissing", track.Kind + " " + track.Language,
+                            return ProjectReason.Of("toolbox.project.trackMissing", track.Kind + " " + track.Language,
                                 this._project.InputLabel(row.InputId));
                         placed.Add((track, piece.Path, index, "", 0));
                     }
@@ -158,7 +157,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 MkvToolsService mkvService = new MkvToolsService(options.MkvMergePath);
                 MkvFileInfo sourceInfo = mkvService.GetFileInfo(media.SourcePath);
                 if (sourceInfo == null)
-                    return AppText.T("remux.pipeline.sourceTracksReadFailed");
+                    return ProjectReason.Of("remux.pipeline.sourceTracksReadFailed");
                 cancellationToken.ThrowIfCancellationRequested();
 
                 using StagedOutputFile output = new StagedOutputFile(expected.Path);
@@ -211,26 +210,26 @@ namespace RemuxForge.Core.Toolbox.Projects
                 record.MergeCommand = mkvService.FormatMergeCommand(arguments);
                 outputManager.RunMergeAndRecord(record, arguments, options, mkvService);
                 if (record.Status != FileStatus.Done)
-                    return record.ErrorMessage ?? "";
+                    return ProjectReason.OfError(record);
                 MkvFileInfo written = mkvService.GetFileInfo(output.TempPath);
                 if (written == null || written.Tracks.Count != placed.Count)
-                    return AppText.T("toolbox.project.assemblyMismatch");
+                    return ProjectReason.Of("toolbox.project.assemblyMismatch");
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (reencode)
                 {
                     string ffmpegPath = new ToolPathResolverService(AppSettingsService.Instance.ConfigFolder).ResolveFfmpegPath(true, true);
                     if (string.IsNullOrEmpty(ffmpegPath))
-                        return AppText.T("toolbox.project.ffmpegUnavailable");
+                        return ProjectReason.Of("toolbox.project.ffmpegUnavailable");
                     options.EncodingProfileName = profileName;
                     outputManager.RunEncodingAndRecord(record, output.TempPath, options, ffmpegPath, null);
                     if (record.Status != FileStatus.Done)
-                        return record.ErrorMessage ?? "";
+                        return ProjectReason.OfError(record);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
 
                 outputManager.PublishOutput(record, output, expected.Path, options);
-                return "";
+                return ProjectReason.None;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {

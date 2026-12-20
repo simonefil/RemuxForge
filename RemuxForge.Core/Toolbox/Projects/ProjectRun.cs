@@ -1866,7 +1866,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 // Lo skip con un codice e l'errore da una risorsa di testo restano risorse, mostrate nella lingua del momento
                 ProjectReason skip = record.SkippedByTrackSelection ? ProjectReason.Of("remuxConfiguration.noLangSelected") :
                     !string.IsNullOrEmpty(record.SkipCode) ? ProjectReason.Of(record.SkipCode) : record.SkipReason ?? "";
-                ProjectReason failure = record.ErrorKey.Length > 0 ? new ProjectReason(record.ErrorKey, record.ErrorArgs, "") : record.ErrorMessage ?? "";
+                ProjectReason failure = ProjectReason.OfError(record);
                 (ProjectStepStatus status, ProjectReason reason) = record.Status switch
                 {
                     FileStatus.Analyzed => (ProjectStepStatus.Analyzed, ProjectReason.None),
@@ -1966,8 +1966,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                 if (cancellationToken.IsCancellationRequested)
                     element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Pending, "");
                 else if (!written)
-                    element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Error,
-                        record.ErrorKey.Length > 0 ? new ProjectReason(record.ErrorKey, record.ErrorArgs, "") : record.ErrorMessage ?? "");
+                    element.SetState(ProjectStepKind.Pieces, lang.Id, ProjectStepStatus.Error, ProjectReason.OfError(record));
                 else
                 {
                     // Un sottotitolo esterno ha l'ID negativo del record: -(i+1) per l'i-esimo tradotto
@@ -2062,8 +2061,9 @@ namespace RemuxForge.Core.Toolbox.Projects
                             request.SourceConversions[sourceTrack.Id] = row.Conversion;
                         }
                         AudioProcessingResult result = new AudioProcessingService(ffmpegPath, folder, mkvService).Process(request);
+                        // Un errore scritto anche nel record ne porta la risorsa di testo
                         if (!result.Success)
-                            error = result.ErrorMessage ?? "";
+                            error = result.ErrorMessage == record.ErrorMessage ? ProjectReason.OfError(record) : result.ErrorMessage ?? "";
                         else
                         {
                             foreach ((ProjectResultRow row, TrackInfo track) in tracks)

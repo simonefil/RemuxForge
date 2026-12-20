@@ -1,4 +1,5 @@
 using RemuxForge.Core.Localization;
+using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -49,6 +50,16 @@ namespace RemuxForge.Core.Toolbox.Projects
         public static ProjectReason Of(string key, params object[] args)
         {
             return new ProjectReason(key, args.Select(arg => Convert.ToString(arg, CultureInfo.InvariantCulture) ?? "").ToList(), "");
+        }
+
+        /// <summary>
+        /// Reason from the error of a pipeline record: its text resource when it has one, otherwise its message
+        /// </summary>
+        /// <param name="record">Record in error</param>
+        /// <returns>Reason</returns>
+        public static ProjectReason OfError(FileProcessingRecord record)
+        {
+            return record.ErrorKey.Length > 0 ? new ProjectReason(record.ErrorKey, record.ErrorArgs, "") : record.ErrorMessage ?? "";
         }
 
         /// <summary>

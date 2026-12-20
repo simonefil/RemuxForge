@@ -525,12 +525,12 @@ namespace RemuxForge.Core.Models
         /// Risorsa di testo del messaggio di errore, vuota per un messaggio di uno strumento o di un'eccezione: chi mostra l'errore più
         /// tardi la traduce nella lingua del momento
         /// </summary>
-        public string ErrorKey { get; private set; }
+        public string ErrorKey { get; private set; } = "";
 
         /// <summary>
         /// Argomenti della risorsa del messaggio di errore
         /// </summary>
-        public List<string> ErrorArgs { get; private set; }
+        public List<string> ErrorArgs { get; private set; } = new List<string>();
 
         /// <summary>
         /// Indica che l'errore corrente l'ha messo l'anteprima del comando su un record analizzato
