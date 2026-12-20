@@ -453,14 +453,6 @@ namespace RemuxForge.Cli
                     ConsoleHelper.Write(LogSection.Config, LogLevel.Notice, AppText.F("cli.config.manualOffsetDeep", Utils.FormatDelay(opts.AudioDelay), Utils.FormatDelay(opts.SubtitleDelay)));
                 }
             }
-            else if (opts.FrameSync)
-            {
-                ConsoleHelper.Write(LogSection.Config, LogLevel.Success, AppText.T("cli.config.frameSyncActive"));
-                if (opts.AudioDelay != 0 || opts.SubtitleDelay != 0)
-                {
-                    ConsoleHelper.Write(LogSection.Config, LogLevel.Notice, AppText.F("cli.config.manualOffsetFrameSync", Utils.FormatDelay(opts.AudioDelay), Utils.FormatDelay(opts.SubtitleDelay)));
-                }
-            }
             else
             {
                 ConsoleHelper.Write(LogSection.Config, LogLevel.Text, AppText.F("cli.config.audioDelay", Utils.FormatDelay(opts.AudioDelay)));

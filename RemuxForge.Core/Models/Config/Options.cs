@@ -1,5 +1,6 @@
 using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Localization;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -178,6 +179,13 @@ namespace RemuxForge.Core.Models
                 {
                     options.ErrorMessage = AppText.F("options.unknownParameter", key);
                 }
+            }
+
+            // Con la ricerca del delay costante l'audio scelto con --audio-format si elabora solo dove serve, salvo uno scope esplicito
+            if (options.DeepAnalysis && options.ConstantDelayFirst && options.AudioProcessingScope == "all" &&
+                !Array.Exists(args, arg => NormalizeKey(arg) == "audio-scope"))
+            {
+                options.AudioProcessingScope = AUDIO_SCOPE_NEEDED;
             }
 
             return options;
@@ -447,12 +455,7 @@ namespace RemuxForge.Core.Models
             double fixedGainDb;
             double sourceFillGainDb;
 
-            if (key == "fs" || key == "framesync")
-            {
-                options.FrameSync = true;
-                i++;
-            }
-            else if (key == "framesync-diagnostics")
+            if (key == "framesync-diagnostics")
             {
                 options.FrameSyncDiagnostics = true;
                 i++;
