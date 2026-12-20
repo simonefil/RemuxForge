@@ -759,7 +759,7 @@ namespace RemuxForge.Core.Configuration
 
         /// <summary>
         /// I preset Remux salvati con FrameSync (tipo 1) diventano sincronizzazione automatica: il campo della ricerca del delay costante
-        /// manca e resta acceso
+        /// manca e resta acceso; senza elaborazione audio prendono «Solo dove serve» in FLAC, che la sincronizzazione automatica richiede
         /// </summary>
         private void MigrateFrameSyncPresets()
         {
@@ -769,7 +769,15 @@ namespace RemuxForge.Core.Configuration
             foreach (RemuxPreset preset in this._model.RemuxPresets)
             {
                 if (preset != null && (int)preset.MuxKind == 1)
+                {
                     preset.MuxKind = RemuxMuxKind.DeepAnalysis;
+                    if (string.IsNullOrEmpty(preset.AudioProcessingScope) || preset.AudioProcessingScope == "disabled")
+                    {
+                        preset.AudioProcessingScope = Options.AUDIO_SCOPE_NEEDED;
+                        if (string.IsNullOrEmpty(preset.AudioFormat))
+                            preset.AudioFormat = "flac";
+                    }
+                }
             }
         }
 
