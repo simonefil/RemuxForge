@@ -1,0 +1,33 @@
+# Stage 1: Build
+FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute AS build
+ARG VERSION=1.0.0
+WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends glslc spirv-tools \
+    && rm -rf /var/lib/apt/lists/*
+COPY RemuxForge.Core/ ./RemuxForge.Core/
+COPY RemuxForge.Vulkan/ ./RemuxForge.Vulkan/
+COPY RemuxForge.Vulkan.ShaderManifestTool/ ./RemuxForge.Vulkan.ShaderManifestTool/
+COPY RemuxForge.Cli/ ./RemuxForge.Cli/
+RUN dotnet publish RemuxForge.Cli/RemuxForge.Cli.csproj -c Release -r linux-x64 --self-contained false \
+    -p:PublishSingleFile=false -p:Version=${VERSION} -o /app
+
+# Stage 2: Runtime
+FROM mcr.microsoft.com/dotnet/runtime:10.0-resolute
+WORKDIR /app
+ENV LANG=C.UTF-8
+ARG FFMPEG_RELEASE_BRANCH=9.1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    mkvtoolnix mediainfo curl xz-utils \
+    libvulkan1 mesa-vulkan-drivers \
+    libva2 libva-drm2 intel-media-va-driver-non-free \
+    && curl -L -o /tmp/ffmpeg.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n${FFMPEG_RELEASE_BRANCH}-latest-linux64-gpl-${FFMPEG_RELEASE_BRANCH}.tar.xz \
+    && tar -xf /tmp/ffmpeg.tar.xz -C /tmp \
+    && cp /tmp/ffmpeg-n${FFMPEG_RELEASE_BRANCH}-latest-linux64-gpl-${FFMPEG_RELEASE_BRANCH}/bin/ffmpeg /usr/local/bin/ \
+    && cp /tmp/ffmpeg-n${FFMPEG_RELEASE_BRANCH}-latest-linux64-gpl-${FFMPEG_RELEASE_BRANCH}/bin/ffprobe /usr/local/bin/ \
+    && rm -rf /tmp/ffmpeg* \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /app .
+ENV REMUXFORGE_DATA_DIR=/data
+# The CLI cleans staging and temp files on SIGINT (Ctrl+C): docker stop must send it instead of SIGTERM
+STOPSIGNAL SIGINT
+ENTRYPOINT ["dotnet", "/app/RemuxForge.Cli.dll"]
