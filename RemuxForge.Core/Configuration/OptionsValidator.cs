@@ -234,6 +234,11 @@ namespace RemuxForge.Core.Configuration
                 return;
             }
 
+            if (options.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL && !options.DeepAnalysis)
+            {
+                result.AddError(AppText.T("validation.speedManualNeedsDeep"), nameof(Options.SpeedCorrectionMode), "Synchronization");
+            }
+
             if (options.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL)
             {
                 // In manuale lo stretch deve essere esplicito: non si tenta inferenza automatica su VFR

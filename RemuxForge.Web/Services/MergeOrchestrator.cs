@@ -1384,7 +1384,6 @@ namespace RemuxForge.Web.Services
             result.FrameSyncResult = record.FrameSyncResult;
             result.MergeTimeMs = record.MergeTimeMs;
             result.Success = record.Success;
-            result.SpeedCorrectionTimeMs = record.SpeedCorrectionTimeMs;
             result.StretchFactor = record.StretchFactor;
             result.SpeedCorrectionApplied = record.SpeedCorrectionApplied;
             result.SkipReason = record.SkipReason;

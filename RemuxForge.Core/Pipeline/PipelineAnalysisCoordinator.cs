@@ -158,9 +158,8 @@ namespace RemuxForge.Core.Pipeline
                 return;
             }
 
-            bool comparesFrames = this._opts.DeepAnalysis;
-            bool readsVideo = run.SourceInfo != null && run.LangInfo != null && (comparesFrames || run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL);
-            if (readsVideo && comparesFrames && this.RejectInterlacedVideo(run))
+            bool readsVideo = run.SourceInfo != null && run.LangInfo != null && this._opts.DeepAnalysis;
+            if (readsVideo && this.RejectInterlacedVideo(run))
             {
                 return;
             }
@@ -183,12 +182,6 @@ namespace RemuxForge.Core.Pipeline
 
             if (run.SourceInfo != null && run.LangInfo != null)
                 this.MediaReady?.Invoke(record, run.LangInfo, cancellationToken);
-
-            // Applica la correzione manuale quando non è attiva la deep analysis
-            if (run.SourceInfo != null && run.LangInfo != null && !this._opts.DeepAnalysis && run.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL && this.ApplyManualSpeed(run))
-            {
-                return;
-            }
 
             // Prima dell'analisi del montaggio FrameSync cerca un delay costante, con la velocità manuale applicata ai checkpoint.
             // Un esito non conclusivo passa all'analisi del montaggio
@@ -312,52 +305,6 @@ namespace RemuxForge.Core.Pipeline
                 }
             }
 
-            return false;
-        }
-
-        /// <summary>
-        /// Correzione di velocità con il fattore manuale: delay misurato e verificato con lo stretch applicato
-        /// </summary>
-        /// <param name="run">Analisi in corso con i Matroska aperti; riceve l'offset</param>
-        /// <returns>True se il record è stato finalizzato in errore</returns>
-        private bool ApplyManualSpeed(AnalysisRun run)
-        {
-            FileProcessingRecord record = run.Record;
-            ConsoleHelper.Write(LogSection.Speed, LogLevel.Phase, AppText.F("speed.pipeline.manualStart", this._opts.ManualStretchFactor));
-            ConsoleHelper.Progress(LogSection.Speed, 10, AppText.T("speed.pipeline.progressSetup"));
-
-            string ffmpegPath = this.ResolveFfmpegForSpeed();
-            if (string.IsNullOrEmpty(ffmpegPath))
-            {
-                string ffmpegUnavailable = AppText.T("speed.pipeline.ffmpegUnavailable");
-                ConsoleHelper.Write(LogSection.Speed, LogLevel.Error, ffmpegUnavailable);
-                ConsoleHelper.Progress(LogSection.Speed, 90, AppText.T("speed.pipeline.progressNotApplied"));
-                return this.FailAndFinalizeRecord(record, item => item.SetError("speed.pipeline.ffmpegUnavailable"), true);
-            }
-
-            ConsoleHelper.Progress(LogSection.Speed, 14, AppText.T("speed.pipeline.progressFfmpeg"));
-            this._ffmpegPath = ffmpegPath;
-
-            SpeedCorrectionService speedService = new SpeedCorrectionService(ffmpegPath);
-            speedService.SetAnalysisCrop(this._opts.AnalysisCropSourcePx, this._opts.AnalysisCropLanguagePx);
-            ConsoleHelper.Progress(LogSection.Speed, 20, AppText.T("speed.pipeline.progressStretch"));
-            bool speedOk = speedService.FindDelayAndVerifyManual(run.Media.Source.Path, run.Media.Lang.Path, this._opts.ManualStretchFactor);
-            record.SpeedCorrectionTimeMs = speedService.ExecutionTimeMs;
-
-            if (!speedOk)
-            {
-                string speedFailure = AppText.F("speed.pipeline.manualFailed", speedService.GetDetailSummary());
-                ConsoleHelper.Write(LogSection.Speed, LogLevel.Error, speedFailure);
-                return this.FailAndFinalizeRecord(record, item => item.SetError("speed.pipeline.manualFailed", speedService.GetDetailSummary()), true);
-            }
-
-            run.SyncOffset = speedService.SyncDelayMs;
-            record.StretchFactor = speedService.StretchFactor;
-            record.SpeedCorrectionApplied = true;
-
-            ConsoleHelper.Write(LogSection.Speed, LogLevel.Success, AppText.F("speed.pipeline.manualCompleted", speedService.InitialDelayMs, speedService.SyncDelayMs, speedService.StretchFactor, speedService.ExecutionTimeMs));
-            ConsoleHelper.Write(LogSection.Speed, LogLevel.Debug, AppText.F("speed.pipeline.verification", speedService.GetDetailSummary()));
-            ConsoleHelper.Progress(LogSection.Speed, 90, AppText.T("speed.pipeline.progressCompleted"));
             return false;
         }
 

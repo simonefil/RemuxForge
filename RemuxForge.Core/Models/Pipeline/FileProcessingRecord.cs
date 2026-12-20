@@ -53,7 +53,6 @@ namespace RemuxForge.Core.Models
             this.SubDelayApplied = 0;
             this.FrameSyncTimeMs = 0;
             this.MergeTimeMs = 0;
-            this.SpeedCorrectionTimeMs = 0;
             this.StretchFactor = "";
             this.SpeedCorrectionApplied = false;
             this.Success = false;
@@ -114,7 +113,6 @@ namespace RemuxForge.Core.Models
             this.FrameSyncTimeMs = 0;
             this.FrameSyncResult = null;
             this.MergeTimeMs = 0;
-            this.SpeedCorrectionTimeMs = 0;
             this.StretchFactor = "";
             this.SpeedCorrectionApplied = false;
             this.Success = false;
@@ -448,11 +446,6 @@ namespace RemuxForge.Core.Models
         /// Indica se l'elaborazione è stata completata con successo
         /// </summary>
         public bool Success { get; set; }
-
-        /// <summary>
-        /// Tempo di esecuzione correzione velocità in millisecondi
-        /// </summary>
-        public long SpeedCorrectionTimeMs { get; set; }
 
         /// <summary>
         /// Fattore di stretch applicato, vuoto se nessuna correzione

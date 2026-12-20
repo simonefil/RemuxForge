@@ -590,8 +590,8 @@ namespace RemuxForge.Cli
 
                 // Tabella 3: Result Files
                 ConsoleHelper.Write(LogSection.Report, LogLevel.Info, AppText.T("cli.report.resultFiles"));
-                ConsoleHelper.Write(LogSection.Report, LogLevel.Text, "  " + Utils.PadRight(AppText.T("cli.report.episode"), 12) + Utils.PadRight(AppText.T("cli.report.audio"), 15) + Utils.PadRight(AppText.T("cli.report.subtitles"), 15) + Utils.PadRight(AppText.T("cli.report.size"), 10) + Utils.PadRight(AppText.T("cli.report.delay"), 12) + Utils.PadRight(AppText.T("cli.report.frameSync"), 10) + Utils.PadRight(AppText.T("cli.report.frameSyncConfidence"), 8) + Utils.PadRight(AppText.T("cli.report.deep"), 10) + Utils.PadRight(AppText.T("cli.report.speed"), 10) + Utils.PadRight(AppText.T("cli.report.merge"), 10));
-                ConsoleHelper.Write(LogSection.Report, LogLevel.Debug, "  " + new string('-', 112));
+                ConsoleHelper.Write(LogSection.Report, LogLevel.Text, "  " + Utils.PadRight(AppText.T("cli.report.episode"), 12) + Utils.PadRight(AppText.T("cli.report.audio"), 15) + Utils.PadRight(AppText.T("cli.report.subtitles"), 15) + Utils.PadRight(AppText.T("cli.report.size"), 10) + Utils.PadRight(AppText.T("cli.report.delay"), 12) + Utils.PadRight(AppText.T("cli.report.frameSync"), 10) + Utils.PadRight(AppText.T("cli.report.frameSyncConfidence"), 8) + Utils.PadRight(AppText.T("cli.report.deep"), 10) + Utils.PadRight(AppText.T("cli.report.merge"), 10));
+                ConsoleHelper.Write(LogSection.Report, LogLevel.Debug, "  " + new string('-', 102));
 
                 for (int i = 0; i < validRecords.Count; i++)
                 {
@@ -601,10 +601,9 @@ namespace RemuxForge.Cli
                     string frameSyncStr = r.FrameSyncTimeMs > 0 ? r.FrameSyncTimeMs + "ms" : "-";
                     string frameSyncConfidenceStr = r.FrameSyncResult != null ? r.FrameSyncResult.Confidence.ToString("P0", System.Globalization.CultureInfo.InvariantCulture) : "-";
                     string deepStr = r.DeepAnalysisApplied && r.DeepAnalysisMap != null ? AppText.Count("cli.report.deepOps", r.DeepAnalysisMap.Operations.Count) : "-";
-                    string speedStr = r.SpeedCorrectionTimeMs > 0 ? r.SpeedCorrectionTimeMs + "ms" : "-";
                     string mergeStr = r.MergeTimeMs > 0 ? r.MergeTimeMs + "ms" : (isDryRun ? AppText.T("cli.na") : "-");
 
-                    string line = "  " + Utils.PadRight(r.EpisodeId, 12) + Utils.PadRight(Utils.FormatLangs(r.ResultAudioLangs), 15) + Utils.PadRight(Utils.FormatLangs(r.ResultSubLangs), 15) + Utils.PadRight(sizeStr, 10) + Utils.PadRight(delayStr, 12) + Utils.PadRight(frameSyncStr, 10) + Utils.PadRight(frameSyncConfidenceStr, 8) + Utils.PadRight(deepStr, 10) + Utils.PadRight(speedStr, 10) + Utils.PadRight(mergeStr, 10);
+                    string line = "  " + Utils.PadRight(r.EpisodeId, 12) + Utils.PadRight(Utils.FormatLangs(r.ResultAudioLangs), 15) + Utils.PadRight(Utils.FormatLangs(r.ResultSubLangs), 15) + Utils.PadRight(sizeStr, 10) + Utils.PadRight(delayStr, 12) + Utils.PadRight(frameSyncStr, 10) + Utils.PadRight(frameSyncConfidenceStr, 8) + Utils.PadRight(deepStr, 10) + Utils.PadRight(mergeStr, 10);
                     ConsoleHelper.Write(LogSection.Report, LogLevel.Text, line);
                 }
 

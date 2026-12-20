@@ -547,11 +547,9 @@ namespace RemuxForge.Web.Services
         /// </summary>
         private void AppendProcessingTimes(StringBuilder sb, FileProcessingRecord record)
         {
-            if (record.SpeedCorrectionTimeMs > 0 || record.FrameSyncTimeMs > 0 || record.DeepAnalysisTimeMs > 0 || record.MergeTimeMs > 0)
+            if (record.FrameSyncTimeMs > 0 || record.DeepAnalysisTimeMs > 0 || record.MergeTimeMs > 0)
             {
                 sb.Append('\n').Append(AppText.T("web.detail.processingTimes")).Append('\n');
-                if (record.SpeedCorrectionTimeMs > 0)
-                    sb.Append(AppText.F("web.detail.speedTime", record.SpeedCorrectionTimeMs)).Append('\n');
                 if (record.FrameSyncTimeMs > 0)
                     sb.Append("  Frame-sync: ").Append(record.FrameSyncTimeMs).Append(" ms\n");
                 if (record.DeepAnalysisTimeMs > 0)

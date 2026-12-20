@@ -40,7 +40,7 @@ namespace RemuxForge.Core.Analysis.Deep
         /// </summary>
         /// <param name="ffmpegPath">Percorso FFmpeg risolto</param>
         /// <param name="toolPathResolver">Resolver dei percorsi degli strumenti esterni</param>
-        public DeepAnalysisService(string ffmpegPath, ToolPathResolverService toolPathResolver) : base(ffmpegPath, LogSection.Deep)
+        public DeepAnalysisService(string ffmpegPath, ToolPathResolverService toolPathResolver) : base(ffmpegPath)
         {
             if (string.IsNullOrEmpty(ffmpegPath))
                 throw new ArgumentException(AppText.T("analysis.sift.missingFfmpegPath"), nameof(ffmpegPath));

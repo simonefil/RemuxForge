@@ -699,9 +699,6 @@ namespace RemuxForge.Core.Configuration
             if (this._model.Advanced.VideoSync == null)
                 this._model.Advanced.VideoSync = new VideoSyncConfig();
 
-            if (this._model.Advanced.SpeedCorrection == null)
-                this._model.Advanced.SpeedCorrection = new SpeedCorrectionConfig();
-
             if (this._model.Advanced.FrameSync == null)
                 this._model.Advanced.FrameSync = new FrameSyncConfig();
 
@@ -892,12 +889,6 @@ namespace RemuxForge.Core.Configuration
             vs.NumCheckPoints = this.ClampInt(vs.NumCheckPoints, 1, 1000);
             vs.VerifySourceDurationSec = this.ClampInt(vs.VerifySourceDurationSec, 1, 3600);
             vs.VerifyLangDurationSec = this.ClampInt(vs.VerifyLangDurationSec, 1, 3600);
-
-            // Sanitizzazione Advanced — SpeedCorrection
-            SpeedCorrectionConfig sc = this._model.Advanced.SpeedCorrection;
-            sc.SourceStartSec = this.ClampInt(sc.SourceStartSec, 0, 3600);
-            sc.SourceDurationSec = this.ClampInt(sc.SourceDurationSec, 1, 3600);
-            sc.LangDurationSec = this.ClampInt(sc.LangDurationSec, 1, 3600);
 
             // Sanitizzazione Advanced — FrameSync
             FrameSyncConfig fs = this._model.Advanced.FrameSync;

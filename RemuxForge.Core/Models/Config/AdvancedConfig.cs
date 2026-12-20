@@ -75,45 +75,6 @@ namespace RemuxForge.Core.Models
     }
 
     /// <summary>
-    /// Configurazione parametri correzione velocità (SpeedCorrectionService)
-    /// </summary>
-    public class SpeedCorrectionConfig
-    {
-        #region Costruttore
-
-        /// <summary>
-        /// Costruttore con valori di default
-        /// </summary>
-        public SpeedCorrectionConfig()
-        {
-            this.SourceStartSec = 0;
-            this.SourceDurationSec = 300;
-            this.LangDurationSec = 375;
-        }
-
-        #endregion
-
-        #region Proprietà
-
-        /// <summary>
-        /// Secondo di inizio estrazione source
-        /// </summary>
-        public int SourceStartSec { get; set; }
-
-        /// <summary>
-        /// Durata in secondi dell'estrazione source
-        /// </summary>
-        public int SourceDurationSec { get; set; }
-
-        /// <summary>
-        /// Durata in secondi dell'estrazione lang
-        /// </summary>
-        public int LangDurationSec { get; set; }
-
-        #endregion
-    }
-
-    /// <summary>
     /// Configurazione parametri sincronizzazione frame (FrameSyncService)
     /// </summary>
     public class FrameSyncConfig
@@ -330,7 +291,6 @@ namespace RemuxForge.Core.Models
         {
             this.VisionBackend = VISION_BACKEND_CPU;
             this.VideoSync = new VideoSyncConfig();
-            this.SpeedCorrection = new SpeedCorrectionConfig();
             this.FrameSync = new FrameSyncConfig();
             this.DeepAnalysis = new DeepAnalysisConfig();
             this.SubtitleEdit = new SubtitleEditConfig();
@@ -414,11 +374,6 @@ namespace RemuxForge.Core.Models
         /// Parametri base sincronizzazione video
         /// </summary>
         public VideoSyncConfig VideoSync { get; set; }
-
-        /// <summary>
-        /// Parametri correzione velocità
-        /// </summary>
-        public SpeedCorrectionConfig SpeedCorrection { get; set; }
 
         /// <summary>
         /// Parametri sincronizzazione frame

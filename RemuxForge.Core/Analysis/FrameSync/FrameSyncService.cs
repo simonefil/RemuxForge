@@ -168,7 +168,7 @@ namespace RemuxForge.Core.Analysis.FrameSync
         /// </summary>
         /// <param name="ffmpegPath">Percorso dell'eseguibile FFmpeg</param>
         /// <param name="toolPathResolver">Risolutore dei percorsi degli strumenti esterni</param>
-        public FrameSyncService(string ffmpegPath, ToolPathResolverService toolPathResolver) : base(ffmpegPath, LogSection.FrameSync)
+        public FrameSyncService(string ffmpegPath, ToolPathResolverService toolPathResolver) : base(ffmpegPath)
         {
             if (string.IsNullOrEmpty(ffmpegPath))
                 throw new ArgumentException(AppText.T("analysis.sift.missingFfmpegPath"), nameof(ffmpegPath));

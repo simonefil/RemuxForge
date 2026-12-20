@@ -216,10 +216,6 @@
                 {
                     <RadzenPanel AllowCollapse="true" Collapsed="false" class="detail-section" Text="@AppText.T("web.detail.processingTimes")">
                         <div class="detail-section-body detail-property-grid">
-                            @if (Record.SpeedCorrectionTimeMs > 0)
-                            {
-                                @PropertyRow(AppText.T("web.detail.speedCorrectionLabel"), Record.SpeedCorrectionTimeMs + " ms")
-                            }
                             @if (Record.FrameSyncTimeMs > 0)
                             {
                                 @PropertyRow("Frame-sync", Record.FrameSyncTimeMs + " ms")
@@ -367,7 +363,7 @@
     private bool HasProcessingTimes()
     {
         return this.Record != null &&
-               (this.Record.SpeedCorrectionTimeMs > 0 || this.Record.FrameSyncTimeMs > 0 || this.Record.DeepAnalysisTimeMs > 0 || this.Record.MergeTimeMs > 0);
+               (this.Record.FrameSyncTimeMs > 0 || this.Record.DeepAnalysisTimeMs > 0 || this.Record.MergeTimeMs > 0);
     }
 
     /// <summary>
