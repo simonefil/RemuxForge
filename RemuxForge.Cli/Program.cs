@@ -444,6 +444,10 @@ namespace RemuxForge.Cli
             if (opts.DeepAnalysis)
             {
                 ConsoleHelper.Write(LogSection.Config, LogLevel.Success, AppText.T("cli.config.deepActive"));
+                if (opts.ConstantDelayFirst)
+                {
+                    ConsoleHelper.Write(LogSection.Config, LogLevel.Success, AppText.T("cli.config.constantDelayFirst"));
+                }
                 if (opts.AudioDelay != 0 || opts.SubtitleDelay != 0)
                 {
                     ConsoleHelper.Write(LogSection.Config, LogLevel.Notice, AppText.F("cli.config.manualOffsetDeep", Utils.FormatDelay(opts.AudioDelay), Utils.FormatDelay(opts.SubtitleDelay)));

@@ -510,10 +510,10 @@ namespace RemuxForge.Core.Pipeline
                         success = false;
                     }
 
-                    // Crea servizio frame-sync
-                    if (success && this._opts.FrameSync && !string.IsNullOrEmpty(this._ffmpegPath))
+                    // Crea servizio frame-sync, usato anche per cercare il delay costante prima della Deep Analysis
+                    if (success && (this._opts.FrameSync || this._opts.DeepAnalysis && this._opts.ConstantDelayFirst) && !string.IsNullOrEmpty(this._ffmpegPath))
                     {
-                        result.CurrentField = nameof(Options.FrameSync);
+                        result.CurrentField = this._opts.FrameSync ? nameof(Options.FrameSync) : nameof(Options.ConstantDelayFirst);
                         result.CurrentSection = "Synchronization";
                         this._frameSyncService = new FrameSyncService(this._ffmpegPath, this._toolPathResolver);
                         this._frameSyncService.SetAnalysisCrop(this._opts.AnalysisCropSourcePx, this._opts.AnalysisCropLanguagePx);

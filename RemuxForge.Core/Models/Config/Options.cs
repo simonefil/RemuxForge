@@ -44,6 +44,7 @@ namespace RemuxForge.Core.Models
             this.FrameSync = false;
             this.FrameSyncDiagnostics = false;
             this.DeepAnalysis = false;
+            this.ConstantDelayFirst = false;
             this.DeepAnalysisDiagnostics = false;
             this.AnalysisCropSourcePx = "";
             this.AnalysisCropLanguagePx = "";
@@ -459,6 +460,11 @@ namespace RemuxForge.Core.Models
             else if (key == "da" || key == "deep-analysis")
             {
                 options.DeepAnalysis = true;
+                i++;
+            }
+            else if (key == "constant-delay-first")
+            {
+                options.ConstantDelayFirst = true;
                 i++;
             }
             else if (key == "so" || key == "sub-only")
@@ -1111,6 +1117,11 @@ namespace RemuxForge.Core.Models
         /// Abilita la pipeline SIFT DeepAnalysis (-da, --deep-analysis)
         /// </summary>
         public bool DeepAnalysis { get; set; }
+
+        /// <summary>
+        /// Con la Deep Analysis prova per ogni episodio un delay costante con FrameSync prima dell'analisi del montaggio (--constant-delay-first)
+        /// </summary>
+        public bool ConstantDelayFirst { get; set; }
 
         /// <summary>
         /// Scrive diagnostica JSON per la deep analysis (--deep-analysis-diagnostics)

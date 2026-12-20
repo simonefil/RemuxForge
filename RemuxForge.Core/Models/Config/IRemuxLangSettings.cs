@@ -20,6 +20,11 @@ namespace RemuxForge.Core.Models
         int SubtitleDelay { get; set; }
 
         /// <summary>
+        /// Con la sincronizzazione automatica, prova per ogni episodio un delay costante prima dell'analisi del montaggio
+        /// </summary>
+        bool ConstantDelayFirst { get; set; }
+
+        /// <summary>
         /// Correzione della velocità
         /// </summary>
         string SpeedCorrectionMode { get; set; }
@@ -105,7 +110,7 @@ namespace RemuxForge.Core.Models
 
         /// <summary>
         /// Toglie i campi che il tipo di sincronizzazione scelto non usa: l'analisi visiva non ha delay manuali, il Mux semplice non ha
-        /// ritagli, canvas e correzione della velocità
+        /// ritagli, canvas, correzione della velocità e ricerca del delay costante
         /// </summary>
         /// <param name="settings">Impostazioni della Lang</param>
         /// <param name="visualAnalysis">True con FrameSync o Deep Analysis</param>
@@ -123,6 +128,7 @@ namespace RemuxForge.Core.Models
             settings.SubtitleCanvasRewrite = false;
             settings.SpeedCorrectionMode = Options.SPEED_CORRECTION_OFF;
             settings.ManualStretchFactor = "";
+            settings.ConstantDelayFirst = false;
         }
 
         #endregion

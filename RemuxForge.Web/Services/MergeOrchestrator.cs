@@ -1416,6 +1416,7 @@ namespace RemuxForge.Web.Services
             result.DeepAnalysisTimeMs = record.DeepAnalysisTimeMs;
             result.DeepAnalysisApplied = record.DeepAnalysisApplied;
             result.DeepAnalysisMapManuallyEdited = record.DeepAnalysisMapManuallyEdited;
+            result.ConstantDelayResolved = record.ConstantDelayResolved;
             result.DeepAnalysisResult = record.DeepAnalysisResult;
             result.DeepAnalysisDiagnosticsPath = record.DeepAnalysisDiagnosticsPath;
             result.AudioProcessingPreview = this.CloneAudioProcessingPlan(record.AudioProcessingPreview);

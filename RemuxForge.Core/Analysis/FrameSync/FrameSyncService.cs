@@ -237,6 +237,7 @@ namespace RemuxForge.Core.Analysis.FrameSync
             catch (Exception ex)
             {
                 result.FailureReason = AppText.F("framesync.match.failed", ex.Message);
+                result.OperationalError = true;
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Error, result.FailureReason);
                 return int.MinValue;
             }
@@ -283,6 +284,7 @@ namespace RemuxForge.Core.Analysis.FrameSync
             if (!SpeedCorrectionService.TryParseStretchFactor(manualStretchFactor, out double stretchRatio, out _) || !double.IsFinite(stretchRatio) || stretchRatio <= 0.0)
             {
                 result.FailureReason = AppText.F("framesync.match.invalidStretch", manualStretchFactor);
+                result.OperationalError = true;
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Error, result.FailureReason);
                 return false;
             }

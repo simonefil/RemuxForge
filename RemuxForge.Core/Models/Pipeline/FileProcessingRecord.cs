@@ -86,6 +86,7 @@ namespace RemuxForge.Core.Models
             this.DeepAnalysisMapManuallyEdited = false;
             this.DeepAnalysisResult = null;
             this.DeepAnalysisDiagnosticsPath = "";
+            this.ConstantDelayResolved = false;
             this.FrameSyncResult = null;
             this.AudioProcessingPreview = null;
             this.ErrorFromPreview = false;
@@ -140,6 +141,7 @@ namespace RemuxForge.Core.Models
             this.DeepAnalysisMapManuallyEdited = false;
             this.DeepAnalysisResult = null;
             this.DeepAnalysisDiagnosticsPath = "";
+            this.ConstantDelayResolved = false;
             this.AudioProcessingPreview = null;
             this.ErrorFromPreview = false;
         }
@@ -641,6 +643,11 @@ namespace RemuxForge.Core.Models
         /// Indica che la EditMap attiva è stata sostituita manualmente dopo lo scan
         /// </summary>
         public bool DeepAnalysisMapManuallyEdited { get; set; }
+
+        /// <summary>
+        /// True quando la ricerca del delay costante ha risolto l'episodio e l'analisi del montaggio non è partita
+        /// </summary>
+        public bool ConstantDelayResolved { get; set; }
 
         /// <summary>
         /// Risultato diagnostico DeepAnalysis, null se la modalità non è stata eseguita

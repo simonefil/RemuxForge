@@ -54,6 +54,11 @@ namespace RemuxForge.Core.Models
         public string FailureReason { get; set; }
 
         /// <summary>
+        /// True quando la misura si è interrotta per un errore operativo e non per un esito non conclusivo
+        /// </summary>
+        public bool OperationalError { get; set; }
+
+        /// <summary>
         /// Geometria rilevata per il file sorgente
         /// </summary>
         public FrameSyncGeometryInfo SourceGeometry { get; set; }

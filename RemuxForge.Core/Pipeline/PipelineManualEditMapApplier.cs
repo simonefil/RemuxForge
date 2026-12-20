@@ -33,6 +33,7 @@ namespace RemuxForge.Core.Pipeline
             record.DeepAnalysisMap = EditMapTimelineHelper.Clone(projection.Map);
             record.DeepAnalysisApplied = true;
             record.DeepAnalysisMapManuallyEdited = true;
+            record.ConstantDelayResolved = false;
             record.StretchFactor = projection.Map.StretchFactor;
             record.SpeedCorrectionApplied = !string.IsNullOrEmpty(projection.Map.StretchFactor);
             record.SyncOffsetMs = projection.Map.InitialDelayMs;

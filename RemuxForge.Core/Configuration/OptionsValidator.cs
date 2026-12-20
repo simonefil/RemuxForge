@@ -87,6 +87,11 @@ namespace RemuxForge.Core.Configuration
                 result.AddError(AppText.T("validation.frameSyncDeepExclusive"), nameof(Options.FrameSync), "Synchronization");
             }
 
+            if (options.ConstantDelayFirst && !options.DeepAnalysis)
+            {
+                result.AddError(AppText.T("validation.constantDelayFirstNeedsDeep"), nameof(Options.ConstantDelayFirst), "Synchronization");
+            }
+
             if (options.ExplicitTrackSelection == null && options.SubOnly && options.AudioOnly)
             {
                 result.AddError(AppText.T("validation.subOnlyAudioOnlyExclusive"), nameof(Options.SubOnly), "Tracks");

@@ -623,6 +623,7 @@ namespace RemuxForge.Core.Toolbox.Projects
             this.Path = "";
             this.Language = "";
             this.MuxKind = RemuxMuxKind.Simple;
+            this.ConstantDelayFirst = false;
             this.AudioDelay = 0;
             this.SubtitleDelay = 0;
             this.SpeedCorrectionMode = Options.SPEED_CORRECTION_OFF;
@@ -666,6 +667,11 @@ namespace RemuxForge.Core.Toolbox.Projects
         /// Tipo di sincronizzazione
         /// </summary>
         public RemuxMuxKind MuxKind { get; set; }
+
+        /// <summary>
+        /// Con la sincronizzazione automatica, prova per ogni episodio un delay costante prima dell'analisi del montaggio
+        /// </summary>
+        public bool ConstantDelayFirst { get; set; }
 
         /// <summary>
         /// Delay dell'audio in ms con il Mux semplice
