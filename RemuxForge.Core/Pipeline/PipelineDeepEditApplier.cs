@@ -27,10 +27,10 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="processedLangSubTracks">Mappa in cui registrare i file riscritti per ID traccia</param>
         /// <param name="options">Opzioni operative, inclusa la configurazione di mkvmerge</param>
         /// <param name="ffmpegPath">Percorso dell'eseguibile ffmpeg richiesto per la riscrittura</param>
+        /// <param name="folder">Cartella in cui scrivere i sottotitoli riscritti</param>
         /// <returns>True se l'elaborazione è completata o non sono presenti tracce da riscrivere, false se la EditMap non è applicabile o si verifica un errore</returns>
-        public bool ApplySubtitles(FileProcessingRecord record, PipelineRecordMedia media, List<TrackInfo> subtitleTracks, Dictionary<int, string> processedLangSubTracks, Options options, string ffmpegPath)
+        public bool ApplySubtitles(FileProcessingRecord record, PipelineRecordMedia media, List<TrackInfo> subtitleTracks, Dictionary<int, string> processedLangSubTracks, Options options, string ffmpegPath, string folder)
         {
-            string tempFolder;
             int ffmpegTimeoutMs;
             SubtitleTimelineEditService subtitleService;
             string splitLabel;
@@ -51,17 +51,16 @@ namespace RemuxForge.Core.Pipeline
 
             if (string.IsNullOrEmpty(ffmpegPath))
             {
-                record.Fail(LogSection.Deep, AppText.T("deep.temporal.applySubtitles.ffmpegRequired"));
+                record.FailWith(LogSection.Deep, "deep.temporal.applySubtitles.ffmpegRequired");
                 return false;
             }
 
-            // Prepara il servizio condiviso e un'etichetta stabile per i file temporanei
+            // Prepara il servizio condiviso e un'etichetta stabile per i file riscritti
             ConsoleHelper.Write(LogSection.Deep, LogLevel.Phase, AppText.T("deep.temporal.applySubtitles.start"));
             ConsoleHelper.Progress(LogSection.Deep, 92, AppText.T("deep.temporal.applySubtitles.progress"));
 
-            tempFolder = AppSettingsService.Instance.GetTempFolder();
             ffmpegTimeoutMs = AppSettingsService.Instance.Settings.Advanced.SubtitleEdit.FfmpegTimeoutMs;
-            subtitleService = new SubtitleTimelineEditService(ffmpegPath, tempFolder, ffmpegTimeoutMs, options.MkvMergePath);
+            subtitleService = new SubtitleTimelineEditService(ffmpegPath, folder, ffmpegTimeoutMs, options.MkvMergePath);
             splitLabel = Path.GetFileNameWithoutExtension(record.LangFilePath);
 
             // Elabora le tracce importate una alla volta per associare ogni output al relativo ID
@@ -85,7 +84,7 @@ namespace RemuxForge.Core.Pipeline
                 else
                 {
                     // Interrompe l'applicazione per evitare di proseguire con un merge parziale
-                    record.Fail(LogSection.Deep, AppText.F("deep.temporal.applySubtitles.failedTrack", subtitleTracks[s].Id));
+                    record.FailWith(LogSection.Deep, "deep.temporal.applySubtitles.failedTrack", subtitleTracks[s].Id);
                     return false;
                 }
             }

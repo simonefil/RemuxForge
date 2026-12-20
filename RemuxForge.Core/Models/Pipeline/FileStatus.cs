@@ -20,6 +20,8 @@ namespace RemuxForge.Core.Models
         /// <summary>Elaborazione fallita</summary>
         Error,
         /// <summary>File escluso dall'elaborazione</summary>
-        Skipped
+        Skipped,
+        /// <summary>Elaborazione fallita dopo un'analisi riuscita: l'analisi resta valida e il mux si può ripetere</summary>
+        MuxError
     }
 }

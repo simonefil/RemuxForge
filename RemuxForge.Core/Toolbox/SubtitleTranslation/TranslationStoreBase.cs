@@ -1,3 +1,4 @@
+using RemuxForge.Core.Infrastructure;
 using System.Collections.Generic;
 using System.IO;
 
@@ -74,7 +75,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         {
             lock (this._lock)
             {
-                TranslationJsonFile.AppendLine(Path.Combine(this.GetFolder(id), CALLS_FILE), record);
+                ConfigJsonFile.AppendLine(Path.Combine(this.GetFolder(id), CALLS_FILE), record);
             }
         }
 
@@ -87,7 +88,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         {
             lock (this._lock)
             {
-                return TranslationJsonFile.ReadLines<TranslationCallRecord>(Path.Combine(this.GetFolder(id), CALLS_FILE));
+                return ConfigJsonFile.ReadLines<TranslationCallRecord>(Path.Combine(this.GetFolder(id), CALLS_FILE));
             }
         }
 

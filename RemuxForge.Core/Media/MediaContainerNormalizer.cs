@@ -89,21 +89,48 @@ namespace RemuxForge.Core.Media
         }
 
         /// <summary>
-        /// Argomenti mkvmerge che portano un file in Matroska con le stesse tracce; il chiamante aggiunge le opzioni di output della
-        /// console (-q o --gui-mode)
+        /// Argomenti mkvmerge che portano un file in Matroska con le tracce nell'ordine degli ID dell'ingresso: con ID contigui l'uscita
+        /// conserva gli stessi ID. Il chiamante aggiunge le opzioni di output della console (-q o --gui-mode)
         /// </summary>
         /// <param name="sourceTracks">Tracce lette sul file d'ingresso</param>
         /// <param name="inputPath">File d'ingresso</param>
         /// <param name="outputPath">Matroska da scrivere</param>
+        /// <param name="dropThumbnails">True per escludere le tracce di anteprime JPEG individuate da WithoutThumbnails</param>
         /// <returns>Argomenti nell'ordine atteso da mkvmerge</returns>
-        public static List<string> BuildRemuxArguments(List<TrackInfo> sourceTracks, string inputPath, string outputPath)
+        public static List<string> BuildRemuxArguments(List<TrackInfo> sourceTracks, string inputPath, string outputPath, bool dropThumbnails = false)
         {
-            List<string> arguments = new List<string> { "-o", outputPath, inputPath };
+            List<TrackInfo> keptTracks = dropThumbnails ? WithoutThumbnails(sourceTracks) : sourceTracks;
+            List<string> arguments = new List<string> { "-o", outputPath };
 
             if (NeedsNativeMpeg4(sourceTracks))
                 arguments.InsertRange(0, new string[] { "--engage", "native_mpeg4" });
 
+            // Senza ordine esplicito mkvmerge mette i video davanti e rinumera; un file che mkvmerge non riconosce non ha tracce da ordinare
+            if (keptTracks.Count > 0)
+            {
+                List<int> keptIds = keptTracks.ConvertAll(t => t.Id);
+                keptIds.Sort();
+                arguments.AddRange(new string[] { "--track-order", string.Join(",", keptIds.ConvertAll(id => "0:" + id)) });
+            }
+
+            // Le opzioni di selezione valgono per il file che le segue
+            if (keptTracks.Count < sourceTracks.Count)
+                arguments.AddRange(new string[] { "--video-tracks", string.Join(",", keptTracks.FindAll(t => t.Type == "video").ConvertAll(t => t.Id)) });
+
+            arguments.Add(inputPath);
             return arguments;
+        }
+
+        /// <summary>
+        /// Tracce dell'ingresso senza le anteprime JPEG temporizzate degli MP4: una traccia video JPEG è un'anteprima solo se il file ha
+        /// anche un video non JPEG, così un video MJPEG senza altri video resta
+        /// </summary>
+        /// <param name="sourceTracks">Tracce lette sul file d'ingresso</param>
+        /// <returns>Tracce da tenere, nell'ordine dell'ingresso</returns>
+        public static List<TrackInfo> WithoutThumbnails(List<TrackInfo> sourceTracks)
+        {
+            bool hasMainVideo = sourceTracks.Exists(t => t.Type == "video" && !t.Codec.Contains("jpeg", StringComparison.OrdinalIgnoreCase));
+            return sourceTracks.FindAll(t => !(hasMainVideo && t.Type == "video" && t.Codec.Contains("jpeg", StringComparison.OrdinalIgnoreCase)));
         }
 
         /// <summary>
@@ -128,6 +155,32 @@ namespace RemuxForge.Core.Media
         {
             return sourceTracks.Count > 0 && sourceTracks.Count == outputTracks.Count &&
                 sourceTracks.FindIndex(t => outputTracks.FindIndex(n => n.Id == t.Id && n.Type == t.Type) < 0) < 0;
+        }
+
+        /// <summary>
+        /// Verifica che il Matroska prodotto abbia le tracce attese per posizione: stesso numero e stessa sequenza di tipi, con le tracce
+        /// attese in ordine di ID dell'ingresso e quelle prodotte in ordine di ID dell'uscita
+        /// </summary>
+        /// <param name="expectedTracks">Tracce dell'ingresso che il Matroska deve contenere</param>
+        /// <param name="outputTracks">Tracce lette sul Matroska prodotto</param>
+        /// <returns>True se le sequenze coincidono; false anche quando non ci sono tracce attese</returns>
+        public static bool KeepsTrackSequence(List<TrackInfo> expectedTracks, List<TrackInfo> outputTracks)
+        {
+            if (expectedTracks.Count == 0 || expectedTracks.Count != outputTracks.Count)
+                return false;
+
+            List<TrackInfo> expected = new List<TrackInfo>(expectedTracks);
+            List<TrackInfo> output = new List<TrackInfo>(outputTracks);
+            expected.Sort((a, b) => a.Id.CompareTo(b.Id));
+            output.Sort((a, b) => a.Id.CompareTo(b.Id));
+
+            for (int i = 0; i < expected.Count; i++)
+            {
+                if (expected[i].Type != output[i].Type)
+                    return false;
+            }
+
+            return true;
         }
 
         #endregion

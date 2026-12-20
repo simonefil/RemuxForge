@@ -33,6 +33,7 @@ namespace RemuxForge.Core.Models
             this.SourceTitle = "";
             this.ReplaceSourceChapters = false;
             this.ChaptersFile = "";
+            this.ExternalSubtitles = new List<MergeExternalSubtitle>();
         }
 
         #endregion
@@ -156,6 +157,11 @@ namespace RemuxForge.Core.Models
         /// XML capitoli da applicare all'output, vuoto se non ce ne sono (con ReplaceSourceChapters l'output resta senza capitoli)
         /// </summary>
         public string ChaptersFile { get; set; }
+
+        /// <summary>
+        /// Sottotitoli esterni, aggiunti come input separati dopo quelli del file lingua
+        /// </summary>
+        public List<MergeExternalSubtitle> ExternalSubtitles { get; set; }
 
         #endregion
     }

@@ -1,4 +1,4 @@
-/* Metadata renamer */
+/* Rinomina */
 .renamer-content {
     display: flex;
     width: 100%;
@@ -11,10 +11,10 @@
     color: var(--rz-text-color);
 }
 
-.rf-renamer-dialog-content {
-    height: 100%;
-    padding: 0 !important;
-    overflow: hidden !important;
+/* Nella pagina del tool il contenuto prende lo spazio sotto la toolbar */
+.rf-tool-page > .renamer-content {
+    flex: 1 1 auto;
+    height: auto;
 }
 
 .renamer-body {
@@ -41,7 +41,9 @@
     overflow-wrap: anywhere;
 }
 
-.renamer-preview-grid .rz-data-row.conflict td:nth-child(2) {
+/* Radzen colora .rz-cell-data con il colore di cella: il rosso va dato al testo della cella */
+.renamer-preview-grid .rz-data-row.conflict td:nth-child(2) .rz-cell-data,
+.renamer-preview-grid .rz-data-row.failed td:nth-child(2) .rz-cell-data {
     color: var(--rz-danger);
 }
 
@@ -151,13 +153,6 @@
 }
 
 @media (max-width: 900px) {
-    .rf-renamer-dialog {
-        width: calc(100vw - 2rem) !important;
-        height: calc(100vh - 2rem) !important;
-        max-width: none !important;
-        max-height: none !important;
-    }
-
     .renamer-body {
         flex-direction: column;
     }

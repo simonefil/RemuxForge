@@ -5,26 +5,27 @@
 @using System.IO
 @using System.Text.RegularExpressions
 @inherits ToolboxListPageBase<SubtitleTranslationOrchestrator, TranslationFileRecord>
+@inject ProjectOrchestrator ProjectOrchestrator
 
 @{
-    TranslationProject project = Orchestrator.Project;
+    TranslationTask task = Orchestrator.CurrentTask;
     bool busy = Orchestrator.IsBusy;
 }
 <div class="rf-panel rf-tool-page rf-translation">
-    @if (project == null)
+    @if (task == null)
     {
-        @* Elenco dei progetti salvati *@
-        <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.H2" class="rf-translation-heading">@AppText.T("web.toolbox.subtitleTranslation.projectsTitle")</RadzenText>
-        @if (_projects.Count == 0)
+        @* Elenco dei lavori salvati *@
+        <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.H2" class="rf-translation-heading">@AppText.T("web.toolbox.subtitleTranslation.tasksTitle")</RadzenText>
+        @if (_tasks.Count == 0)
         {
             <RadzenStack AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" Gap="0.5rem" class="rf-tool-empty">
-                <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H3">@AppText.T("web.toolbox.subtitleTranslation.projectsEmpty")</RadzenText>
+                <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H3">@AppText.T("web.toolbox.subtitleTranslation.tasksEmpty")</RadzenText>
             </RadzenStack>
         }
         else
         {
-            <RadzenDataGrid TItem="TranslationProject"
-                            Data="@_projects"
+            <RadzenDataGrid TItem="TranslationTask"
+                            Data="@_tasks"
                             class="rf-data-grid rf-tool-grid"
                             AllowAlternatingRows="false"
                             AllowColumnResize="false"
@@ -33,20 +34,20 @@
                             Density="Density.Compact"
                             GridLines="DataGridGridLines.Horizontal"
                             SelectionMode="DataGridSelectionMode.Single"
-                            Value="@(SelectedProject != null ? new List<TranslationProject> { SelectedProject } : new List<TranslationProject>())"
-                            RowSelect="@((TranslationProject selected) => SelectProject(selected))"
-                            RowDoubleClick="@((DataGridRowMouseEventArgs<TranslationProject> args) => OpenProject(args.Data))">
+                            Value="@(SelectedTask != null ? new List<TranslationTask> { SelectedTask } : new List<TranslationTask>())"
+                            RowSelect="@((TranslationTask selected) => SelectTask(selected))"
+                            RowDoubleClick="@((DataGridRowMouseEventArgs<TranslationTask> args) => OpenTask(args.Data))">
                 <Columns>
-                    <RadzenDataGridColumn TItem="TranslationProject" Title="@AppText.T("web.toolbox.subtitleTranslation.project")" Width="30%">
-                        <Template Context="item"><CellText Text="@SubtitleTranslationOrchestrator.DisplayName(item)" /></Template>
+                    <RadzenDataGridColumn TItem="TranslationTask" Title="@AppText.T("web.toolbox.subtitleTranslation.task")" Width="30%">
+                        <Template Context="item"><CellText Text="@SubtitleTranslationOrchestrator.DisplayLabel(item)" /></Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="TranslationProject" Title="@AppText.T("web.toolbox.subtitleTranslation.languages")" Width="22%">
+                    <RadzenDataGridColumn TItem="TranslationTask" Title="@AppText.T("web.toolbox.subtitleTranslation.languages")" Width="22%">
                         <Template Context="item"><CellText Text="@(LanguageName(item.SourceLanguage) + " → " + LanguageName(item.TargetLanguage))" /></Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="TranslationProject" Title="@AppText.T("web.toolbox.subtitleTranslation.episodes")" Width="8%" TextAlign="TextAlign.Right">
+                    <RadzenDataGridColumn TItem="TranslationTask" Title="@AppText.T("web.toolbox.subtitleTranslation.episodes")" Width="8%" TextAlign="TextAlign.Right">
                         <Template Context="item"><CellText Text="@item.Files.Count.ToString(CultureInfo.CurrentCulture)" /></Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="TranslationProject" Title="@AppText.T("web.toolbox.subtitleTranslation.step")" Width="22%">
+                    <RadzenDataGridColumn TItem="TranslationTask" Title="@AppText.T("web.toolbox.subtitleTranslation.step")" Width="22%">
                         <Template Context="item">
                             @if (_jobs.TryGetValue(item.Id, out TranslationJob itemJob))
                             {
@@ -66,11 +67,11 @@
                             }
                             else
                             {
-                                <RadzenBadge IsPill="true" BadgeStyle="BadgeStyle.Base" Text="@AppText.T("web.toolbox.subtitleTranslation.steps.project")" />
+                                <RadzenBadge IsPill="true" BadgeStyle="BadgeStyle.Base" Text="@AppText.T("web.toolbox.subtitleTranslation.steps.task")" />
                             }
                         </Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="TranslationProject" Title="@AppText.T("web.toolbox.subtitleTranslation.updatedAt")" Width="18%">
+                    <RadzenDataGridColumn TItem="TranslationTask" Title="@AppText.T("web.toolbox.subtitleTranslation.updatedAt")" Width="18%">
                         <Template Context="item"><CellText Text="@item.UpdatedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)" /></Template>
                     </RadzenDataGridColumn>
                 </Columns>
@@ -79,86 +80,55 @@
     }
     else
     {
-        bool languagesLocked = busy || project.Analysis != null || project.Glossary != null;
+        bool languagesLocked = busy || task.Analysis != null || task.Glossary != null;
         bool filesLocked = busy || Orchestrator.FilesLocked;
         List<TranslationFileRecord> files = Orchestrator.GetRecords();
         Dictionary<string, string> fileNames = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (TranslationProjectFile projectFile in project.Files)
-            fileNames[projectFile.Id] = System.IO.Path.GetFileName(projectFile.Path);
+        foreach (TranslationTaskFile taskFile in task.Files)
+            fileNames[taskFile.Id] = System.IO.Path.GetFileName(taskFile.Path);
 
         <RadzenSteps class="rf-translation-steps" ShowStepsButtons="false" AllowStepSelect="@(!busy)" SelectedIndex="@_step" SelectedIndexChanged="@((int index) => SelectStep(index))">
             <Steps>
-                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.project")" />
-                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.glossary")" Disabled="@(project.ReachedStep < TranslationProjectStep.Glossary)" />
-                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.translation")" Disabled="@(project.ReachedStep < TranslationProjectStep.Translation)" />
-                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.review")" Disabled="@(project.ReachedStep < TranslationProjectStep.Review)" />
-                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.export")" Disabled="@(project.ReachedStep < TranslationProjectStep.Export)" />
+                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.task")" />
+                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.glossary")" Disabled="@(task.ReachedStep < TranslationTaskStep.Glossary)" />
+                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.translation")" Disabled="@(task.ReachedStep < TranslationTaskStep.Translation)" />
+                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.review")" Disabled="@(task.ReachedStep < TranslationTaskStep.Review)" />
+                <RadzenStepsItem Text="@AppText.T("web.toolbox.subtitleTranslation.steps.export")" Disabled="@(task.ReachedStep < TranslationTaskStep.Export)" />
             </Steps>
         </RadzenSteps>
 
         <div class="rf-translation-body">
             @if (_step == 0)
             {
-                <div class="rf-tool-options">
-                    <div class="rf-tool-options-row">
-                        <div class="rf-tool-field">
-                            <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.subtitleTranslation.name")" Component="TranslationName" />
-                            <RadzenTextBox Name="TranslationName" class="rf-translation-name" Disabled="@busy" Value="@project.Name"
-                                           Change="@((string value) => Orchestrator.SetProjectData(value, project.SourceLanguage, project.TargetLanguage, project.Context))" />
-                        </div>
+                <SubtitleTranslationPanel @ref="_panel" Context="@_panelContext" JsModule="@JsModule">
+                    <NameRowContent>
                         <div class="rf-tool-field">
                             <span class="rf-tool-label">@AppText.T("web.toolbox.subtitleTranslation.source")</span>
                             <div class="rf-translation-language">
-                                <LanguageChipsComponent Multiple="false" Value="@project.SourceLanguage" Label="@AppText.T("web.toolbox.subtitleTranslation.source")" Disabled="@languagesLocked"
+                                <LanguageChipsComponent Multiple="false" Value="@task.SourceLanguage" Label="@AppText.T("web.toolbox.subtitleTranslation.source")" Disabled="@languagesLocked"
                                                         Placeholder="@AppText.T("web.toolbox.subtitleTranslation.sourcePlaceholder")"
-                                                        ValueChanged="@((string value) => Orchestrator.SetProjectData(project.Name, value, project.TargetLanguage, project.Context))" />
+                                                        ValueChanged="@((string value) => Orchestrator.SetTaskData(task.Name, value, task.TargetLanguage, task.Context))" />
                             </div>
                         </div>
                         <div class="rf-tool-field">
                             <span class="rf-tool-label">@AppText.T("web.toolbox.subtitleTranslation.target")</span>
                             <div class="rf-translation-language">
-                                <LanguageChipsComponent Multiple="false" Value="@project.TargetLanguage" Label="@AppText.T("web.toolbox.subtitleTranslation.target")" Disabled="@languagesLocked"
+                                <LanguageChipsComponent Multiple="false" Value="@task.TargetLanguage" Label="@AppText.T("web.toolbox.subtitleTranslation.target")" Disabled="@languagesLocked"
                                                         Placeholder="@AppText.T("web.toolbox.subtitleTranslation.targetPlaceholder")"
-                                                        ValueChanged="@((string value) => Orchestrator.SetProjectData(project.Name, project.SourceLanguage, value, project.Context))" />
+                                                        ValueChanged="@((string value) => Orchestrator.SetTaskData(task.Name, task.SourceLanguage, value, task.Context))" />
                             </div>
                         </div>
-                    </div>
-                    <div class="rf-tool-options-row">
-                        <div class="rf-tool-field rf-translation-context">
-                            <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.subtitleTranslation.context")" Component="TranslationContext" />
-                            <RadzenTextArea Name="TranslationContext" Rows="2" Disabled="@busy" Value="@project.Context"
-                                            Change="@((string value) => Orchestrator.SetProjectData(project.Name, project.SourceLanguage, project.TargetLanguage, value))" />
+                    </NameRowContent>
+                    <ChildContent>
+                        <div class="rf-tool-options-row">
+                            <div class="rf-tool-field rf-translation-context">
+                                <RadzenLabel class="rf-tool-label" Text="@AppText.T("web.toolbox.subtitleTranslation.context")" Component="TranslationContext" />
+                                <RadzenTextArea Name="TranslationContext" Rows="2" Disabled="@busy" Value="@task.Context"
+                                                Change="@((string value) => Orchestrator.SetTaskData(task.Name, task.SourceLanguage, task.TargetLanguage, value))" />
+                            </div>
                         </div>
-                    </div>
-                    <div class="rf-tool-options-row">
-                        <div class="rf-tool-field">
-                            <span class="rf-tool-label" id="translation-review-label">@AppText.T("web.toolbox.subtitleTranslation.reviewMode")</span>
-                            <RadzenRadioButtonList TValue="TranslationReviewMode" Value="@project.Options.ReviewMode" Disabled="@(busy || Orchestrator.Job != null)" Orientation="Orientation.Horizontal"
-                                                   aria-labelledby="translation-review-label" Change="@((TranslationReviewMode value) => Orchestrator.SetReviewMode(value))">
-                                <Items>
-                                    <RadzenRadioButtonListItem Text="@AppText.T("web.toolbox.subtitleTranslation.reviewNone")" Value="@TranslationReviewMode.None" />
-                                    <RadzenRadioButtonListItem Text="@AppText.T("web.toolbox.subtitleTranslation.reviewFull")" Value="@TranslationReviewMode.Full" />
-                                </Items>
-                            </RadzenRadioButtonList>
-                        </div>
-                    </div>
-                </div>
-
-                @if (project.ImportedGlossary != null)
-                {
-                    <div class="rf-translation-loaded">
-                        <RadzenIcon Icon="menu_book" IconStyle="IconStyle.Primary" aria-hidden="true" />
-                        <span>
-                            @AppText.T("web.toolbox.subtitleTranslation.loadedGlossary")
-                            <strong>@project.ImportedGlossary.FileName</strong>
-                            · @AppText.Count("web.toolbox.subtitleTranslation.termsCount", project.ImportedGlossary.TermCount)
-                            · @AppText.Count("web.toolbox.subtitleTranslation.charactersCount", project.ImportedGlossary.CharacterCount)
-                        </span>
-                        <RadzenButton class="rf-translation-loaded-remove" Icon="close" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base"
-                                      Disabled="@(busy || !Orchestrator.CanImportGlossary)" title="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")"
-                                      aria-label="@AppText.T("web.toolbox.subtitleTranslation.removeGlossary")" Click="@Orchestrator.RemoveImportedGlossary" />
-                    </div>
-                }
+                    </ChildContent>
+                </SubtitleTranslationPanel>
 
                 @if (files.Count == 0)
                 {
@@ -289,7 +259,7 @@
                                                               title="@AppText.T("web.toolbox.subtitleTranslation.restartFile")" aria-label="@(AppText.T("web.toolbox.subtitleTranslation.restartFile") + " " + row.FileName)"
                                                               Click="@(() => RestartFileAsync(row))" />
                                             }
-                                            <RadzenButton Icon="remove_circle_outline" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Disabled="@(busy || job.FileIds.Count < 2 || project.Glossary.Status != GlossaryStatus.Approved)"
+                                            <RadzenButton Icon="remove_circle_outline" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Disabled="@(busy || job.FileIds.Count < 2 || task.Glossary.Status != GlossaryStatus.Approved)"
                                                           title="@AppText.T("web.toolbox.subtitleTranslation.excludeFile")" aria-label="@(AppText.T("web.toolbox.subtitleTranslation.excludeFile") + " " + row.FileName)"
                                                           Click="@(() => ExcludeFile(row))" />
                                         </span>
@@ -464,7 +434,7 @@
                 else
                 {
                     <RadzenDataGrid TItem="TranslationExportRow"
-                                    Data="@Orchestrator.GetExportRows()"
+                                    Data="@Orchestrator.GetExportRows(Orchestrator.UseOutputFolder ? Orchestrator.OutputFolder : "")"
                                     class="rf-data-grid rf-tool-grid rf-translation-job"
                                     AllowAlternatingRows="false"
                                     AllowColumnResize="false"
@@ -511,10 +481,10 @@
                 {
                     @Thinking()
                 }
-                else if (project.Glossary != null && project.Analysis != null && project.Analysis.Status == TranslationAnalysisStatus.Completed)
+                else if (task.Glossary != null && task.Analysis != null && task.Analysis.Status == TranslationAnalysisStatus.Completed)
                 {
-                    Glossary glossary = project.Glossary;
-                    string[] forms = TranslationRequestBuilder.GetAddressForms(project.TargetLanguage);
+                    Glossary glossary = task.Glossary;
+                    string[] forms = TranslationRequestBuilder.GetAddressForms(task.TargetLanguage);
                     TranslationEstimate translationEstimate = glossaryLocked ? null : Orchestrator.EstimateTranslation();
 
                     @if (translationEstimate != null)
@@ -767,10 +737,9 @@
     /// <summary>
     /// Estensione del glossario proposta dal browser
     /// </summary>
-    private static readonly List<string> s_glossaryExtensions = new List<string> { "xlsx" };
 
     /// <summary>
-    /// Estensione dell'archivio del progetto proposta dal browser
+    /// Estensione dell'archivio del lavoro proposta dal browser
     /// </summary>
     private static readonly List<string> s_archiveExtensions = new List<string> { "zip" };
 
@@ -789,32 +758,42 @@
     #region Variabili di classe
 
     /// <summary>
-    /// Progetti salvati, riletti a ogni ritorno all'elenco
+    /// Lavori salvati, riletti a ogni ritorno all'elenco
     /// </summary>
-    private List<TranslationProject> _projects = new List<TranslationProject>();
+    private List<TranslationTask> _tasks = new List<TranslationTask>();
 
     /// <summary>
-    /// Job attivo dei progetti dell'elenco, per identificativo del progetto
+    /// Pannello delle impostazioni del lavoro aperto
+    /// </summary>
+    private SubtitleTranslationPanel _panel;
+
+    /// <summary>
+    /// Contesto del pannello sul lavoro aperto della card
+    /// </summary>
+    private CardPanelContext _panelContext;
+
+    /// <summary>
+    /// Job del giro dei lavori dell'elenco, per identificativo del lavoro
     /// </summary>
     private Dictionary<string, TranslationJob> _jobs = new Dictionary<string, TranslationJob>(StringComparer.Ordinal);
 
     /// <summary>
-    /// Progetti dell'elenco col job fermato e file da tradurre che non siano bloccati
+    /// Lavori dell'elenco col job fermato e file da tradurre che non siano bloccati
     /// </summary>
     private HashSet<string> _jobsToResume = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
-    /// Progetti dell'elenco che si possono esportare
+    /// Lavori dell'elenco che si possono esportare
     /// </summary>
     private HashSet<string> _exportable = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
-    /// Identificativo del progetto scelto nell'elenco, vuoto se nessuno
+    /// Identificativo del lavoro scelto nell'elenco, vuoto se nessuno
     /// </summary>
     private string _selectedId = "";
 
     /// <summary>
-    /// Passo mostrato del progetto aperto
+    /// Passo mostrato del lavoro aperto
     /// </summary>
     private int _step;
 
@@ -832,6 +811,11 @@
     /// File mostrato nella revisione, null per il primo del job
     /// </summary>
     private string _reviewFileId;
+
+    /// <summary>
+    /// Ultima richiesta di un Project già mostrata
+    /// </summary>
+    private ProjectTranslationRequest _projectRequest;
 
     /// <summary>
     /// Filtro della revisione
@@ -871,19 +855,19 @@
     public override IReadOnlyList<UiCommandDefinition> BuildUiCommands(bool busy)
     {
         UiCommandPlacement allSurfaces = UiCommandPlacement.Menu | UiCommandPlacement.Toolbar;
-        TranslationProject project = this.Orchestrator.Project;
+        TranslationTask task = this.Orchestrator.CurrentTask;
         List<UiCommandDefinition> commands = new List<UiCommandDefinition>();
 
-        if (project == null)
+        if (task == null)
         {
-            TranslationProject selected = this.SelectedProject;
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.newProject"), "F5", "add", allSurfaces, UiCommandMenuSection.File, busy,
-                () => { this._step = 0; this.Orchestrator.NewProject(); })
+            TranslationTask selected = this.SelectedTask;
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.newTask"), "F5", "add", allSurfaces, UiCommandMenuSection.File, busy,
+                () => { this._step = 0; this.Orchestrator.NewTask(); })
             {
                 ToolbarOrder = 10
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.openProject"), "", "folder_open", allSurfaces, UiCommandMenuSection.File, busy || selected == null,
-                () => this.OpenProject(selected))
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.openTask"), "", "folder_open", allSurfaces, UiCommandMenuSection.File, busy || selected == null,
+                () => this.OpenTask(selected))
             {
                 ToolbarOrder = 11
             });
@@ -895,22 +879,23 @@
                 Callback = () => this.Resume(selected),
                 ToolbarOrder = 12
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.importProject"), "", "unarchive", allSurfaces, UiCommandMenuSection.File, busy, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.importTask"), "", "unarchive", allSurfaces, UiCommandMenuSection.File, busy, null)
             {
-                AsyncCallback = this.ImportProjectAsync,
+                AsyncCallback = this.ImportTaskAsync,
                 SecondaryToolbar = true,
                 ToolbarOrder = 13
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportProject"), "", "archive", allSurfaces, UiCommandMenuSection.File,
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportTask"), "", "archive", allSurfaces, UiCommandMenuSection.File,
                 busy || selected == null || !this._exportable.Contains(selected.Id), null)
             {
-                AsyncCallback = () => this.ExportProjectAsync(selected),
+                AsyncCallback = () => this.ExportTaskAsync(selected),
                 SecondaryToolbar = true,
                 ToolbarOrder = 14
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.deleteProject"), "", "delete", allSurfaces, UiCommandMenuSection.File, busy || selected == null, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.deleteTask"), "", "delete", allSurfaces, UiCommandMenuSection.File,
+                busy || selected == null || selected.Owner != null, null)
             {
-                AsyncCallback = () => this.DeleteProjectAsync(selected),
+                AsyncCallback = () => this.DeleteTaskAsync(selected),
                 SecondaryToolbar = true,
                 DangerToolbar = true,
                 ToolbarOrder = 15
@@ -918,14 +903,14 @@
             return commands;
         }
 
-        commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.projectsList"), "", "list", allSurfaces, UiCommandMenuSection.File, busy,
-            () => { this._pending = null; this.Orchestrator.CloseProject(); this.ReloadProjects(); })
+        commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.tasksList"), "", "list", allSurfaces, UiCommandMenuSection.File, busy,
+            () => { this._pending = null; this.Orchestrator.CloseTask(); this.ReloadTasks(); })
         {
             SecondaryToolbar = true,
             ToolbarOrder = 18
         });
 
-        bool stopped = project.Analysis != null && project.Analysis.Status == TranslationAnalysisStatus.Stopped;
+        bool stopped = task.Analysis != null && task.Analysis.Status == TranslationAnalysisStatus.Stopped;
         if (this._step == 0)
         {
             commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.list.addFiles"), "F5", "add", allSurfaces, UiCommandMenuSection.File, busy || this.Orchestrator.FilesLocked, null)
@@ -935,10 +920,10 @@
             });
             commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.importGlossary"), "", "upload_file", allSurfaces, UiCommandMenuSection.File, busy || !this.Orchestrator.CanImportGlossary, null)
             {
-                AsyncCallback = this.ImportGlossaryAsync,
+                AsyncCallback = () => this._panel.ImportGlossaryAsync(this.Orchestrator.GetRecords().Count > 0 ? System.IO.Path.GetDirectoryName(this.Orchestrator.GetRecords()[0].InputPath) : ""),
                 ToolbarOrder = 11
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportGlossary"), "", "download", allSurfaces, UiCommandMenuSection.File, busy || project.Glossary == null, null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportGlossary"), "", "download", allSurfaces, UiCommandMenuSection.File, busy || task.Glossary == null, null)
             {
                 AsyncCallback = this.ExportGlossaryAsync,
                 SecondaryToolbar = true,
@@ -946,7 +931,7 @@
             });
             commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.models"), "", "tune", allSurfaces, UiCommandMenuSection.Actions, busy, null)
             {
-                AsyncCallback = this.OpenModelsAsync,
+                AsyncCallback = () => this._panel.OpenModelsAsync(),
                 SecondaryToolbar = true,
                 ToolbarOrder = 16
             });
@@ -956,7 +941,7 @@
                 ToolbarOrder = 17
             });
             commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.next"), "", "arrow_forward", allSurfaces, UiCommandMenuSection.Actions,
-                busy || project.ReachedStep < TranslationProjectStep.Glossary,
+                busy || task.ReachedStep < TranslationTaskStep.Glossary,
                 null)
             {
                 AsyncCallback = () =>
@@ -975,13 +960,13 @@
                 ToolbarOrder = 10
             });
             commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportGlossary"), "", "download", allSurfaces, UiCommandMenuSection.File,
-                busy || project.Glossary == null, null)
+                busy || task.Glossary == null, null)
             {
                 AsyncCallback = this.ExportGlossaryAsync,
                 ToolbarOrder = 11
             });
             commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.next"), "", "arrow_forward", allSurfaces, UiCommandMenuSection.Actions,
-                busy || project.ReachedStep < TranslationProjectStep.Translation,
+                busy || task.ReachedStep < TranslationTaskStep.Translation,
                 null)
             {
                 AsyncCallback = () =>
@@ -1009,26 +994,28 @@
                 });
             }
 
-            if (this._step == STEP_REVIEW && job != null && job.Phase == TranslationJobPhase.UserReview && project.ReachedStep < TranslationProjectStep.Export)
+            if (this._step == STEP_REVIEW && job != null && job.Phase == TranslationJobPhase.UserReview && task.ReachedStep < TranslationTaskStep.Export)
             {
                 commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.approve"), "", "check", allSurfaces, UiCommandMenuSection.Actions,
                     busy || !this.Orchestrator.CanEditCues, null)
                 {
-                    AsyncCallback = () => this.ExportSubtitlesAsync(true),
+                    // Il lavoro di un Project si approva soltanto: l'export lo fa il Project, che riparte
+                    AsyncCallback = task.Owner != null ? this.ApproveReviewAsync : () => this.ExportSubtitlesAsync(true),
                     ToolbarOrder = 13
                 });
             }
 
             if (this._step == STEP_EXPORT)
             {
+                // I tradotti di un lavoro di un Project li scrive il Project
                 commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportSubtitles"), "F10", "save", allSurfaces, UiCommandMenuSection.Actions,
-                    busy || !this.Orchestrator.CanEditCues, null)
+                    busy || !this.Orchestrator.CanEditCues || task.Owner != null, null)
                 {
                     AsyncCallback = () => this.ExportSubtitlesAsync(false),
                     ToolbarOrder = 10
                 });
                 commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportGlossary"), "", "download", allSurfaces, UiCommandMenuSection.File,
-                    busy || project.Glossary == null, null)
+                    busy || task.Glossary == null, null)
                 {
                     AsyncCallback = this.ExportGlossaryAsync,
                     SecondaryToolbar = true,
@@ -1036,20 +1023,20 @@
                 });
             }
 
-            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportProject"), "", "archive", allSurfaces, UiCommandMenuSection.File,
-                busy || !this.Orchestrator.CanExportProject(project, job), null)
+            commands.Add(new UiCommandDefinition(AppText.T("web.toolbox.subtitleTranslation.exportTask"), "", "archive", allSurfaces, UiCommandMenuSection.File,
+                busy || !this.Orchestrator.CanExportTask(task, job), null)
             {
-                AsyncCallback = () => this.ExportProjectAsync(project),
+                AsyncCallback = () => this.ExportTaskAsync(task),
                 SecondaryToolbar = this._step == STEP_EXPORT,
                 ToolbarOrder = 11
             });
         }
 
-        // Analizza sul passo Progetto; dopo una fermata Riprova per un errore, Riprendi per Stop o limite d'uso, sui passi Progetto e Glossario
+        // Analizza sul passo Lavoro; dopo una fermata Riprova per un errore, Riprendi per Stop o limite d'uso, sui passi Lavoro e Glossario
         if (this._step == 0 || (this._step == STEP_GLOSSARY && stopped))
         {
-            bool failed = stopped && project.Analysis.Stop != null &&
-                (project.Analysis.Stop.Reason == TranslationStopReason.AccessError || project.Analysis.Stop.Reason == TranslationStopReason.ServiceError);
+            bool failed = stopped && task.Analysis.Stop != null &&
+                (task.Analysis.Stop.Reason == TranslationStopReason.AccessError || task.Analysis.Stop.Reason == TranslationStopReason.ServiceError);
             string label = failed ? "web.toolbox.subtitleTranslation.retry" : stopped ? "web.toolbox.subtitleTranslation.resume" : "web.toolbox.subtitleTranslation.analyze";
             commands.Add(new UiCommandDefinition(AppText.T(label), "F10", failed ? "refresh" : stopped ? "play_arrow" : "auto_awesome",
                 allSurfaces, UiCommandMenuSection.Actions, busy || !this.Orchestrator.CanStartAnalysis, null)
@@ -1075,15 +1062,35 @@
 
     #region Metodi protetti
 
+    /// <summary>
+    /// Richiesta di un Project di mostrare il file di un suo episodio, null senza
+    /// </summary>
+    [Parameter]
+    public ProjectTranslationRequest ProjectRequest { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        // Aperta da un Project la card va al passo in cui il lavoro aspetta, sul file dell'episodio
+        if (this.ProjectRequest == null || ReferenceEquals(this.ProjectRequest, this._projectRequest) || this.Orchestrator.CurrentTask?.Id != this.ProjectRequest.TaskId)
+            return;
+        this._projectRequest = this.ProjectRequest;
+        this._step = this.TaskStep();
+        if (this.ProjectRequest.FileId.Length > 0)
+            this.SelectReviewFile(this.ProjectRequest.FileId);
+    }
+
     /// <inheritdoc />
     protected override void OnInitialized()
     {
         base.OnInitialized();
+        this._panelContext = CardPanelContext.ForTranslation(this.Orchestrator);
         this.Orchestrator.OnAnalysisFinished += this.HandleAnalysisFinished;
         this.Orchestrator.OnWebSearchRejected += this.HandleWebSearchRejected;
         this.Orchestrator.OnPhaseFinished += this.HandlePhaseFinished;
-        this.ReloadProjects();
-        this._step = this.ProjectStep();
+        this.ReloadTasks();
+        this._step = this.TaskStep();
     }
 
     /// <summary>
@@ -1107,11 +1114,11 @@
     {
         this.InvokeAsync(async () =>
         {
-            TranslationProject project = this.Orchestrator.Project;
-            if (analysis.Status == TranslationAnalysisStatus.Completed && project != null && project.Glossary != null)
+            TranslationTask task = this.Orchestrator.CurrentTask;
+            if (analysis.Status == TranslationAnalysisStatus.Completed && task != null && task.Glossary != null)
             {
                 this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyProposed"),
-                    AppText.Count("web.toolbox.subtitleTranslation.termsCount", project.Glossary.Terms.Count) + " · " + AppText.Count("web.toolbox.subtitleTranslation.charactersCount", project.Glossary.Characters.Count));
+                    AppText.Count("web.toolbox.subtitleTranslation.termsCount", task.Glossary.Terms.Count) + " · " + AppText.Count("web.toolbox.subtitleTranslation.charactersCount", task.Glossary.Characters.Count));
             }
             else if (analysis.Stop != null && analysis.Stop.Reason == TranslationStopReason.Stop)
             {
@@ -1139,17 +1146,17 @@
     }
 
     /// <summary>
-    /// Sceglie un progetto dell'elenco
+    /// Sceglie un lavoro dell'elenco
     /// </summary>
-    /// <param name="project">Progetto della riga</param>
-    private async Task SelectProject(TranslationProject project)
+    /// <param name="task">Lavoro della riga</param>
+    private async Task SelectTask(TranslationTask task)
     {
-        this._selectedId = project.Id;
+        this._selectedId = task.Id;
         await this.OnStateChanged.InvokeAsync();
     }
 
     /// <summary>
-    /// Mostra un passo del progetto aperto, senza l'esito dell'ultimo export e la battuta in modifica
+    /// Mostra un passo del lavoro aperto, senza l'esito dell'ultimo export e la battuta in modifica
     /// </summary>
     /// <param name="index">Indice del passo</param>
     private async Task SelectStep(int index)
@@ -1161,23 +1168,21 @@
     }
 
     /// <summary>
-    /// Approva il glossario e avvia il giro; senza il modello della traduzione, quello della revisione se la modalità lo usa o le
-    /// credenziali dell'accesso il glossario non si approva
+    /// Approva il glossario e, per un lavoro della card, avvia il giro; il lavoro di un Project lo avvia il Project
     /// </summary>
     private void ApproveGlossary()
     {
-        if (!this.CheckModel(TranslationJobPhase.Translation) || !this.CheckModel(TranslationJobPhase.Review))
-            return;
-        if (!this.Orchestrator.IsAccessConfigured)
+        TranslationRefusal refusal = this.Orchestrator.ApproveGlossary();
+        if (refusal != null)
         {
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyTranslationFailed"), AppText.T("ai.error.notConfigured"));
+            this.Notify(NotificationSeverity.Error, refusal.Title, refusal.Message);
             return;
         }
 
         this._pending = null;
-        this._step = STEP_TRANSLATION;
-        this.Orchestrator.ApproveGlossary();
-        this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyApproved"), AppText.F("web.toolbox.subtitleTranslation.revision", this.Orchestrator.Project.Glossary.Revision));
+        if (this.Orchestrator.CurrentTask.Owner == null)
+            this.StartJob();
+        this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyApproved"), AppText.F("web.toolbox.subtitleTranslation.revision", this.Orchestrator.CurrentTask.Glossary.Revision));
     }
 
     /// <summary>
@@ -1187,7 +1192,24 @@
     private void ExcludeFile(TranslationJobFileRow row)
     {
         this.Orchestrator.ExcludeFile(row.FileId);
-        this._step = this.ProjectStep();
+        this._step = this.TaskStep();
+    }
+
+    /// <summary>
+    /// Approva la revisione di un lavoro di un Project, senza export: il Project aperto riparte, esporta e prosegue
+    /// </summary>
+    private async Task ApproveReviewAsync()
+    {
+        this.CancelCueEditing();
+        this.Orchestrator.ApproveReview();
+        this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyReviewApproved"), SubtitleTranslationOrchestrator.DisplayName(this.Orchestrator.CurrentTask));
+        if (this.ProjectOrchestrator.OwnsTranslation)
+        {
+            string error = this.ProjectOrchestrator.Proceed();
+            if (error.Length > 0)
+                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.project.runTitle"), error);
+        }
+        await this.OnStateChanged.InvokeAsync();
     }
 
     /// <summary>
@@ -1212,15 +1234,15 @@
     }
 
     /// <summary>
-    /// Apre un progetto dell'elenco sul passo più avanti raggiunto; un progetto che non si legge resta nell'elenco con un toast
+    /// Apre un lavoro dell'elenco sul passo più avanti raggiunto; un lavoro che non si legge resta nell'elenco con un toast
     /// </summary>
-    /// <param name="project">Progetto della riga</param>
-    /// <returns>True se il progetto è aperto</returns>
-    private bool OpenProject(TranslationProject project)
+    /// <param name="task">Lavoro della riga</param>
+    /// <returns>True se il lavoro è aperto</returns>
+    private bool OpenTask(TranslationTask task)
     {
         try
         {
-            this.Orchestrator.OpenProject(project.Id);
+            this.Orchestrator.OpenTask(task.Id);
         }
         catch (Exception ex)
         {
@@ -1231,18 +1253,18 @@
             return false;
         }
 
-        this._step = this.ProjectStep();
+        this._step = this.TaskStep();
         this._pending = null;
         return true;
     }
 
     /// <summary>
-    /// Apre il progetto scelto e ne riprende la traduzione o l'analisi fermata
+    /// Apre il lavoro scelto e ne riprende la traduzione o l'analisi fermata
     /// </summary>
-    /// <param name="project">Progetto della riga</param>
-    private void Resume(TranslationProject project)
+    /// <param name="task">Lavoro della riga</param>
+    private void Resume(TranslationTask task)
     {
-        if (!this.OpenProject(project))
+        if (!this.OpenTask(task))
             return;
 
         if (this.Orchestrator.Job != null)
@@ -1256,118 +1278,57 @@
     }
 
     /// <summary>
-    /// Cancella il progetto scelto dopo la conferma
+    /// Cancella il lavoro scelto dopo la conferma
     /// </summary>
-    /// <param name="project">Progetto della riga</param>
-    private async Task DeleteProjectAsync(TranslationProject project)
+    /// <param name="task">Lavoro della riga</param>
+    private async Task DeleteTaskAsync(TranslationTask task)
     {
-        string name = SubtitleTranslationOrchestrator.DisplayName(project);
+        string name = SubtitleTranslationOrchestrator.DisplayName(task);
         bool confirmed = await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.subtitleTranslation.deleteTitle"), AppText.F("web.toolbox.subtitleTranslation.deleteMessage", name),
             AppText.T("web.common.delete"), AppText.T("web.common.cancel"));
         if (!confirmed)
             return;
 
-        if (!this.Orchestrator.DeleteProject(project))
+        if (!this.Orchestrator.DeleteTask(task))
             return;
 
         this._selectedId = "";
-        this.ReloadProjects();
+        this.ReloadTasks();
         this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyDeleted"), name);
         await this.OnStateChanged.InvokeAsync();
     }
 
     /// <summary>
-    /// Carica un glossario .xlsx e dice l'esito: le voci lette o il primo errore con la sua cella
-    /// </summary>
-    private async Task ImportGlossaryAsync()
-    {
-        List<TranslationFileRecord> records = this.Orchestrator.GetRecords();
-        string initialPath = records.Count > 0 ? System.IO.Path.GetDirectoryName(records[0].InputPath) : "";
-        string path = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, initialPath, true, false, s_glossaryExtensions);
-        if (string.IsNullOrEmpty(path))
-            return;
-
-        GlossaryImportResult result = this.Orchestrator.ImportGlossary(path);
-        if (result.Glossary != null)
-        {
-            this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyImported"),
-                AppText.Count("web.toolbox.subtitleTranslation.termsCount", this.Orchestrator.Project.ImportedGlossary.TermCount) + " · " +
-                AppText.Count("web.toolbox.subtitleTranslation.charactersCount", this.Orchestrator.Project.ImportedGlossary.CharacterCount));
-        }
-        else if (!string.IsNullOrEmpty(result.Code))
-        {
-            string keyPrefix = result.Code == GlossaryFile.FILE_INVALID || result.Code == GlossaryFile.LANGUAGE_MISMATCH ? "toolbox.subtitleTranslation.glossaryImport." : "toolbox.subtitleTranslation.validation.";
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyImportFailed"),
-                AppText.F(keyPrefix + result.Code, result.Location, result.Detail, LanguageName(result.SourceLanguage), LanguageName(result.TargetLanguage),
-                    LanguageName(this.Orchestrator.Project.SourceLanguage), LanguageName(this.Orchestrator.Project.TargetLanguage)));
-        }
-    }
-
-    /// <summary>
-    /// Apre il dialog dei modelli
-    /// </summary>
-    private async Task OpenModelsAsync()
-    {
-        Dictionary<string, object> parameters = new Dictionary<string, object>();
-        parameters.Add(nameof(SubtitleTranslationModelsDialog.Orchestrator), this.Orchestrator);
-        await AppDialogs.OpenAsync<SubtitleTranslationModelsDialog>(this.DialogService, AppText.T("web.toolbox.subtitleTranslation.models"), parameters,
-            AppDialogs.CreateOptions(AppDialogs.WIDTH_COMPACT, null, this.JsModule), this.JsModule);
-    }
-
-    /// <summary>
-    /// Avvia o riprende l'analisi; senza il modello dell'analisi non parte
+    /// Avvia o riprende l'analisi e mostra il passo Glossario; un rifiuto dell'orchestratore arriva col toast
     /// </summary>
     private void Analyze()
     {
-        if (string.IsNullOrEmpty(this.Orchestrator.Project.Models.Analysis))
+        TranslationRefusal refusal = this.Orchestrator.StartAnalysis();
+        if (refusal != null)
         {
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyModelMissing"),
-                AppText.F("web.toolbox.subtitleTranslation.modelMissing", AppText.T("web.toolbox.subtitleTranslation.models.phase.analysis")));
+            this.Notify(NotificationSeverity.Error, refusal.Title, refusal.Message);
             return;
         }
 
         this._pending = null;
         this._step = STEP_GLOSSARY;
-        this.Orchestrator.StartAnalysis();
     }
 
     /// <summary>
-    /// Avvia o riprende il giro nella fase del job; senza il modello della fase non parte
+    /// Avvia o riprende il giro e mostra il passo della fase del job; un rifiuto dell'orchestratore arriva col toast
     /// </summary>
     private void StartJob()
     {
         TranslationJob job = this.Orchestrator.Job;
         TranslationJobPhase phase = job != null ? job.Phase : TranslationJobPhase.Translation;
-        if (!this.CheckModel(phase))
-            return;
-
-        this._step = phase == TranslationJobPhase.Review ? STEP_REVIEW : STEP_TRANSLATION;
-        this.Orchestrator.StartJob();
-    }
-
-    /// <summary>
-    /// Controlla il modello della fase che parte; la revisione lo chiede solo se la modalità manda i blocchi al modello
-    /// </summary>
-    /// <param name="phase">Fase che parte: traduzione o revisione AI</param>
-    /// <returns>True se la fase può partire</returns>
-    private bool CheckModel(TranslationJobPhase phase)
-    {
-        TranslationJob job = this.Orchestrator.Job;
-        TranslationPhaseModels models = job != null ? job.Models : this.Orchestrator.Project.Models;
-        TranslationReviewMode reviewMode = job != null ? job.ReviewMode : this.Orchestrator.Project.Options.ReviewMode;
-        if (phase == TranslationJobPhase.Review && !TranslationReviewer.ReviewsBlocks(reviewMode))
-            return true;
-
-        string model = phase == TranslationJobPhase.Review ? models.Review : models.Translation;
-        if (string.IsNullOrEmpty(model))
+        TranslationRefusal refusal = this.Orchestrator.StartJob();
+        if (refusal != null)
         {
-            string name = phase == TranslationJobPhase.Review ? "review" : "translation";
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyModelMissing"),
-                AppText.F("web.toolbox.subtitleTranslation.modelMissing", AppText.T("web.toolbox.subtitleTranslation.models.phase." + name)));
-            return false;
+            this.Notify(NotificationSeverity.Error, refusal.Title, refusal.Message);
+            return;
         }
 
-        return true;
+        this._step = phase == TranslationJobPhase.Review ? STEP_REVIEW : STEP_TRANSLATION;
     }
 
     /// <summary>
@@ -1422,7 +1383,7 @@
             }
 
             if (stop == null)
-                this._step = this.ProjectStep();
+                this._step = this.TaskStep();
 
             await this.OnStateChanged.InvokeAsync();
         });
@@ -1459,10 +1420,7 @@
     /// <param name="approve">True per l'approvazione della revisione dell'utente, che dopo la conferma apre il passo Esporta</param>
     private async Task ExportSubtitlesAsync(bool approve)
     {
-        int untranslated = 0;
-        foreach (TranslationExportRow row in this.Orchestrator.GetExportRows())
-            untranslated += row.Untranslated;
-
+        int untranslated = this.Orchestrator.CountUntranslated();
         if (untranslated > 0)
         {
             bool confirmed = await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.subtitleTranslation.exportSubtitles"),
@@ -1471,26 +1429,33 @@
                 return;
         }
 
+        // Con la cartella scelta non valida, vuota compresa, non si approva né si scrive
+        string folderError = this.Orchestrator.OutputFolderError;
+        if (!string.IsNullOrEmpty(folderError))
+        {
+            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifySubtitlesNotExported"), folderError);
+            return;
+        }
+
+        string outputFolder = this.Orchestrator.UseOutputFolder ? this.Orchestrator.OutputFolder : "";
+        List<TranslationExportRow> rows;
         if (approve)
         {
             this.CancelCueEditing();
-            this.Orchestrator.ApproveReview();
             this._step = STEP_EXPORT;
+            rows = await Task.Run(() => this.Orchestrator.ApproveAndExport(outputFolder));
         }
-
-        List<TranslationExportRow> rows = await Task.Run(() => this.Orchestrator.ExportSubtitles());
-        if (rows == null)
+        else
         {
-            string folderError = this.Orchestrator.OutputFolderError;
-            if (!string.IsNullOrEmpty(folderError))
-                this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifySubtitlesNotExported"), folderError);
-            return;
+            rows = await Task.Run(() => this.Orchestrator.ExportSubtitles(outputFolder));
         }
+        if (rows == null)
+            return;
 
         int failed = rows.FindAll(r => !r.Written).Count;
         if (failed == 0)
         {
-            // Tutto scritto: il toast dice le cartelle col solo nome e la pagina torna all'elenco dei progetti
+            // Tutto scritto: il toast dice le cartelle col solo nome e la pagina torna all'elenco dei lavori
             List<string> folders = new List<string>();
             foreach (TranslationExportRow row in rows)
             {
@@ -1501,8 +1466,8 @@
             this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifySubtitlesExported"), string.Join(", ", folders));
             this._exported = null;
             this._pending = null;
-            this.Orchestrator.CloseProject();
-            this.ReloadProjects();
+            this.Orchestrator.CloseTask();
+            this.ReloadTasks();
         }
         else
         {
@@ -1526,36 +1491,36 @@
     }
 
     /// <summary>
-    /// Scrive l'archivio del progetto nella cartella scelta
+    /// Scrive l'archivio del lavoro nella cartella scelta
     /// </summary>
-    /// <param name="project">Progetto aperto o dell'elenco</param>
-    private async Task ExportProjectAsync(TranslationProject project)
+    /// <param name="task">Lavoro aperto o dell'elenco</param>
+    private async Task ExportTaskAsync(TranslationTask task)
     {
-        string initialPath = project.Files.Count > 0 ? System.IO.Path.GetDirectoryName(project.Files[0].Path) : "";
+        string initialPath = task.Files.Count > 0 ? System.IO.Path.GetDirectoryName(task.Files[0].Path) : "";
         string folder = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, initialPath, false, true, null);
         if (string.IsNullOrEmpty(folder))
             return;
 
         try
         {
-            string path = await Task.Run(() => this.Orchestrator.ExportProject(project, folder));
+            string path = await Task.Run(() => this.Orchestrator.ExportTask(task, folder));
             if (!string.IsNullOrEmpty(path))
-                this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyProjectExported"), path);
+                this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyTaskExported"), path);
         }
         catch (Exception ex)
         {
             if (!(ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException))
                 throw;
 
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyProjectExportFailed"), ex.Message);
+            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyTaskExportFailed"), ex.Message);
         }
     }
 
     /// <summary>
-    /// Importa un archivio: controlli, conferma della sostituzione di un progetto presente, cartella dei sorgenti; poi apre il
-    /// progetto al passo raggiunto
+    /// Importa un archivio: controlli, conferma della sostituzione di un lavoro presente, cartella dei sorgenti; poi apre il
+    /// lavoro al passo raggiunto
     /// </summary>
-    private async Task ImportProjectAsync()
+    private async Task ImportTaskAsync()
     {
         string zipPath = await AppDialogs.BrowseAsync(this.DialogService, this.JsModule, "", true, false, s_archiveExtensions);
         if (string.IsNullOrEmpty(zipPath))
@@ -1571,7 +1536,7 @@
             if (!(ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException))
                 throw;
 
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyProjectImportFailed"), ex.Message);
+            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyTaskImportFailed"), ex.Message);
             return;
         }
 
@@ -1579,8 +1544,8 @@
         {
             bool replace = await AppDialogs.ConfirmAsync(this.DialogService, AppText.T("web.toolbox.subtitleTranslation.importReplaceTitle"),
                 AppText.F("web.toolbox.subtitleTranslation.importReplaceMessage", SubtitleTranslationOrchestrator.DisplayName(inspection.Existing),
-                    inspection.Existing.UpdatedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), SubtitleTranslationOrchestrator.DisplayName(inspection.Project),
-                    inspection.Project.UpdatedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)),
+                    inspection.Existing.UpdatedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), SubtitleTranslationOrchestrator.DisplayName(inspection.Task),
+                    inspection.Task.UpdatedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)),
                 AppText.T("web.toolbox.subtitleTranslation.importReplace"), AppText.T("web.common.cancel"));
             if (!replace)
                 return;
@@ -1590,26 +1555,26 @@
         if (string.IsNullOrEmpty(folder))
             return;
 
-        TranslationProject project;
+        TranslationTask task;
         try
         {
-            project = await Task.Run(() => this.Orchestrator.ImportProject(zipPath, folder, inspection.Existing != null));
+            task = await Task.Run(() => this.Orchestrator.ImportTask(zipPath, folder, inspection.Existing != null));
         }
         catch (Exception ex)
         {
             if (!(ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is InvalidOperationException))
                 throw;
 
-            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyProjectImportFailed"), ex.Message);
+            this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyTaskImportFailed"), ex.Message);
             return;
         }
 
-        if (project == null)
+        if (task == null)
             return;
 
-        this.ReloadProjects();
-        this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyProjectImported"), SubtitleTranslationOrchestrator.DisplayName(project));
-        this.OpenProject(project);
+        this.ReloadTasks();
+        this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyTaskImported"), SubtitleTranslationOrchestrator.DisplayName(task));
+        this.OpenTask(task);
     }
 
     /// <summary>
@@ -1660,9 +1625,9 @@
     /// <param name="change">Modifica della cella</param>
     private void ChangeEntry<T>(T entry, Action<T> change) where T : class
     {
-        TranslationProject project = this.Orchestrator.Project;
-        Glossary glossary = project.Glossary;
-        GlossaryBuilder builder = new GlossaryBuilder(project.SourceLanguage, project.TargetLanguage);
+        TranslationTask task = this.Orchestrator.CurrentTask;
+        Glossary glossary = task.Glossary;
+        GlossaryBuilder builder = new GlossaryBuilder(task.SourceLanguage, task.TargetLanguage);
         bool adding = ReferenceEquals(entry, this._pending);
         bool incomplete = false;
         string error = "";
@@ -1817,28 +1782,28 @@
         @<div class="rf-translation-thinking"><AiThinkingComponent Phrase="@Orchestrator.Phrase" Detail="@Orchestrator.Detail" StartedAt="@Orchestrator.CallStartedAt" /></div>;
 
     /// <summary>
-    /// Rilegge i progetti salvati e i loro job; un job illeggibile lascia il progetto nell'elenco senza job, e l'apertura ne dà il motivo
+    /// Rilegge i lavori salvati e i loro job; un job illeggibile lascia il lavoro nell'elenco senza job, e l'apertura ne dà il motivo
     /// </summary>
-    private void ReloadProjects()
+    private void ReloadTasks()
     {
-        this._projects = this.Orchestrator.ListProjects();
+        this._tasks = this.Orchestrator.ListTasks();
         this._jobs = new Dictionary<string, TranslationJob>(StringComparer.Ordinal);
         this._jobsToResume = new HashSet<string>(StringComparer.Ordinal);
         this._exportable = new HashSet<string>(StringComparer.Ordinal);
-        foreach (TranslationProject project in this._projects)
+        foreach (TranslationTask task in this._tasks)
         {
             try
             {
-                TranslationJob job = this.Orchestrator.LoadJob(project);
+                TranslationJob job = this.Orchestrator.LoadJob(task);
                 if (job == null)
                     continue;
 
-                this._jobs[project.Id] = job;
+                this._jobs[task.Id] = job;
                 if (job.Status == TranslationJobStatus.Paused && (job.Phase == TranslationJobPhase.Review ||
                     (job.Phase == TranslationJobPhase.Translation && this.Orchestrator.HasFilesToTranslate(job))))
-                    this._jobsToResume.Add(project.Id);
-                if (this.Orchestrator.CanExportProject(project, job))
-                    this._exportable.Add(project.Id);
+                    this._jobsToResume.Add(task.Id);
+                if (this.Orchestrator.CanExportTask(task, job))
+                    this._exportable.Add(task.Id);
             }
             catch (Exception ex)
             {
@@ -1849,30 +1814,30 @@
     }
 
     /// <summary>
-    /// Passo da mostrare per il progetto aperto: col job Glossario se il glossario cambiato nella pausa della traduzione è da
+    /// Passo da mostrare per il lavoro aperto: col job Glossario se il glossario cambiato nella pausa della traduzione è da
     /// approvare, Traduzione se un file è bloccato, poi il passo della sua fase, Esporta se già raggiunto dalla revisione
-    /// dell'utente; Glossario con l'analisi partita, altrimenti Progetto
+    /// dell'utente; Glossario con l'analisi partita, altrimenti Lavoro
     /// </summary>
     /// <returns>Indice del passo</returns>
-    private int ProjectStep()
+    private int TaskStep()
     {
-        TranslationProject project = this.Orchestrator.Project;
-        if (project == null)
+        TranslationTask task = this.Orchestrator.CurrentTask;
+        if (task == null)
             return 0;
 
         TranslationJob job = this.Orchestrator.Job;
-        if (job != null && job.Phase == TranslationJobPhase.Translation && project.Glossary.Status == GlossaryStatus.Draft)
+        if (job != null && job.Phase == TranslationJobPhase.Translation && task.Glossary.Status == GlossaryStatus.Draft)
             return STEP_GLOSSARY;
         if (job != null && this.Orchestrator.HasBlockedFiles)
             return STEP_TRANSLATION;
         if (job != null && job.Phase == TranslationJobPhase.Review)
             return STEP_REVIEW;
         if (job != null && job.Phase == TranslationJobPhase.UserReview)
-            return project.ReachedStep >= TranslationProjectStep.Export ? STEP_EXPORT : STEP_REVIEW;
+            return task.ReachedStep >= TranslationTaskStep.Export ? STEP_EXPORT : STEP_REVIEW;
         if (job != null)
             return STEP_TRANSLATION;
 
-        return this.Orchestrator.IsBusy || project.ReachedStep >= TranslationProjectStep.Glossary ? STEP_GLOSSARY : 0;
+        return this.Orchestrator.IsBusy || task.ReachedStep >= TranslationTaskStep.Glossary ? STEP_GLOSSARY : 0;
     }
 
     /// <summary>
@@ -1952,7 +1917,7 @@
     /// </summary>
     /// <param name="code">Codice ISO 639-2</param>
     /// <returns>Nome da mostrare</returns>
-    private static string LanguageName(string code)
+    internal static string LanguageName(string code)
     {
         if (string.IsNullOrEmpty(code))
             return "—";
@@ -2013,11 +1978,11 @@
     }
 
     /// <summary>
-    /// Progetto scelto nell'elenco, null se nessuno
+    /// Lavoro scelto nell'elenco, null se nessuno
     /// </summary>
-    private TranslationProject SelectedProject
+    private TranslationTask SelectedTask
     {
-        get { return this._projects.Find(p => p.Id == this._selectedId); }
+        get { return this._tasks.Find(p => p.Id == this._selectedId); }
     }
 
     #endregion

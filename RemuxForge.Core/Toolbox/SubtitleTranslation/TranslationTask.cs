@@ -4,12 +4,12 @@ using System.Collections.Generic;
 namespace RemuxForge.Core.Toolbox.SubtitleTranslation
 {
     /// <summary>
-    /// Passo della card raggiunto da un progetto
+    /// Passo della card raggiunto da un lavoro
     /// </summary>
-    public enum TranslationProjectStep
+    public enum TranslationTaskStep
     {
         /// <summary>File, lingue e contesto</summary>
-        Project,
+        Task,
 
         /// <summary>Analisi e glossario</summary>
         Glossary,
@@ -37,7 +37,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     }
 
     /// <summary>
-    /// Tipo riconosciuto di un'unità del progetto: una combinazione di stile, attore ed effetto delle righe ASS/SSA, o un tratto
+    /// Tipo riconosciuto di un'unità del lavoro: una combinazione di stile, attore ed effetto delle righe ASS/SSA, o un tratto
     /// di una tratta SRT ripetuta fra i file. Il file tradotto è quello sorgente con tradotto solo il testo nella lingua d'origine
     /// </summary>
     public enum TranslationStyleKind
@@ -57,16 +57,16 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     }
 
     /// <summary>
-    /// Progetto di traduzione: file sorgente, lingue, contesto, modelli e glossario del suo unico giro
+    /// Lavoro di traduzione: file sorgente, lingue, contesto, modelli e glossario del suo unico giro
     /// </summary>
-    public class TranslationProject
+    public class TranslationTask
     {
         #region Costanti
 
         /// <summary>
-        /// Versione del formato di project.json
+        /// Versione del formato di task.json
         /// </summary>
-        public const int SCHEMA_VERSION = 3;
+        public const int SCHEMA_VERSION = 4;
 
         #endregion
 
@@ -75,7 +75,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Costruttore
         /// </summary>
-        public TranslationProject()
+        public TranslationTask()
         {
             this.SchemaVersion = SCHEMA_VERSION;
             this.Id = "";
@@ -87,17 +87,17 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             this.Context = "";
             this.Models = new TranslationPhaseModels();
             this.ReasoningEfforts = new TranslationPhaseModels();
-            this.Options = new TranslationProjectOptions();
-            this.Files = new List<TranslationProjectFile>();
-            this.Styles = new List<TranslationProjectStyle>();
+            this.Options = new TranslationTaskOptions();
+            this.Files = new List<TranslationTaskFile>();
+            this.Styles = new List<TranslationTaskStyle>();
             this.Stretches = null;
             this.NextFileNumber = 1;
             this.Glossary = null;
             this.ImportedGlossary = null;
             this.Analysis = null;
-            this.ReachedStep = TranslationProjectStep.Project;
-            this.ActiveJobId = null;
-            this.JobIds = new List<string>();
+            this.ReachedStep = TranslationTaskStep.Task;
+            this.JobId = null;
+            this.Owner = null;
         }
 
         #endregion
@@ -155,25 +155,25 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public TranslationPhaseModels ReasoningEfforts { get; set; }
 
         /// <summary>
-        /// Opzioni del progetto
+        /// Opzioni del lavoro
         /// </summary>
-        public TranslationProjectOptions Options { get; set; }
+        public TranslationTaskOptions Options { get; set; }
 
         /// <summary>
         /// File sorgente nell'ordine di aggiunta
         /// </summary>
-        public List<TranslationProjectFile> Files { get; set; }
+        public List<TranslationTaskFile> Files { get; set; }
 
         /// <summary>
         /// Combinazioni di stile, attore ed effetto delle righe ASS/SSA col tipo riconosciuto, senza tipo prima del riconoscimento
         /// </summary>
-        public List<TranslationProjectStyle> Styles { get; set; }
+        public List<TranslationTaskStyle> Styles { get; set; }
 
         /// <summary>
-        /// Tratte SRT ripetute fra i file col tipo riconosciuto; null finché i tipi del progetto non sono riconosciuti, vuota dopo
+        /// Tratte SRT ripetute fra i file col tipo riconosciuto; null finché i tipi del lavoro non sono riconosciuti, vuota dopo
         /// il riconoscimento se non ce ne sono
         /// </summary>
-        public List<TranslationProjectStretch> Stretches { get; set; }
+        public List<TranslationTaskStretch> Stretches { get; set; }
 
         /// <summary>
         /// Prossimo numero di fileId, mai riusato
@@ -198,32 +198,65 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Passo raggiunto
         /// </summary>
-        public TranslationProjectStep ReachedStep { get; set; }
+        public TranslationTaskStep ReachedStep { get; set; }
 
         /// <summary>
-        /// Job attivo del progetto, null prima dell'avvio del giro
+        /// Job dell'unico giro del lavoro, null prima dell'avvio
         /// </summary>
-        public string ActiveJobId { get; set; }
+        public string JobId { get; set; }
 
         /// <summary>
-        /// Job del progetto, il più recente in fondo
+        /// Project che ha creato il lavoro e lo pilota, null per un lavoro della card
         /// </summary>
-        public List<string> JobIds { get; set; }
+        public TranslationTaskOwner Owner { get; set; }
 
         #endregion
     }
 
     /// <summary>
-    /// Sottotitolo sorgente del progetto
+    /// Project proprietario di un lavoro di traduzione
     /// </summary>
-    public class TranslationProjectFile
+    public class TranslationTaskOwner
     {
         #region Costruttore
 
         /// <summary>
         /// Costruttore
         /// </summary>
-        public TranslationProjectFile()
+        public TranslationTaskOwner()
+        {
+            this.Id = "";
+            this.Name = "";
+        }
+
+        #endregion
+
+        #region Proprietà
+
+        /// <summary>
+        /// Identificativo del Project
+        /// </summary>
+        public string Id { get; set; }
+
+        /// <summary>
+        /// Nome del Project alla creazione del lavoro
+        /// </summary>
+        public string Name { get; set; }
+
+        #endregion
+    }
+
+    /// <summary>
+    /// Sottotitolo sorgente del lavoro
+    /// </summary>
+    public class TranslationTaskFile
+    {
+        #region Costruttore
+
+        /// <summary>
+        /// Costruttore
+        /// </summary>
+        public TranslationTaskFile()
         {
             this.Id = "";
             this.Path = "";
@@ -281,7 +314,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public string RejectedReason { get; set; }
 
         /// <summary>
-        /// Aggiunta al progetto
+        /// Aggiunta al lavoro
         /// </summary>
         public DateTimeOffset AddedAt { get; set; }
 
@@ -289,16 +322,16 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     }
 
     /// <summary>
-    /// Combinazione di stile, attore ed effetto delle righe ASS/SSA del progetto col tipo riconosciuto
+    /// Combinazione di stile, attore ed effetto delle righe ASS/SSA del lavoro col tipo riconosciuto
     /// </summary>
-    public class TranslationProjectStyle
+    public class TranslationTaskStyle
     {
         #region Costruttore
 
         /// <summary>
         /// Costruttore
         /// </summary>
-        public TranslationProjectStyle()
+        public TranslationTaskStyle()
         {
             this.Name = "";
             this.Actor = "";
@@ -334,17 +367,17 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     }
 
     /// <summary>
-    /// Tratta SRT ripetuta fra i file del progetto col tipo riconosciuto di ogni riga: le battute di un file che ne ripetono
+    /// Tratta SRT ripetuta fra i file del lavoro col tipo riconosciuto di ogni riga: le battute di un file che ne ripetono
     /// almeno tre righe consecutive prendono il tipo della loro riga
     /// </summary>
-    public class TranslationProjectStretch
+    public class TranslationTaskStretch
     {
         #region Costruttore
 
         /// <summary>
         /// Costruttore
         /// </summary>
-        public TranslationProjectStretch()
+        public TranslationTaskStretch()
         {
             this.Lines = new List<string>();
             this.Kinds = new List<TranslationStyleKind>();
@@ -408,12 +441,12 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Costanti
 
         /// <summary>
-        /// Modello di tutti i passi di un progetto nuovo, se l'accesso lo offre
+        /// Modello di tutti i passi di un lavoro nuovo, se l'accesso lo offre
         /// </summary>
         public const string DEFAULT_MODEL = "gpt-6.1-sol";
 
         /// <summary>
-        /// Livello di ragionamento di tutti i passi di un progetto nuovo, se il modello lo accetta
+        /// Livello di ragionamento di tutti i passi di un lavoro nuovo, se il modello lo accetta
         /// </summary>
         public const string DEFAULT_REASONING_EFFORT = "medium";
 
@@ -454,14 +487,14 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     }
 
     /// <summary>
-    /// Opzioni del progetto
+    /// Opzioni del lavoro
     /// </summary>
-    public class TranslationProjectOptions
+    public class TranslationTaskOptions
     {
         #region Costanti
 
         /// <summary>
-        /// File tradotti in parallelo di un progetto nuovo
+        /// File tradotti in parallelo di un lavoro nuovo
         /// </summary>
         public const int DEFAULT_PARALLEL_FILES = 2;
 
@@ -482,7 +515,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Costruttore
         /// </summary>
-        public TranslationProjectOptions()
+        public TranslationTaskOptions()
         {
             this.ReviewMode = TranslationReviewMode.Full;
             this.MaxParallelFiles = DEFAULT_PARALLEL_FILES;
@@ -498,7 +531,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public int MaxParallelFiles { get; set; }
 
         /// <summary>
-        /// Modalità della revisione AI, completa nei progetti nuovi; i progetti salvati tengono la loro
+        /// Modalità della revisione AI, completa nei lavori nuovi; i lavori salvati tengono la loro
         /// </summary>
         public TranslationReviewMode ReviewMode { get; set; }
 

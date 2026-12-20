@@ -1,0 +1,158 @@
+@using RemuxForge.Core.Toolbox.Common
+@inherits ToolboxBatchPageBase<RenameOrchestrator, RenameRecord>
+
+@{
+    List<RenameRecord> records = Orchestrator.GetRecords();
+    List<RenameRow> rows = Orchestrator.GetRows(this._methodsContext.PendingRenameMethod);
+    bool busy = Orchestrator.IsBusy;
+}
+<div class="rf-panel rf-tool-page">
+    @if (records.Count == 0)
+    {
+        <ToolboxEmptyState Title="@AppText.T("web.toolbox.rename.emptyTitle")">
+            <RadzenButton Text="@AppText.T("web.toolbox.list.addFiles")" Icon="add" Disabled="@busy" Click="@AddFilesAsync" />
+        </ToolboxEmptyState>
+    }
+    else
+    {
+        <div class="renamer-content">
+            <div class="renamer-body">
+                <div class="renamer-file-list">
+                    <RadzenDataGrid TItem="RenameRow"
+                                    Data="@rows"
+                                    class="rf-data-grid renamer-preview-grid"
+                                    AllowAlternatingRows="false"
+                                    AllowColumnResize="true"
+                                    AllowPaging="false"
+                                    AllowSorting="false"
+                                    GridLines="DataGridGridLines.Both"
+                                    RowRender="this.RenderPreviewRow">
+                        <Columns>
+                            <RadzenDataGridColumn TItem="RenameRow"
+                                                  Title="@AppText.T("web.rename.originalName")"
+                                                  Width="50%"
+                                                  MinWidth="2.5rem"
+                                                  MaxWidth="720px">
+                                <Template Context="row">
+                                    <span title="@row.Record.InputPath">@row.Preview.OriginalName</span>
+                                </Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="RenameRow"
+                                                  Title="@AppText.T("web.rename.newName")"
+                                                  Width="50%"
+                                                  MinWidth="2.5rem"
+                                                  MaxWidth="720px">
+                                <Template Context="row">
+                                    @if (IsFailed(row))
+                                    {
+                                        <span title="@GetFailure(row)">@GetFailure(row)</span>
+                                    }
+                                    else
+                                    {
+                                        <span title="@(row.Preview.ErrorMessage.Length > 0 ? row.Preview.NewName + "\n" + row.Preview.ErrorMessage : row.Preview.NewName)">@row.Preview.NewName</span>
+                                    }
+                                </Template>
+                            </RadzenDataGridColumn>
+                        </Columns>
+                    </RadzenDataGrid>
+                </div>
+
+                <RenameMethodsComponent Context="@_methodsContext" OnChanged="@StateHasChanged" />
+            </div>
+
+            <div class="renamer-statusbar">
+                <span>@this.BuildStatusText(rows)</span>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Estensioni proposte dal browser: i contenitori video dell'app
+    /// </summary>
+    private static readonly List<string> s_extensions = new List<string>(MediaContainerFormats.Extensions);
+
+    /// <summary>
+    /// Contesto dei metodi sulla pila della card
+    /// </summary>
+    private CardPanelContext _methodsContext;
+
+    /// <inheritdoc />
+    protected override List<string> FileExtensions
+    {
+        get { return s_extensions; }
+    }
+
+    /// <summary>
+    /// Prepara il contesto dei metodi sulla pila della card; «Abbina…» apre l'abbinamento al catalogo sui file della card
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        this._methodsContext = CardPanelContext.ForRename(this.Orchestrator, async () =>
+        {
+            Dictionary<string, object> parameters = new Dictionary<string, object>();
+            parameters.Add(nameof(MediaCatalogMatchDialogComponent.Files), Orchestrator.GetRecords().ConvertAll(record => record.InputPath));
+            parameters.Add(nameof(MediaCatalogMatchDialogComponent.RenameMode), true);
+            return await AppDialogs.OpenAsync<MediaCatalogMatchDialogComponent>(this.DialogService, AppText.T("web.mediaCatalogMatch.title"), parameters,
+                AppDialogs.CreateOptions(AppDialogs.WIDTH_AI_WIZARD, null, null), null) as MediaCatalogRenameMatch;
+        });
+    }
+
+    /// <summary>
+    /// True se la riga mostra perché il file resta com'è: i dati tecnici che la pila chiede non si leggono, oppure l'ultima rinomina
+    /// non lo ha toccato e la pila non gli dà un nome nuovo
+    /// </summary>
+    /// <param name="row">Riga dell'anteprima</param>
+    /// <returns>True se la riga mostra un errore al posto del nome nuovo</returns>
+    private static bool IsFailed(RenameRow row)
+    {
+        return row.Preview.Skipped || (row.Record.Result.Status == ToolboxItemStatus.Failed && !row.IsChanged);
+    }
+
+    /// <summary>
+    /// Motivo per cui il file resta com'è
+    /// </summary>
+    /// <param name="row">Riga dell'anteprima</param>
+    /// <returns>Errore della lettura dei dati tecnici o della rinomina</returns>
+    private static string GetFailure(RenameRow row)
+    {
+        return row.Preview.Skipped ? row.Preview.ErrorMessage : row.Record.Result.Message;
+    }
+
+    /// <summary>
+    /// Riepilogo della barra di stato: file, nomi cambiati, conflitti ed errori dell'anteprima
+    /// </summary>
+    /// <param name="rows">Righe dell'anteprima</param>
+    /// <returns>Testo della barra di stato</returns>
+    private string BuildStatusText(List<RenameRow> rows)
+    {
+        int conflictCount = rows.FindAll(r => r.Preview.HasConflict).Count;
+        int errorCount = rows.FindAll(r => r.Preview.HasError || r.Preview.Skipped).Count;
+        string text = AppText.Count("web.rename.statusBase", rows.Count, rows.FindAll(r => r.IsChanged).Count);
+
+        if (conflictCount > 0)
+            text = text + AppText.Count("web.rename.statusConflictsSuffix", conflictCount);
+        if (errorCount > 0)
+            text = text + AppText.Count("web.rename.statusErrorsSuffix", errorCount);
+
+        return text;
+    }
+
+    /// <summary>
+    /// Applica lo stato visuale alle righe dell'anteprima
+    /// </summary>
+    /// <param name="args">Argomenti rendering riga</param>
+    private void RenderPreviewRow(RowRenderEventArgs<RenameRow> args)
+    {
+        if (args.Data.Preview.HasConflict)
+            args.Attributes["class"] = "rz-data-row conflict";
+        else if (args.Data.Preview.HasError)
+            args.Attributes["class"] = "rz-data-row error";
+        else if (IsFailed(args.Data))
+            args.Attributes["class"] = "rz-data-row failed";
+        else if (args.Data.IsChanged)
+            args.Attributes["class"] = "rz-data-row changed";
+    }
+}

@@ -170,7 +170,7 @@ namespace RemuxForge.Cli
                 PrintConfiguration(opts, pipeline.CodecPatterns);
 
                 // Scan file
-                records = pipeline.ScanFiles();
+                records = pipeline.ScanFiles(false);
 
                 // Analizza e processa ogni file, fino all'interruzione
                 for (int i = 0; i < records.Count && !cancellation.IsCancellationRequested; i++)
@@ -280,7 +280,7 @@ namespace RemuxForge.Cli
                     stats.SyncFailed++;
                 }
                 // Errori generici (merge fallito, encoding fallito, etc.)
-                else if (r.Status == FileStatus.Error)
+                else if (r.Status == FileStatus.Error || r.Status == FileStatus.MuxError)
                 {
                     stats.Errors++;
                 }

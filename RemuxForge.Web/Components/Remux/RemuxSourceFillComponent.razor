@@ -1,0 +1,59 @@
+@using System.Linq
+@using System.Threading.Tasks
+
+@if (Context.SourceFillState != PanelFieldState.Absent)
+{
+    <RemuxFieldComponent Label="@AppText.T("web.config.toggle.audioSourceFill")" Component="@Context.FieldName("AudioSourceFill")" HelpKey="audioSourceFill"><RadzenSwitch TValue="bool" Name="@Context.FieldName("AudioSourceFill")" Value="@Enabled" Change="ChangeEnabled" Disabled="@Context.Disabled" /></RemuxFieldComponent>
+    @if (Enabled)
+    {
+        <RemuxFieldComponent Label="@AppText.T("web.remux.label.fillThreshold")" Required="true" Field="AudioSourceFillThresholdMs" Component="@Context.FieldName("AudioSourceFillThresholdMs")" HelpKey="audioSourceFillThreshold"><RadzenNumeric TValue="int" Name="@Context.FieldName("AudioSourceFillThresholdMs")" Disabled="@Context.Disabled" Value="@O.AudioSourceFillThresholdMs" Change="@(v => Edit(settings => settings.AudioSourceFillThresholdMs = v))" /><span class="rf-remux-unit">ms</span></RemuxFieldComponent>
+        <RemuxFieldComponent Label="@AppText.T("web.remux.label.fillLanguage")" Required="true" Field="AudioSourceFillLanguage" HelpKey="audioSourceFillLang"><LanguageChipsComponent Multiple="false" Label="@AppText.T("web.remux.label.fillLanguage")" Disabled="@Context.Disabled" IsReadOnly="@(() => Context.ReadOnly)" Choices="@Context.SourceFillLanguages" Value="@O.AudioSourceFillLanguage" ValueChanged="@(v => Edit(settings => settings.AudioSourceFillLanguage = v))" /></RemuxFieldComponent>
+        <RemuxFieldComponent Label="@AppText.T("web.remux.label.fillGain")" Field="AudioSourceFillGainDb" Component="@Context.FieldName("AudioSourceFillGainDb")" HelpKey="audioSourceFillGain"><RadzenNumeric TValue="double" Name="@Context.FieldName("AudioSourceFillGainDb")" Disabled="@Context.Disabled" Value="@O.AudioSourceFillGainDb" Change="@(v => Edit(settings => settings.AudioSourceFillGainDb = v))" /><span class="rf-remux-unit">dB</span></RemuxFieldComponent>
+        <RemuxFieldComponent Label="@AppText.T("web.remux.label.fillWhere")" Required="true" Field="AudioSourceFillStart" Component="@Context.FieldName("AudioSourceFillStart")" HelpKey="audioSourceFillStart">
+            <div class="rf-remux-fill-flags">
+                <div @onfocusin="@(() => Wizard?.SetHelp("audioSourceFillStart"))" @onmouseenter="@(() => Wizard?.SetHelp("audioSourceFillStart"))"><RadzenSwitch Name="@Context.FieldName("AudioSourceFillStart")" TValue="bool" Disabled="@Context.Disabled" Value="@O.AudioSourceFillStart" Change="@(v => Edit(settings => settings.AudioSourceFillStart = v))" /><RadzenLabel Component="@Context.FieldName("AudioSourceFillStart")" Text="@AppText.T("web.config.toggle.start")" /></div>
+                <div @onfocusin="@(() => Wizard?.SetHelp("audioSourceFillEnd"))" @onmouseenter="@(() => Wizard?.SetHelp("audioSourceFillEnd"))"><RadzenSwitch Name="@Context.FieldName("AudioSourceFillEnd")" TValue="bool" Disabled="@Context.Disabled" Value="@O.AudioSourceFillEnd" Change="@(v => Edit(settings => settings.AudioSourceFillEnd = v))" /><RadzenLabel Component="@Context.FieldName("AudioSourceFillEnd")" Text="@AppText.T("web.config.toggle.end")" /></div>
+                <div @onfocusin="@(() => Wizard?.SetHelp("audioSourceFillInsert"))" @onmouseenter="@(() => Wizard?.SetHelp("audioSourceFillInsert"))"><RadzenSwitch Name="@Context.FieldName("AudioSourceFillInsertSilence")" TValue="bool" Disabled="@Context.Disabled" Value="@O.AudioSourceFillInsertSilence" Change="@(v => Edit(settings => settings.AudioSourceFillInsertSilence = v))" /><RadzenLabel Component="@Context.FieldName("AudioSourceFillInsertSilence")" Text="@AppText.T("web.config.toggle.insertSilence")" /></div>
+            </div>
+        </RemuxFieldComponent>
+    }
+}
+
+@code {
+    [CascadingParameter] public IWizardFieldHost Wizard { get; set; }
+    [Parameter] public PanelContext Context { get; set; }
+    /// <summary>Riempimento dal Source acceso: resta acceso anche con i campi ancora vuoti</summary>
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public EventCallback<bool> EnabledChanged { get; set; }
+    /// <summary>Campo del riempimento modificato: l'ospite rivalida la sezione</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private IRemuxLangSettings O => Context.Sync;
+    private bool IsBlocked => Context.ReadOnly;
+
+    /// <summary>Con il riempimento acceso soglia, lingua e almeno una posizione sono obbligatori</summary>
+    public static void Validate(IRemuxLangSettings o, List<PipelineInitializationIssue> errors)
+    {
+        void Require(bool invalid, string field, string key)
+        {
+            if (invalid && !errors.Any(e => e.Field == field && e.Message == AppText.T(key)))
+                errors.Add(new PipelineInitializationIssue("sourceFill", AppText.T(key), field, "Processing"));
+        }
+        Require(o.AudioSourceFillThresholdMs <= 0, "AudioSourceFillThresholdMs", "validation.sourceFillThresholdPositive");
+        Require(string.IsNullOrWhiteSpace(o.AudioSourceFillLanguage), "AudioSourceFillLanguage", "validation.sourceFillLanguageRequired");
+        Require(!o.AudioSourceFillStart && !o.AudioSourceFillEnd && !o.AudioSourceFillInsertSilence, "AudioSourceFillStart", "validation.sourceFillModeRequired");
+    }
+
+    private async Task ChangeEnabled(bool enabled)
+    {
+        if (this.IsBlocked) return;
+        if (!enabled) this.Context.EditSync(IRemuxLangSettings.ClearSourceFill);
+        await this.EnabledChanged.InvokeAsync(enabled);
+    }
+
+    private async Task Edit(Action<IRemuxLangSettings> change)
+    {
+        if (this.IsBlocked) return;
+        this.Context.EditSync(change);
+        await this.OnChanged.InvokeAsync();
+    }
+}

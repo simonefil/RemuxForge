@@ -1,6 +1,7 @@
 @using System.Linq
 @using System.IO
 @using System.Threading.Tasks
+@using RemuxForge.Web.Components.Toolbox
 @implements IDisposable
 @implements IAsyncDisposable
 
@@ -60,24 +61,7 @@
                             <RadzenButton ButtonType="ButtonType.Button" Text="@AppText.T("web.remux.delete")" Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger"
                                           Disabled="@(EditingLocked || string.IsNullOrEmpty(_presetToLoad))" Click="DeletePresetAsync" />
                         </RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.remux.muxKind")" Field="Mode" HelpKey="mode">
-                            <div class="rf-mux-cards" role="radiogroup" aria-label="@AppText.T("web.remux.muxKind")">
-                                @for (int i = 0; i < MuxCards.Length; i++)
-                                {
-                                    int cardIndex = i;
-                                    RemuxMuxKind current = MuxCards[i].Kind;
-                                    bool selected = Draft.MuxKind == current;
-                                    <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")" tabindex="@(selected ? 0 : -1)" class="rf-mux-card @(selected ? "selected" : "")" disabled="@EditingLocked"
-                                            @ref="_muxCardRefs[cardIndex]" @onclick="@(() => SetMuxKind(current))" @onkeydown="@(e => MuxCardKey(e, cardIndex))"
-                                            @onmouseenter="@(() => SetMuxHelp(current))" @onfocus="@(() => SetMuxHelp(current))">
-                                        <span class="rf-mux-card-check" aria-hidden="true"><RadzenIcon Icon="check_circle" /></span>
-                                        <span class="rf-mux-card-icon" aria-hidden="true"><RadzenIcon Icon="@MuxCards[i].Icon" /></span>
-                                        <span class="rf-mux-card-title">@MuxLabel(current)</span>
-                                        <span class="rf-mux-card-text">@AppText.T("web.remux.muxDescription." + current)</span>
-                                    </button>
-                                }
-                            </div>
-                        </RemuxFieldComponent>
+                        <RemuxMuxKindComponent Context="_syncContext" OnChanged="MuxKindChanged" OnHelp="SetMuxHelp" />
                     }
                     else if (_section == 1)
                     {
@@ -85,7 +69,7 @@
                             <RadzenTextBox Name="SourceFolder" Value="@O.SourceFolder" Change="@(v => ChangeInput(0, v))" Disabled="@EditingLocked" Style="width:100%" />
                             <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@EditingLocked" Click="@(() => Browse(0))" />
                         </RemuxFieldComponent>
-                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.lang")" Required="@_sourceIsFile" Field="LanguageFolder" HelpKey="language">
+                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.lang")" Required="@(_sourceIsFile && string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder))" Field="LanguageFolder" HelpKey="language">
                             <RadzenTextBox Name="LanguageFolder" Value="@O.LanguageFolder" Change="@(v => ChangeInput(1, v))" Disabled="@EditingLocked" Style="width:100%" />
                             <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@EditingLocked" Click="@(() => Browse(1))" />
                         </RemuxFieldComponent>
@@ -95,6 +79,24 @@
                         <RemuxFieldComponent Label="@AppText.T("web.remux.label.matchPattern")" Field="MatchPattern" HelpKey="match" Note="@(_sourceIsFile ? AppText.T("web.remux.matchPatternFile") : "")">
                             <RadzenTextBox Name="MatchPattern" Value="@O.MatchPattern" Change="@(v => Edit(() => { O.MatchPattern = v; InvalidatePreview(); }))" Disabled="@(EditingLocked || _sourceIsFile)" Style="width:100%" />
                         </RemuxFieldComponent>
+                        <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitles")" Field="ExternalSubtitleFolder" HelpKey="externalSubtitles">
+                            <RadzenTextBox Name="ExternalSubtitleFolder" Value="@O.ExternalSubtitleFolder" Change="@(v => ChangeInput(3, v))" Disabled="@EditingLocked" Style="width:100%" />
+                            <RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@EditingLocked" Click="@(() => Browse(3))" />
+                        </RemuxFieldComponent>
+                        @if (!string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder))
+                        {
+                            <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitleTimeBase")" Component="ExternalSubtitleTimeBase" HelpKey="externalSubtitleTimeBase">
+                                <RadzenDropDown TValue="string" Name="ExternalSubtitleTimeBase" Data="@ExternalTimeBases" Value="@(HasLang ? O.ExternalSubtitleTimeBase : Options.EXTERNAL_SUBTITLE_BASE_SOURCE)" Disabled="@(EditingLocked || !HasLang)"
+                                                Change="@(v => Edit(() => { O.ExternalSubtitleTimeBase = (string)v; Draft.RefreshExternalSubtitles(); }))" Style="width:100%">
+                                    <Template Context="timeBase">@AppText.T("web.remux.externalSubtitleTimeBase." + timeBase)</Template>
+                                    <ValueTemplate Context="timeBase">@AppText.T("web.remux.externalSubtitleTimeBase." + timeBase)</ValueTemplate>
+                                </RadzenDropDown>
+                            </RemuxFieldComponent>
+                            <RemuxFieldComponent Label="@AppText.T("web.remux.label.externalSubtitleCharset")" Component="ExternalSubtitleCharset" HelpKey="externalSubtitleCharset">
+                                <RadzenDropDown TValue="string" Name="ExternalSubtitleCharset" Data="@SubtitleCharsets.Choices" TextProperty="Value" ValueProperty="Key" Value="@O.ExternalSubtitleCharset"
+                                                Disabled="@EditingLocked" Change="@(v => Edit(() => O.ExternalSubtitleCharset = (string)v))" Style="width:100%" />
+                            </RemuxFieldComponent>
+                        }
                         <RadzenButton Text="@AppText.T(Draft.HasCurrentSnapshot ? "web.remux.refresh" : "web.remux.read")" Icon="refresh" Variant="Variant.Outlined" Click="RefreshAsync" Disabled="@(EditingLocked || _reading)" />
                         @if (_reading)
                         {
@@ -104,6 +106,14 @@
                         @if (Draft.HasCurrentSnapshot)
                         {
                             <RadzenText>@AppText.Count("web.remux.matchCounts", Draft.Snapshot.Pairs.Count, AppText.Count("web.remux.summary.pairs", Draft.Snapshot.MatchedPairs), Draft.Snapshot.Pairs.Count - Draft.Snapshot.MatchedPairs)</RadzenText>
+                            @if (!string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder))
+                            {
+                                <RadzenText>@AppText.F("web.remux.externalSubtitlesCounts", Draft.ExternalMatch.MatchedCount, Draft.ExternalMatch.Unmatched.Count)</RadzenText>
+                                @if (Draft.ExternalMatch.Unmatched.Count > 0)
+                                {
+                                    <RadzenText>@string.Join(", ", Draft.ExternalMatch.Unmatched)</RadzenText>
+                                }
+                            }
                             @foreach (RemuxPreviewError error in Draft.Snapshot.Errors)
                             {
                                 <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false">@error.FilePath — @error.Message</RadzenAlert>
@@ -161,7 +171,7 @@
                         else if (!Draft.Advanced)
                         {
                             <RadzenPanel Text="@AppText.T("web.remux.importLang")" AllowCollapse="false">
-                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.targetLanguage")" Required="true" Field="TargetLanguage" HelpKey="target">
+                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.targetLanguage")" Required="@string.IsNullOrWhiteSpace(O.ExternalSubtitleFolder)" Field="TargetLanguage" HelpKey="target">
                                     <LanguageChipsComponent Label="@AppText.T("web.remux.label.targetLanguage")" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" Values="@O.TargetLanguage" ValuesChanged="@(v => Edit(() => O.TargetLanguage = v))" />
                                 </RemuxFieldComponent>
                                 <RemuxFieldComponent Label="@AppText.T("web.remux.label.audioCodec")" Field="AudioCodec" HelpKey="audioCodec">
@@ -178,41 +188,12 @@
                         }
                         @if (InventoryReady)
                         {
-                            <RadzenText>@ProcessCountsText</RadzenText>
+                            <RadzenText>@ProcessCountsText(Draft)</RadzenText>
                         }
                     }
                     else if (_section == 3)
                     {
-                        @if (!VisualAnalysis)
-                        {
-                            <RemuxFieldComponent Label="@AppText.T("web.remux.label.audioDelay")" Field="AudioDelay" HelpKey="audioDelay"><RadzenNumeric TValue="int" Name="AudioDelay" Disabled="@EditingLocked" Value="@O.AudioDelay" Change="@(v => Edit(() => O.AudioDelay = v))" /><span class="rf-remux-unit">ms</span></RemuxFieldComponent>
-                            <RemuxFieldComponent Label="@AppText.T("web.remux.label.subDelay")" Field="SubtitleDelay" HelpKey="subDelay"><RadzenNumeric TValue="int" Name="SubtitleDelay" Disabled="@EditingLocked" Value="@O.SubtitleDelay" Change="@(v => Edit(() => O.SubtitleDelay = v))" /><span class="rf-remux-unit">ms</span></RemuxFieldComponent>
-                        }
-                        else
-                        {
-                            <RadzenText>@AppText.T(O.DeepAnalysis ? "web.remux.deepDescription" : "web.remux.frameDescription")</RadzenText>
-                            <RemuxFieldComponent Label="@AppText.T("web.remux.label.speed")" Field="SpeedCorrectionMode" Component="SpeedCorrectionMode" HelpKey="speed">
-                                <RadzenDropDown TValue="string" Name="SpeedCorrectionMode" Data="@SpeedFactors" Value="@SpeedValue" Change="ChangeSpeedFactor" Disabled="@EditingLocked" Style="width:100%">
-                                    <Template Context="factor">@SpeedFactorLabel((string)factor)</Template>
-                                    <ValueTemplate Context="factor">@SpeedFactorLabel((string)factor)</ValueTemplate>
-                                </RadzenDropDown>
-                                @foreach (PipelineInitializationIssue issue in FieldErrors("ManualStretchFactor")) { <RadzenText class="rf-remux-error" TextStyle="TextStyle.Caption" role="alert">@issue.Message</RadzenText> }
-                            </RemuxFieldComponent>
-                            @foreach (bool lang in new[] { false, true })
-                            {
-                                <RemuxFieldComponent Label="@AppText.T(lang ? "web.remux.label.cropLang" : "web.remux.label.cropSource")" Field="@(lang ? "AnalysisCropLanguagePx" : "AnalysisCropSourcePx")" Component="@((lang ? "AnalysisCropLanguagePx" : "AnalysisCropSourcePx") + "0")" HelpKey="@(lang ? "cropLang" : "cropSource")">
-                                    <div class="rf-remux-crop">
-                                        @for (int i = 0; i < 4; i++)
-                                        {
-                                            int edge = i;
-                                            string name = (lang ? "AnalysisCropLanguagePx" : "AnalysisCropSourcePx") + edge;
-                                            string label = AppText.T("web.remux.crop." + new[] { "left", "right", "top", "bottom" }[edge]);
-                                            <div><RadzenLabel Text="@label" Component="@name" /><RadzenTextBox Name="@name" Value="@CropValue(lang, edge)" Change="@(v => ChangeCrop(lang, edge, v))" Disabled="@EditingLocked" inputmode="numeric" aria-label="@label" Style="width:100%" /></div>
-                                        }
-                                    </div>
-                                </RemuxFieldComponent>
-                            }
-                        }
+                        <RemuxSynchronizationComponent Context="_syncContext" OnChanged="SectionEdited" OnSpeedChanged="StateHasChanged" OnCropChanged="CropChanged" />
                     }
                     else if (_section == 4)
                     {
@@ -244,20 +225,7 @@
                                 @if (O.AudioPeakNormalize) { <RemuxFieldComponent Label="@AppText.T("web.remux.label.peakTarget")" Field="AudioPeakTargetDb" HelpKey="audioNormalize"><RadzenNumeric TValue="double" Name="AudioPeakTargetDb" Disabled="@EditingLocked" Value="@O.AudioPeakTargetDb" Change="@(v => Edit(() => O.AudioPeakTargetDb = v))" /><span class="rf-remux-unit">dB</span></RemuxFieldComponent> }
                                 @if (O.AudioFixedGain) { <RemuxFieldComponent Label="@AppText.T("web.config.option.fixedGain")" Field="AudioFixedGainDb" HelpKey="audioFixedGain"><RadzenNumeric TValue="double" Name="AudioFixedGainDb" Disabled="@EditingLocked" Value="@O.AudioFixedGainDb" Change="@(v => Edit(() => O.AudioFixedGainDb = v))" /><span class="rf-remux-unit">dB</span></RemuxFieldComponent> }
                             }
-                            <RemuxFieldComponent Label="@AppText.T("web.config.toggle.audioSourceFill")" Component="AudioSourceFill" HelpKey="audioSourceFill"><RadzenSwitch TValue="bool" Name="AudioSourceFill" Value="@_sourceFill" Change="ChangeSourceFill" Disabled="@EditingLocked" /></RemuxFieldComponent>
-                            @if (_sourceFill)
-                            {
-                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.fillThreshold")" Required="true" Field="AudioSourceFillThresholdMs" HelpKey="audioSourceFillThreshold"><RadzenNumeric TValue="int" Name="AudioSourceFillThresholdMs" Disabled="@EditingLocked" Value="@O.AudioSourceFillThresholdMs" Change="@(v => Edit(() => O.AudioSourceFillThresholdMs = v))" /><span class="rf-remux-unit">ms</span></RemuxFieldComponent>
-                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.fillLanguage")" Required="true" Field="AudioSourceFillLanguage" HelpKey="audioSourceFillLang"><LanguageChipsComponent Multiple="false" Label="@AppText.T("web.remux.label.fillLanguage")" Disabled="@EditingLocked" IsReadOnly="@(() => CannotEdit)" Value="@O.AudioSourceFillLanguage" ValueChanged="@(v => Edit(() => O.AudioSourceFillLanguage = v))" /></RemuxFieldComponent>
-                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.fillGain")" Field="AudioSourceFillGainDb" HelpKey="audioSourceFillGain"><RadzenNumeric TValue="double" Name="AudioSourceFillGainDb" Disabled="@EditingLocked" Value="@O.AudioSourceFillGainDb" Change="@(v => Edit(() => O.AudioSourceFillGainDb = v))" /><span class="rf-remux-unit">dB</span></RemuxFieldComponent>
-                                <RemuxFieldComponent Label="@AppText.T("web.remux.label.fillWhere")" Required="true" Field="AudioSourceFillStart" Component="AudioSourceFillStart" HelpKey="audioSourceFillStart">
-                                    <div class="rf-remux-fill-flags">
-                                        <div @onfocusin="@(() => SetHelp("audioSourceFillStart"))" @onmouseenter="@(() => SetHelp("audioSourceFillStart"))"><RadzenSwitch Name="AudioSourceFillStart" TValue="bool" Disabled="@EditingLocked" Value="@O.AudioSourceFillStart" Change="@(v => Edit(() => O.AudioSourceFillStart = v))" /><RadzenLabel Component="AudioSourceFillStart" Text="@AppText.T("web.config.toggle.start")" /></div>
-                                        <div @onfocusin="@(() => SetHelp("audioSourceFillEnd"))" @onmouseenter="@(() => SetHelp("audioSourceFillEnd"))"><RadzenSwitch Name="AudioSourceFillEnd" TValue="bool" Disabled="@EditingLocked" Value="@O.AudioSourceFillEnd" Change="@(v => Edit(() => O.AudioSourceFillEnd = v))" /><RadzenLabel Component="AudioSourceFillEnd" Text="@AppText.T("web.config.toggle.end")" /></div>
-                                        <div @onfocusin="@(() => SetHelp("audioSourceFillInsert"))" @onmouseenter="@(() => SetHelp("audioSourceFillInsert"))"><RadzenSwitch Name="AudioSourceFillInsertSilence" TValue="bool" Disabled="@EditingLocked" Value="@O.AudioSourceFillInsertSilence" Change="@(v => Edit(() => O.AudioSourceFillInsertSilence = v))" /><RadzenLabel Component="AudioSourceFillInsertSilence" Text="@AppText.T("web.config.toggle.insertSilence")" /></div>
-                                    </div>
-                                </RemuxFieldComponent>
-                            }
+                            <RemuxSourceFillComponent Context="_syncContext" @bind-Enabled="_sourceFill" OnChanged="SectionEdited" />
                         </RadzenPanel>
                         <RadzenPanel class="rf-remux-processing-card" Text="Video" AllowCollapse="false">
                             <RemuxFieldComponent Label="@AppText.T("web.remux.label.videoEncoding")" Field="EncodingProfileName" HelpKey="encoding">
@@ -266,7 +234,7 @@
                             </RemuxFieldComponent>
                         </RadzenPanel>
                         <RadzenPanel class="rf-remux-processing-card" Text="@AppText.T("web.detail.subtitlesLabel")" AllowCollapse="false">
-                            <RemuxFieldComponent Label="@AppText.T("web.config.toggle.subtitleCanvasRewrite")" Field="SubtitleCanvasRewrite" HelpKey="subCanvas" Note="@(VisualAnalysis ? "" : AppText.T("web.remux.canvasRequirement"))"><RadzenSwitch TValue="bool" Name="SubtitleCanvasRewrite" Value="@O.SubtitleCanvasRewrite" Change="@(v => Edit(() => O.SubtitleCanvasRewrite = v))" Disabled="@(EditingLocked || !VisualAnalysis)" /></RemuxFieldComponent>
+                            <RemuxSubtitleCanvasComponent Context="_syncContext" OnChanged="SectionEdited" />
                             <RemuxFieldComponent Label="@AppText.T("web.config.toggle.copyLangChapters")" Field="CopyLangChapters" HelpKey="copyLangChapters"><RadzenSwitch TValue="bool" Name="CopyLangChapters" Value="@O.CopyLangChapters" Change="@(v => Edit(() => O.CopyLangChapters = v))" Disabled="@EditingLocked" /></RemuxFieldComponent>
                         </RadzenPanel>
                     }
@@ -276,7 +244,7 @@
                         <RemuxFieldComponent Label="@AppText.T("web.remux.label.destination")" Required="@(!O.Overwrite)" Field="DestinationFolder" HelpKey="destination" Note="@(O.Overwrite ? AppText.T("web.remux.destinationOverwrite") : "")"><RadzenTextBox Name="DestinationFolder" Disabled="@(EditingLocked || O.Overwrite)" Value="@O.DestinationFolder" Change="@(v => Edit(() => O.DestinationFolder = v))" Style="width:100%" /><RadzenButton Icon="folder_open" Text="@AppText.T("web.remux.browse")" Variant="Variant.Outlined" Disabled="@(EditingLocked || O.Overwrite)" Click="@(() => Browse(2))" /></RemuxFieldComponent>
                         <RadzenPanel Text="@AppText.T("web.remux.summary")" AllowCollapse="false">
                             <dl class="rf-remux-summary">
-                                @foreach ((int Section, string Label, string Value) row in SummaryRows())
+                                @foreach ((int Section, string Label, string Value) row in SummaryRows(Draft, _sourceFill))
                                 {
                                     <div class="rf-remux-summary-row">
                                         <dt>@row.Label</dt>

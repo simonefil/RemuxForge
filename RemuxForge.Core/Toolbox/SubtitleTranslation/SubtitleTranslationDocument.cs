@@ -178,11 +178,11 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <param name="bytes">Byte del file</param>
         /// <param name="format">Formato del file</param>
         /// <param name="encoding">Codifica scelta per un file senza BOM che non è UTF-8, vuota o DEFAULT_ENCODING altrimenti</param>
-        /// <param name="styles">Tabella degli stili del progetto</param>
-        /// <param name="stretches">Tratte SRT riconosciute del progetto, null prima del riconoscimento</param>
+        /// <param name="styles">Tabella degli stili del lavoro</param>
+        /// <param name="stretches">Tratte SRT riconosciute del lavoro, null prima del riconoscimento</param>
         /// <returns>Documento letto</returns>
-        public static SubtitleTranslationDocument Read(byte[] bytes, SubtitleTranslationFormat format, string encoding, IReadOnlyList<TranslationProjectStyle> styles,
-            IReadOnlyList<TranslationProjectStretch> stretches)
+        public static SubtitleTranslationDocument Read(byte[] bytes, SubtitleTranslationFormat format, string encoding, IReadOnlyList<TranslationTaskStyle> styles,
+            IReadOnlyList<TranslationTaskStretch> stretches)
         {
             byte[] data = bytes ?? new byte[0];
             TextSubtitleEncodingResult detected = TextSubtitleEncoding.Detect(data);
@@ -246,7 +246,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             }
 
             Dictionary<string, TranslationStyleKind?> kinds = new Dictionary<string, TranslationStyleKind?>(StringComparer.Ordinal);
-            foreach (TranslationProjectStyle style in styles)
+            foreach (TranslationTaskStyle style in styles)
                 kinds[style.Name + "\u0001" + style.Actor + "\u0001" + style.Effect] = style.Kind;
 
             SubtitleCueCleaner cleaner = new SubtitleCueCleaner(format);
@@ -883,7 +883,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                 timed.Sort((a, b) => rawCues[a].StartMs != rawCues[b].StartMs ? rawCues[a].StartMs.CompareTo(rawCues[b].StartMs) : a.CompareTo(b));
                 bool[] claimed = new bool[timed.Count];
                 List<string> timedKeys = timed.ConvertAll(i => SharedStretchDetector.Key(format, cleanedCues[i].CleanText));
-                foreach (TranslationProjectStretch stretch in stretches)
+                foreach (TranslationTaskStretch stretch in stretches)
                 {
                     List<string> keys = stretch.Lines.ConvertAll(line => SharedStretchDetector.Key(format, line));
                     for (int p = 0; p < timed.Count; p++)

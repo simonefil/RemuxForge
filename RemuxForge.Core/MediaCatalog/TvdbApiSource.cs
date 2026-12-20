@@ -294,6 +294,31 @@ namespace RemuxForge.Core.MediaCatalog
         }
 
         /// <summary>
+        /// Dall'indirizzo del sito si ricava lo slug del titolo; l'API lo traduce nell'ID TVDB che fa da chiave
+        /// </summary>
+        /// <param name="url">Indirizzo della pagina della serie o del film</param>
+        /// <param name="cancellationToken">Token di annullamento</param>
+        /// <returns>Risultato con l'ID TVDB come chiave</returns>
+        public override async Task<MediaCatalogSearchHit> ResolveUrlAsync(Uri url, CancellationToken cancellationToken)
+        {
+            (string section, string slug) = MediaCatalogUrl.TitleSegments(url);
+            if ((section != "series" && section != "movies") || slug.Length == 0)
+                throw new MediaCatalogException(AppText.F("mediaCatalog.error.urlNotTitle", this.DisplayName));
+
+            JsonNode root = await this.GetJsonAsync(API_BASE_URL + "/" + section + "/slug/" + Uri.EscapeDataString(slug), cancellationToken);
+            long? id = ReadLong(root["data"]?["id"]);
+            if (!id.HasValue)
+                throw this.CreateFormatError(section + ".data");
+
+            return new MediaCatalogSearchHit
+            {
+                Key = id.Value.ToString(CultureInfo.InvariantCulture),
+                Kind = section == "series" ? MediaCatalogKind.Series : MediaCatalogKind.Movie,
+                Title = ReadString(root["data"]?["name"])
+            };
+        }
+
+        /// <summary>
         /// Film completo
         /// </summary>
         /// <param name="key">ID TVDB del film</param>

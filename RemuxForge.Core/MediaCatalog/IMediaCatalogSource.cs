@@ -71,5 +71,14 @@ namespace RemuxForge.Core.MediaCatalog
         /// <param name="cancellationToken">Token di annullamento</param>
         /// <returns>Film</returns>
         Task<MediaCatalogMovie> GetMovieAsync(string key, string language, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Serie o film della pagina del catalogo indicata dall'indirizzo, con la chiave con cui caricarlo come un risultato di ricerca;
+        /// un indirizzo che non è la pagina di un titolo esce come MediaCatalogException
+        /// </summary>
+        /// <param name="url">Indirizzo della pagina del titolo sul sito del catalogo</param>
+        /// <param name="cancellationToken">Token di annullamento</param>
+        /// <returns>Risultato con chiave e tipo</returns>
+        Task<MediaCatalogSearchHit> ResolveUrlAsync(Uri url, CancellationToken cancellationToken);
     }
 }

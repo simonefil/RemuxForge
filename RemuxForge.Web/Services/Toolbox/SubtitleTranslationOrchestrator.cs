@@ -1,5 +1,6 @@
 using RemuxForge.Core.Ai;
 using RemuxForge.Core.Configuration;
+using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Models;
 using RemuxForge.Core.Toolbox.Common;
@@ -16,9 +17,9 @@ using System.Threading.Tasks;
 namespace RemuxForge.Web.Services.Toolbox
 {
     /// <summary>
-    /// Card «Traduzione sottotitoli AI»: elenco dei progetti, passo Progetto con i file preparati e il glossario caricato, analisi
+    /// Card «Traduzione sottotitoli AI»: elenco dei lavori, passo Lavoro con i file preparati e il glossario caricato, analisi
     /// A1/A2 in background col glossario proposto, approvazione ed export del glossario, job di traduzione a blocchi con ripresa,
-    /// archivio del progetto, registri delle chiamate
+    /// archivio del lavoro, registri delle chiamate
     /// </summary>
     public sealed class SubtitleTranslationOrchestrator : ToolboxListOrchestratorBase<TranslationFileRecord>
     {
@@ -39,9 +40,9 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Variabili di classe
 
         /// <summary>
-        /// Progetti su disco
+        /// Lavori su disco
         /// </summary>
-        private readonly TranslationProjectStore _store;
+        private readonly TranslationTaskStore _store;
 
         /// <summary>
         /// Job su disco
@@ -49,9 +50,9 @@ namespace RemuxForge.Web.Services.Toolbox
         private readonly TranslationJobStore _jobStore;
 
         /// <summary>
-        /// Esporta e importa progetti
+        /// Esporta e importa lavori
         /// </summary>
-        private readonly TranslationProjectArchive _archive;
+        private readonly TranslationTaskArchive _archive;
 
         /// <summary>
         /// Provider del modello, registrato o reale
@@ -64,32 +65,32 @@ namespace RemuxForge.Web.Services.Toolbox
         private readonly AiCredentialService _credentialService;
 
         /// <summary>
-        /// Documenti preparati dei file del progetto aperto, per identificativo
+        /// Documenti preparati dei file del lavoro aperto, per identificativo
         /// </summary>
         private readonly Dictionary<string, SubtitleTranslationDocument> _documents;
 
         /// <summary>
-        /// Registro delle chiamate del progetto aperto
+        /// Registro delle chiamate del lavoro aperto
         /// </summary>
         private readonly List<TranslationCallRecord> _calls;
 
         /// <summary>
-        /// Stati dei file del job attivo, per identificativo
+        /// Stati dei file del job del giro, per identificativo
         /// </summary>
         private readonly Dictionary<string, TranslationJobFileState> _jobFiles;
 
         /// <summary>
-        /// Registro delle chiamate del job attivo
+        /// Registro delle chiamate del job del giro
         /// </summary>
         private readonly List<TranslationCallRecord> _jobCalls;
 
         /// <summary>
-        /// Progetto aperto, null nell'elenco dei progetti
+        /// Lavoro aperto, null nell'elenco dei lavori
         /// </summary>
-        private TranslationProject _project;
+        private TranslationTask _task;
 
         /// <summary>
-        /// Job attivo del progetto aperto, null prima dell'avvio del giro
+        /// Job del giro del lavoro aperto, null prima dell'avvio del giro
         /// </summary>
         private TranslationJob _job;
 
@@ -114,12 +115,12 @@ namespace RemuxForge.Web.Services.Toolbox
         private LiveCall _liveLatest;
 
         /// <summary>
-        /// Ultima stima della traduzione, valida finché il progetto non cambia
+        /// Ultima stima della traduzione, valida finché il lavoro non cambia
         /// </summary>
         private TranslationEstimate _translationEstimate;
 
         /// <summary>
-        /// Stato del progetto a cui si riferisce la stima della traduzione
+        /// Stato del lavoro a cui si riferisce la stima della traduzione
         /// </summary>
         private string _translationEstimateKey;
 
@@ -128,7 +129,7 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Eventi
 
         /// <summary>
-        /// Analisi conclusa o fermata: l'esito sta nell'analisi del progetto
+        /// Analisi conclusa o fermata: l'esito sta nell'analisi del lavoro
         /// </summary>
         public event Action<TranslationAnalysis> OnAnalysisFinished;
 
@@ -149,16 +150,16 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <summary>
         /// Costruttore
         /// </summary>
-        /// <param name="store">Progetti su disco</param>
+        /// <param name="store">Lavori su disco</param>
         /// <param name="jobStore">Job su disco</param>
         /// <param name="providerFactory">Provider del modello</param>
         /// <param name="credentialService">Configurazione dell'accesso AI</param>
-        public SubtitleTranslationOrchestrator(TranslationProjectStore store, TranslationJobStore jobStore, TranslationModelProviderFactory providerFactory, AiCredentialService credentialService) :
+        public SubtitleTranslationOrchestrator(TranslationTaskStore store, TranslationJobStore jobStore, TranslationModelProviderFactory providerFactory, AiCredentialService credentialService) :
             base(TEXT_PREFIX)
         {
             this._store = store;
             this._jobStore = jobStore;
-            this._archive = new TranslationProjectArchive(store, jobStore, AppSettingsService.Instance.ConfigFolder);
+            this._archive = new TranslationTaskArchive(store, jobStore, AppSettingsService.Instance.ConfigFolder);
             this._jobFiles = new Dictionary<string, TranslationJobFileState>(StringComparer.Ordinal);
             this._jobCalls = new List<TranslationCallRecord>();
             this._job = null;
@@ -166,7 +167,7 @@ namespace RemuxForge.Web.Services.Toolbox
             this._credentialService = credentialService;
             this._documents = new Dictionary<string, SubtitleTranslationDocument>(StringComparer.Ordinal);
             this._calls = new List<TranslationCallRecord>();
-            this._project = null;
+            this._task = null;
             this._phrase = "";
             this._detail = "";
             this._liveCalls = new Dictionary<TranslationModelRequest, LiveCall>();
@@ -180,29 +181,29 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Metodi pubblici
 
         /// <summary>
-        /// Elenca i progetti salvati, dal più recente; un'analisi rimasta in corso da una chiusura dell'app diventa fermata, tranne
-        /// quella del progetto aperto, che vive in memoria
+        /// Elenca i lavori salvati, dal più recente; un'analisi rimasta in corso da una chiusura dell'app diventa fermata, tranne
+        /// quella del lavoro aperto, che vive in memoria
         /// </summary>
-        /// <returns>Progetti</returns>
-        public List<TranslationProject> ListProjects()
+        /// <returns>Lavori</returns>
+        public List<TranslationTask> ListTasks()
         {
-            List<TranslationProject> projects = this._store.List();
+            List<TranslationTask> tasks = this._store.List();
             lock (this.StateLock)
             {
-                foreach (TranslationProject project in projects)
+                foreach (TranslationTask task in tasks)
                 {
-                    if (this._project == null || this._project.Id != project.Id)
-                        this.StopStaleAnalysis(project);
+                    if (this._task == null || this._task.Id != task.Id)
+                        this.StopStaleAnalysis(task);
                 }
             }
 
-            return projects;
+            return tasks;
         }
 
         /// <summary>
-        /// Apre un progetto nuovo, salvato alla prima modifica, con modello e livello predefiniti per tutti i passi
+        /// Apre un lavoro nuovo, salvato alla prima modifica, con modello e livello predefiniti per tutti i passi
         /// </summary>
-        public void NewProject()
+        public void NewTask()
         {
             lock (this.StateLock)
             {
@@ -213,37 +214,28 @@ namespace RemuxForge.Web.Services.Toolbox
                 this._documents.Clear();
                 this._calls.Clear();
                 this.ClearJob();
-                this._project = this._store.Create();
-                this._project.Models = new TranslationPhaseModels
-                {
-                    Analysis = TranslationPhaseModels.DEFAULT_MODEL,
-                    Translation = TranslationPhaseModels.DEFAULT_MODEL,
-                    Review = TranslationPhaseModels.DEFAULT_MODEL
-                };
-                this._project.ReasoningEfforts = new TranslationPhaseModels
-                {
-                    Analysis = TranslationPhaseModels.DEFAULT_REASONING_EFFORT,
-                    Translation = TranslationPhaseModels.DEFAULT_REASONING_EFFORT,
-                    Review = TranslationPhaseModels.DEFAULT_REASONING_EFFORT
-                };
+                TranslationTaskSettings defaults = new TranslationTaskSettings();
+                this._task = this._store.Create();
+                this._task.Models = defaults.Models;
+                this._task.ReasoningEfforts = defaults.ReasoningEfforts;
             }
 
-            this.AppendLog(AppText.T(TEXT_PREFIX + ".projectCreated"));
+            this.AppendLog(AppText.T(TEXT_PREFIX + ".taskCreated"));
             this.NotifyRecordsChanged();
         }
 
         /// <summary>
-        /// Apre un progetto salvato e ne prepara i file, con la tabella degli stili allineata ai file prima dell'analisi; un'analisi
+        /// Apre un lavoro salvato e ne prepara i file, con la tabella degli stili allineata ai file prima dell'analisi; un'analisi
         /// rimasta in corso da una chiusura dell'app diventa fermata, e
         /// un file bloccato dall'analisi che è cambiato sul disco resta rifiutato col motivo. Col job si leggono gli stati dei file e
         /// il registro, e un file da tradurre col sorgente mancante o cambiato diventa bloccato
         /// </summary>
-        /// <param name="id">Identificativo del progetto</param>
-        public void OpenProject(string id)
+        /// <param name="id">Identificativo del lavoro</param>
+        public void OpenTask(string id)
         {
-            TranslationProject project = this._store.Load(id);
+            TranslationTask task = this._store.Load(id);
             List<TranslationCallRecord> calls = this._store.ReadCalls(id);
-            TranslationJob job = this.LoadJob(project);
+            TranslationJob job = this.LoadJob(task);
             Dictionary<string, TranslationJobFileState> jobFiles = new Dictionary<string, TranslationJobFileState>(StringComparer.Ordinal);
             List<TranslationCallRecord> jobCalls = new List<TranslationCallRecord>();
             if (job != null)
@@ -253,11 +245,11 @@ namespace RemuxForge.Web.Services.Toolbox
                 jobCalls = this._jobStore.ReadCalls(job.Id);
             }
 
-            // I file si leggono prima del lock, sul progetto appena letto da disco
+            // I file si leggono prima del lock, sul lavoro appena letto da disco
             Dictionary<string, SubtitleTranslationDocument> documents = new Dictionary<string, SubtitleTranslationDocument>(StringComparer.Ordinal);
-            foreach (TranslationProjectFile file in project.Files)
+            foreach (TranslationTaskFile file in task.Files)
             {
-                SubtitleTranslationDocument document = TranslationFilePreparer.Prepare(file, project.Styles, project.Stretches, project.Analysis != null);
+                SubtitleTranslationDocument document = TranslationFilePreparer.Prepare(file, task.Styles, task.Stretches, task.Analysis != null);
                 if (document != null)
                     documents[file.Id] = document;
             }
@@ -267,44 +259,44 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (this.IsBusy)
                     return;
 
-                this.StopStaleAnalysis(project);
+                this.StopStaleAnalysis(task);
                 this.Records.Clear();
                 this._documents.Clear();
                 this._calls.Clear();
                 this._calls.AddRange(calls);
                 this.ClearJob();
-                this._project = project;
+                this._task = task;
                 this._job = job;
                 foreach (KeyValuePair<string, TranslationJobFileState> state in jobFiles)
                     this._jobFiles[state.Key] = state.Value;
                 this._jobCalls.AddRange(jobCalls);
 
-                foreach (TranslationProjectFile file in project.Files)
+                foreach (TranslationTaskFile file in task.Files)
                     this.Records.Add(new TranslationFileRecord(file));
                 foreach (KeyValuePair<string, SubtitleTranslationDocument> document in documents)
                     this._documents[document.Key] = document.Value;
                 if (this.SyncStyles())
-                    this._store.Save(project);
+                    this._store.Save(task);
                 if (job != null)
                 {
                     // Una chiusura brusca fra il salvataggio dell'ultimo file e quello del job lascia in pausa un job già concluso
                     if (job.Status == TranslationJobStatus.Paused && this.FinishCompletedTranslation())
                     {
                         this._jobStore.Save(job);
-                        this._store.Save(project);
+                        this._store.Save(task);
                     }
                     this.BlockChangedSources();
                 }
             }
 
-            this.AppendLog(AppText.F(TEXT_PREFIX + ".projectOpened", DisplayName(project)));
+            this.AppendLog(AppText.F(TEXT_PREFIX + ".taskOpened", DisplayLabel(task)));
             this.NotifyRecordsChanged();
         }
 
         /// <summary>
-        /// Torna all'elenco dei progetti
+        /// Torna all'elenco dei lavori
         /// </summary>
-        public void CloseProject()
+        public void CloseTask()
         {
             lock (this.StateLock)
             {
@@ -315,59 +307,139 @@ namespace RemuxForge.Web.Services.Toolbox
                 this._documents.Clear();
                 this._calls.Clear();
                 this.ClearJob();
-                this._project = null;
+                this._task = null;
             }
 
             this.NotifyRecordsChanged();
         }
 
         /// <summary>
-        /// Cancella un progetto con tutto il suo stato su disco; mai con la card occupata né il progetto aperto
+        /// Cancella il lavoro di un Project insieme al Project: lo chiude se è aperto, poi toglie lavoro e job dal disco
         /// </summary>
-        /// <param name="project">Progetto dell'elenco</param>
-        /// <returns>True se il progetto è cancellato</returns>
-        public bool DeleteProject(TranslationProject project)
+        /// <param name="taskId">Lavoro</param>
+        /// <param name="projectId">Project proprietario</param>
+        /// <returns>True se il lavoro non c'è più</returns>
+        public bool DeleteOwnedTask(string taskId, string projectId)
         {
+            TranslationTask task = this._store.List().Find(item => item.Id == taskId);
+            if (task == null)
+                return true;
+            if (task.Owner == null || task.Owner.Id != projectId)
+                return false;
+            if (this.CurrentTask?.Id == taskId)
+                this.CloseTask();
+
             lock (this.StateLock)
             {
-                if (this.IsBusy || (this._project != null && this._project.Id == project.Id))
+                if (this.IsBusy || (this._task != null && this._task.Id == taskId))
                     return false;
-
-                foreach (string jobId in project.JobIds)
-                    this._jobStore.Delete(jobId);
-                this._jobStore.DeleteOfProject(project.Id);
-                this._store.Delete(project.Id);
+                if (!string.IsNullOrEmpty(task.JobId))
+                    this._jobStore.Delete(task.JobId);
+                this._jobStore.DeleteOfTask(task.Id);
+                this._store.Delete(task.Id);
             }
 
-            this.AppendLog(AppText.F(TEXT_PREFIX + ".projectDeleted", DisplayName(project)));
+            this.AppendLog(AppText.F(TEXT_PREFIX + ".taskDeleted", DisplayName(task)));
             this.NotifyRecordsChanged();
             return true;
         }
 
         /// <summary>
-        /// Cambia nome, lingue e contesto del progetto; le lingue si bloccano con l'analisi
+        /// Crea e apre un lavoro da un'impostazione salvata, coi file e il proprietario, con gli stessi passi della card: lavoro
+        /// nuovo, nome, lingue e contesto, revisione AI, modelli, file con le loro codifiche, glossario caricato. Il proprietario
+        /// arriva per ultimo, a elenco completo: da lì l'elenco dei file non cambia più
+        /// </summary>
+        /// <param name="settings">Impostazione del lavoro</param>
+        /// <param name="files">Sottotitoli sorgente</param>
+        /// <param name="owner">Project che crea il lavoro</param>
+        /// <param name="glossary">Esito del caricamento del glossario dell'impostazione, null senza glossario</param>
+        /// <returns>Lavoro creato e aperto, null con la card occupata</returns>
+        public TranslationTask CreateTask(TranslationTaskSettings settings, IEnumerable<string> files, TranslationTaskOwner owner, out GlossaryImportResult glossary)
+        {
+            glossary = null;
+            this.NewTask();
+
+            TranslationTask task;
+            lock (this.StateLock)
+            {
+                task = this._task;
+                if (this.IsBusy || task == null || task.Files.Count > 0 || task.Owner != null)
+                    return null;
+            }
+
+            this.SetTaskData(settings.Name, settings.SourceLanguage, settings.TargetLanguage, settings.Context);
+            this.SetReviewMode(settings.ReviewMode);
+            this.SetModels(settings.Models, settings.ReasoningEfforts, settings.MaxParallelFiles);
+            this.AddFiles(files);
+            foreach (TranslationFileRecord record in this.GetRecords())
+            {
+                string encoding;
+                if (settings.FileEncodings.TryGetValue(record.InputPath, out encoding))
+                    this.SetEncoding(record, encoding);
+            }
+            if (settings.GlossaryContent != null)
+                glossary = this.ImportGlossary(settings.GlossaryFileName, settings.GlossaryContent);
+
+            lock (this.StateLock)
+            {
+                if (!ReferenceEquals(this._task, task))
+                    return null;
+
+                task.Owner = owner;
+                this._store.Save(task);
+            }
+
+            this.NotifyRecordsChanged();
+            return task;
+        }
+
+        /// <summary>
+        /// Cancella un lavoro con tutto il suo stato su disco; mai con la card occupata, il lavoro aperto o un lavoro di un Project
+        /// </summary>
+        /// <param name="task">Lavoro dell'elenco</param>
+        /// <returns>True se il lavoro è cancellato</returns>
+        public bool DeleteTask(TranslationTask task)
+        {
+            lock (this.StateLock)
+            {
+                if (this.IsBusy || task.Owner != null || (this._task != null && this._task.Id == task.Id))
+                    return false;
+
+                if (!string.IsNullOrEmpty(task.JobId))
+                    this._jobStore.Delete(task.JobId);
+                this._jobStore.DeleteOfTask(task.Id);
+                this._store.Delete(task.Id);
+            }
+
+            this.AppendLog(AppText.F(TEXT_PREFIX + ".taskDeleted", DisplayName(task)));
+            this.NotifyRecordsChanged();
+            return true;
+        }
+
+        /// <summary>
+        /// Cambia nome, lingue e contesto del lavoro; le lingue si bloccano con l'analisi
         /// </summary>
         /// <param name="name">Nome</param>
         /// <param name="sourceLanguage">Lingua d'origine ISO 639-2</param>
         /// <param name="targetLanguage">Lingua d'arrivo ISO 639-2</param>
         /// <param name="context">Campo serie/contesto</param>
-        public void SetProjectData(string name, string sourceLanguage, string targetLanguage, string context)
+        public void SetTaskData(string name, string sourceLanguage, string targetLanguage, string context)
         {
             lock (this.StateLock)
             {
-                if (this._project == null || this.IsBusy)
+                if (this._task == null || this.IsBusy)
                     return;
 
-                bool locked = this._project.Analysis != null || this._project.Glossary != null;
-                this._project.Name = (name ?? "").Trim();
-                this._project.Context = context ?? "";
+                bool locked = this._task.Analysis != null || this._task.Glossary != null;
+                this._task.Name = (name ?? "").Trim();
+                this._task.Context = context ?? "";
                 if (!locked)
                 {
-                    this._project.SourceLanguage = sourceLanguage ?? "";
-                    this._project.TargetLanguage = targetLanguage ?? "";
+                    this._task.SourceLanguage = sourceLanguage ?? "";
+                    this._task.TargetLanguage = targetLanguage ?? "";
                 }
 
-                this._store.Save(this._project);
+                this._store.Save(this._task);
             }
 
             this.NotifyRecordsChanged();
@@ -381,11 +453,11 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             lock (this.StateLock)
             {
-                if (this._project == null || this.IsBusy || this._job != null)
+                if (this._task == null || this.IsBusy || this._job != null)
                     return;
 
-                this._project.Options.ReviewMode = mode;
-                this._store.Save(this._project);
+                this._task.Options.ReviewMode = mode;
+                this._store.Save(this._task);
             }
 
             this.NotifyRecordsChanged();
@@ -400,13 +472,13 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             lock (this.StateLock)
             {
-                if (this._project == null || this.IsBusy || this.FilesLocked)
+                if (this._task == null || this.IsBusy || this.FilesLocked)
                     return;
 
                 record.File.Encoding = string.IsNullOrEmpty(encoding) ? SubtitleTranslationDocument.DEFAULT_ENCODING : encoding;
                 this.PrepareFile(record.File);
                 this.SyncStyles();
-                this._store.Save(this._project);
+                this._store.Save(this._task);
             }
 
             this.AppendLog(AppText.F(TEXT_PREFIX + ".encodingChanged", Path.GetFileName(record.InputPath), record.File.Encoding));
@@ -420,34 +492,34 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         /// <param name="models">Modello per passo</param>
         /// <param name="efforts">Livello per passo</param>
-        /// <param name="parallelFiles">File in parallelo, da TranslationProjectOptions.MIN_PARALLEL_FILES a MAX_PARALLEL_FILES</param>
+        /// <param name="parallelFiles">File in parallelo, da TranslationTaskOptions.MIN_PARALLEL_FILES a MAX_PARALLEL_FILES</param>
         public void SetModels(TranslationPhaseModels models, TranslationPhaseModels efforts, int parallelFiles)
         {
             TranslationPhaseModels used;
             bool changed;
             lock (this.StateLock)
             {
-                if (this._project == null || this.IsBusy || parallelFiles < TranslationProjectOptions.MIN_PARALLEL_FILES || parallelFiles > TranslationProjectOptions.MAX_PARALLEL_FILES)
+                if (this._task == null || this.IsBusy || parallelFiles < TranslationTaskOptions.MIN_PARALLEL_FILES || parallelFiles > TranslationTaskOptions.MAX_PARALLEL_FILES)
                     return;
 
                 if (this._job != null)
                 {
-                    TranslationPhaseModels current = this._project.Models;
-                    TranslationPhaseModels currentEfforts = this._project.ReasoningEfforts;
+                    TranslationPhaseModels current = this._task.Models;
+                    TranslationPhaseModels currentEfforts = this._task.ReasoningEfforts;
                     models = new TranslationPhaseModels { Analysis = models.Analysis, Translation = current.Translation, Review = current.Review };
                     efforts = new TranslationPhaseModels { Analysis = efforts.Analysis, Translation = currentEfforts.Translation, Review = currentEfforts.Review };
                 }
 
-                TranslationPhaseModels savedModels = this._project.Models;
-                TranslationPhaseModels savedEfforts = this._project.ReasoningEfforts;
+                TranslationPhaseModels savedModels = this._task.Models;
+                TranslationPhaseModels savedEfforts = this._task.ReasoningEfforts;
                 changed = models.Analysis != savedModels.Analysis || models.Translation != savedModels.Translation || models.Review != savedModels.Review ||
                     efforts.Analysis != savedEfforts.Analysis || efforts.Translation != savedEfforts.Translation || efforts.Review != savedEfforts.Review;
                 used = this._job == null ? models
                     : new TranslationPhaseModels { Analysis = models.Analysis, Translation = this._job.Models.Translation, Review = this._job.Models.Review };
-                this._project.Models = models;
-                this._project.ReasoningEfforts = efforts;
-                this._project.Options.MaxParallelFiles = parallelFiles;
-                this._store.Save(this._project);
+                this._task.Models = models;
+                this._task.ReasoningEfforts = efforts;
+                this._task.Options.MaxParallelFiles = parallelFiles;
+                this._store.Save(this._task);
             }
 
             if (changed)
@@ -456,17 +528,21 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Avvia l'analisi, o la riprende dalle chiamate mancanti dopo una fermata o un errore
+        /// Avvia l'analisi, o la riprende dalle chiamate mancanti dopo una fermata o un errore; senza il modello dell'analisi non
+        /// parte. L'esito arriva con OnAnalysisFinished
         /// </summary>
-        public void StartAnalysis()
+        /// <returns>Motivo per cui l'analisi non parte, null se è partita</returns>
+        public TranslationRefusal StartAnalysis()
         {
             lock (this.StateLock)
             {
-                if (!this.CanStartAnalysis)
-                    return;
-
-                this.TryRunExclusive(() => this.AnalyzeAsync().GetAwaiter().GetResult());
+                if (this._task != null && string.IsNullOrEmpty(this._task.Models.Analysis))
+                    return ModelMissing("analysis");
+                if (!this.CanStartAnalysis || !this.TryRunExclusive(() => this.AnalyzeAsync().GetAwaiter().GetResult()))
+                    return TranslationRefusal.NotAllowed();
             }
+
+            return null;
         }
 
         /// <summary>
@@ -477,48 +553,58 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Esito della lettura</returns>
         public GlossaryImportResult ImportGlossary(string path)
         {
-            GlossaryImportResult result;
-            string name = Path.GetFileName(path);
             byte[] bytes;
+            try
+            {
+                bytes = File.ReadAllBytes(path);
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException))
+                    throw;
+                return new GlossaryImportResult().Fail(GlossaryFile.FILE_INVALID, "", ex.Message);
+            }
+
+            return this.ImportGlossary(Path.GetFileName(path), bytes);
+        }
+
+        /// <summary>
+        /// Carica un glossario .xlsx dai suoi byte, come Importa glossario
+        /// </summary>
+        /// <param name="name">Nome del file senza percorso</param>
+        /// <param name="bytes">Byte del file</param>
+        /// <returns>Esito della lettura</returns>
+        private GlossaryImportResult ImportGlossary(string name, byte[] bytes)
+        {
+            GlossaryImportResult result;
             int discarded = 0;
 
             lock (this.StateLock)
             {
-                if (this._project == null || this.IsBusy || !this.CanImportGlossary)
+                if (this._task == null || this.IsBusy || !this.CanImportGlossary)
                     return new GlossaryImportResult();
 
-                try
-                {
-                    bytes = File.ReadAllBytes(path);
-                }
-                catch (Exception ex)
-                {
-                    if (!(ex is IOException || ex is UnauthorizedAccessException))
-                        throw;
-                    return new GlossaryImportResult().Fail(GlossaryFile.FILE_INVALID, "", ex.Message);
-                }
-
-                result = GlossaryFile.Import(bytes, this._project.SourceLanguage, this._project.TargetLanguage);
+                result = GlossaryFile.Import(bytes, this._task.SourceLanguage, this._task.TargetLanguage);
                 if (result.Glossary == null)
                     return result;
 
-                GlossaryBuilder builder = new GlossaryBuilder(this._project.SourceLanguage, this._project.TargetLanguage);
+                GlossaryBuilder builder = new GlossaryBuilder(this._task.SourceLanguage, this._task.TargetLanguage);
                 Glossary next = result.Glossary;
-                if (this._project.Glossary != null && this._project.Analysis != null && this._project.Analysis.Status == TranslationAnalysisStatus.Completed)
+                if (this._task.Glossary != null && this._task.Analysis != null && this._task.Analysis.Status == TranslationAnalysisStatus.Completed)
                 {
-                    Glossary restored = builder.RestoreProposals(this._project.Glossary, this._project.Analysis.DiscardedForImport);
-                    this._project.Analysis.DiscardedForImport = new List<GlossaryDiscard>();
-                    next = builder.ReplaceImported(result.Glossary, restored, this._project.Analysis.DiscardedForImport);
-                    discarded = this._project.Analysis.CountDiscardedEntries();
+                    Glossary restored = builder.RestoreProposals(this._task.Glossary, this._task.Analysis.DiscardedForImport);
+                    this._task.Analysis.DiscardedForImport = new List<GlossaryDiscard>();
+                    next = builder.ReplaceImported(result.Glossary, restored, this._task.Analysis.DiscardedForImport);
+                    discarded = this._task.Analysis.CountDiscardedEntries();
                 }
 
-                next.SourceLanguage = this._project.SourceLanguage;
-                next.TargetLanguage = this._project.TargetLanguage;
-                next.Revision = this._project.Glossary != null ? this._project.Glossary.Revision : 0;
+                next.SourceLanguage = this._task.SourceLanguage;
+                next.TargetLanguage = this._task.TargetLanguage;
+                next.Revision = this._task.Glossary != null ? this._task.Glossary.Revision : 0;
                 next.Status = GlossaryStatus.Draft;
                 builder.SetEpisodes(next, this.GetEpisodes(), this.KindsSettled);
-                this._project.Glossary = next;
-                this._project.ImportedGlossary = new ImportedGlossaryInfo
+                this._task.Glossary = next;
+                this._task.ImportedGlossary = new ImportedGlossaryInfo
                 {
                     FileName = name,
                     Sha256 = TranslationFilePreparer.ComputeSha256(bytes),
@@ -527,43 +613,43 @@ namespace RemuxForge.Web.Services.Toolbox
                     CharacterCount = result.Glossary.Characters.FindAll(c => c.Origin == GlossaryOrigin.Import).Count,
                     AddressingCount = result.Glossary.Addressing.FindAll(a => a.Origin == GlossaryOrigin.Import).Count
                 };
-                this._store.Save(this._project);
+                this._store.Save(this._task);
             }
 
             if (discarded > 0)
                 this.AppendLog(AppText.Count(TEXT_PREFIX + ".discardedForImport", discarded));
-            this.AppendLog(AppText.F(TEXT_PREFIX + ".glossaryImported", name, this._project.ImportedGlossary.TermCount, this._project.ImportedGlossary.CharacterCount));
+            this.AppendLog(AppText.F(TEXT_PREFIX + ".glossaryImported", name, this._task.ImportedGlossary.TermCount, this._task.ImportedGlossary.CharacterCount));
             this.NotifyRecordsChanged();
             return result;
         }
 
         /// <summary>
-        /// Toglie dal glossario del progetto le voci caricate. Senza analisi conclusa il glossario era solo quello caricato e se ne
+        /// Toglie dal glossario del lavoro le voci caricate. Senza analisi conclusa il glossario era solo quello caricato e se ne
         /// va con i suoi testi; con l'analisi conclusa tornano le proposte e i testi che il caricamento aveva scartato
         /// </summary>
         public void RemoveImportedGlossary()
         {
             lock (this.StateLock)
             {
-                if (this._project == null || this.IsBusy || this._project.ImportedGlossary == null || !this.CanImportGlossary)
+                if (this._task == null || this.IsBusy || this._task.ImportedGlossary == null || !this.CanImportGlossary)
                     return;
 
-                if (this._project.Analysis == null || this._project.Analysis.Status != TranslationAnalysisStatus.Completed)
+                if (this._task.Analysis == null || this._task.Analysis.Status != TranslationAnalysisStatus.Completed)
                 {
-                    this._project.Glossary = null;
+                    this._task.Glossary = null;
                 }
                 else
                 {
-                    GlossaryBuilder builder = new GlossaryBuilder(this._project.SourceLanguage, this._project.TargetLanguage);
-                    Glossary restored = builder.RestoreProposals(this._project.Glossary, this._project.Analysis.DiscardedForImport);
+                    GlossaryBuilder builder = new GlossaryBuilder(this._task.SourceLanguage, this._task.TargetLanguage);
+                    Glossary restored = builder.RestoreProposals(this._task.Glossary, this._task.Analysis.DiscardedForImport);
                     restored.Status = GlossaryStatus.Draft;
                     builder.SetEpisodes(restored, this.GetEpisodes(), this.KindsSettled);
-                    this._project.Glossary = restored;
-                    this._project.Analysis.DiscardedForImport = new List<GlossaryDiscard>();
+                    this._task.Glossary = restored;
+                    this._task.Analysis.DiscardedForImport = new List<GlossaryDiscard>();
                 }
 
-                this._project.ImportedGlossary = null;
-                this._store.Save(this._project);
+                this._task.ImportedGlossary = null;
+                this._store.Save(this._task);
             }
 
             this.AppendLog(AppText.T(TEXT_PREFIX + ".glossaryRemoved"));
@@ -580,62 +666,70 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             lock (this.StateLock)
             {
-                if (this._project == null || this._project.Glossary == null || this.IsBusy || this.GlossaryLocked)
+                if (this._task == null || this._task.Glossary == null || this.IsBusy || this.GlossaryLocked)
                     return;
 
-                change(this._project.Glossary);
-                this._project.Glossary.Status = GlossaryStatus.Draft;
-                new GlossaryBuilder(this._project.SourceLanguage, this._project.TargetLanguage).SetEpisodes(this._project.Glossary, this.GetEpisodes(), this.KindsSettled);
-                this._store.Save(this._project);
+                change(this._task.Glossary);
+                this._task.Glossary.Status = GlossaryStatus.Draft;
+                new GlossaryBuilder(this._task.SourceLanguage, this._task.TargetLanguage).SetEpisodes(this._task.Glossary, this.GetEpisodes(), this.KindsSettled);
+                this._store.Save(this._task);
             }
 
             this.NotifyRecordsChanged();
         }
 
         /// <summary>
-        /// Approva il glossario, abilita il passo Traduzione e avvia il giro. Un glossario già approvato senza job, rimasto da una
-        /// chiusura dell'app o da un avvio non riuscito, avvia solo il giro. Nella pausa della traduzione il glossario cambiato
-        /// passa al job, le battute tradotte coi termini cambiati tornano da fare e il giro riprende. Gli stati dei file si salvano
-        /// prima del job e il progetto per ultimo: dopo una chiusura brusca il glossario resta da approvare e l'approvazione si rifà
+        /// Approva il glossario e abilita il passo Traduzione, senza avviare il giro: lo avvia StartJob. Un glossario già approvato
+        /// senza job, rimasto da una chiusura dell'app o da un avvio non riuscito, resta com'è. Nella pausa della traduzione il
+        /// glossario cambiato passa al job e le battute tradotte coi termini cambiati tornano da fare. Senza il modello della
+        /// traduzione, quello della revisione se la modalità lo usa o l'accesso configurato il glossario non si approva. Gli stati
+        /// dei file si salvano prima del job e il lavoro per ultimo: dopo una chiusura brusca il glossario resta da approvare e
+        /// l'approvazione si rifà
         /// </summary>
-        public void ApproveGlossary()
+        /// <returns>Motivo per cui il glossario non si approva, null se è approvato</returns>
+        public TranslationRefusal ApproveGlossary()
         {
             bool approved = false;
             int? reopened = null;
             lock (this.StateLock)
             {
                 if (!this.CanApprove)
-                    return;
+                    return TranslationRefusal.NotAllowed();
+                TranslationRefusal refusal = this.CheckModel(TranslationJobPhase.Translation) ?? this.CheckModel(TranslationJobPhase.Review);
+                if (refusal != null)
+                    return refusal;
+                if (!this.IsAccessConfigured)
+                    return new TranslationRefusal(AppText.T(TEXT_PREFIX + ".notifyTranslationFailed"), AppText.T("ai.error.notConfigured"));
 
-                Glossary glossary = this._project.Glossary;
+                Glossary glossary = this._task.Glossary;
                 if (glossary.Status == GlossaryStatus.Draft)
                 {
                     glossary.Status = GlossaryStatus.Approved;
                     glossary.Revision++;
                     glossary.ApprovedAt = DateTimeOffset.Now;
-                    if (this._project.ReachedStep < TranslationProjectStep.Translation)
-                        this._project.ReachedStep = TranslationProjectStep.Translation;
+                    if (this._task.ReachedStep < TranslationTaskStep.Translation)
+                        this._task.ReachedStep = TranslationTaskStep.Translation;
                     if (this._job != null)
                     {
                         reopened = TranslationRunner.Reopen(this._job, this._jobFiles.Values, glossary);
-                        this._job.Glossary = TranslationJsonFile.Clone(glossary);
+                        this._job.Glossary = ConfigJsonFile.Clone(glossary);
                         foreach (string fileId in this._job.FileIds)
                             this._jobStore.SaveFile(this._job.Id, this._jobFiles[fileId]);
                         this._jobStore.Save(this._job);
                     }
-                    this._store.Save(this._project);
+                    this._store.Save(this._task);
                     approved = true;
                 }
             }
 
             if (approved)
             {
-                this.AppendLog(AppText.F(TEXT_PREFIX + ".glossaryApproved", this._project.Glossary.Revision));
+                this.AppendLog(AppText.F(TEXT_PREFIX + ".glossaryApproved", this._task.Glossary.Revision));
                 if (reopened.HasValue)
                     this.AppendLog(AppText.Count(TEXT_PREFIX + ".glossaryReopened", reopened.Value));
                 this.NotifyRecordsChanged();
             }
-            this.StartJob();
+            return null;
         }
 
         /// <summary>
@@ -651,14 +745,14 @@ namespace RemuxForge.Web.Services.Toolbox
 
             lock (this.StateLock)
             {
-                if (this._project == null || this._project.Glossary == null)
+                if (this._task == null || this._task.Glossary == null)
                     return "";
 
-                glossary = TranslationJsonFile.Clone(this._project.Glossary);
-                name = DisplayName(this._project);
+                glossary = ConfigJsonFile.Clone(this._task.Glossary);
+                name = DisplayName(this._task);
             }
 
-            string path = new OutputPathAllocator(new string[0]).Reserve(Path.Combine(folder, TranslationProjectArchive.ToFileName(name) + GLOSSARY_EXTENSION));
+            string path = new OutputPathAllocator(new string[0]).Reserve(Path.Combine(folder, TranslationTaskArchive.ToFileName(name) + GLOSSARY_EXTENSION));
             using (StagedOutputFile staged = new StagedOutputFile(path))
             {
                 GlossaryFile.Export(glossary, staged.TempPath);
@@ -670,24 +764,24 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Testata del job attivo di un progetto; un job lasciato da una chiusura dell'app torna in uno stato da cui il giro
+        /// Testata del job del giro di un lavoro; un job lasciato da una chiusura dell'app torna in uno stato da cui il giro
         /// prosegue, tranne quello che la card sta traducendo. Un job illeggibile o di una versione più recente dà l'eccezione col
         /// motivo
         /// </summary>
-        /// <param name="project">Progetto</param>
+        /// <param name="task">Lavoro</param>
         /// <returns>Job, null senza job</returns>
-        public TranslationJob LoadJob(TranslationProject project)
+        public TranslationJob LoadJob(TranslationTask task)
         {
-            if (string.IsNullOrEmpty(project.ActiveJobId))
+            if (string.IsNullOrEmpty(task.JobId))
                 return null;
 
             lock (this.StateLock)
             {
-                if (this._job != null && this._job.Id == project.ActiveJobId)
+                if (this._job != null && this._job.Id == task.JobId)
                     return this._job;
             }
 
-            TranslationJob job = this._jobStore.Load(project.ActiveJobId);
+            TranslationJob job = this._jobStore.Load(task.JobId);
             lock (this.StateLock)
             {
                 if (!this.IsBusy && job.RecoverAfterCrash())
@@ -701,7 +795,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// True se un job dell'elenco ha file non conclusi, bloccati compresi: la ripresa ricontrolla i sorgenti. Dagli stati dei file
         /// salvati; uno stato illeggibile dà l'eccezione col motivo
         /// </summary>
-        /// <param name="job">Job attivo di un progetto dell'elenco</param>
+        /// <param name="job">Job del giro di un lavoro dell'elenco</param>
         /// <returns>True se resta lavoro che «Riprendi» può fare</returns>
         public bool HasFilesToTranslate(TranslationJob job)
         {
@@ -719,33 +813,38 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Avvia il giro col glossario approvato congelato nel job e la modalità della revisione AI, o lo riprende nella fase in
         /// cui si è fermato: traduzione dal primo blocco da fare, revisione dai blocchi da rivedere.
         /// La ripresa ricontrolla i sorgenti, letti fuori dal lock su copie dei file, e una traduzione coi soli file bloccati non parte
+        /// e chiude subito la fase. Senza il modello della fase non parte. L'esito arriva con OnPhaseFinished
         /// </summary>
-        public void StartJob()
+        /// <returns>Motivo per cui il giro non parte, null se è partito o se la fase si è chiusa sui file bloccati</returns>
+        public TranslationRefusal StartJob()
         {
             TranslationJob blocked = null;
-            TranslationProject project;
+            TranslationTask task;
             TranslationJob job;
-            IReadOnlyList<TranslationProjectStyle> styles;
-            IReadOnlyList<TranslationProjectStretch> stretches;
-            Dictionary<string, TranslationProjectFile> copies = new Dictionary<string, TranslationProjectFile>(StringComparer.Ordinal);
+            IReadOnlyList<TranslationTaskStyle> styles;
+            IReadOnlyList<TranslationTaskStretch> stretches;
+            Dictionary<string, TranslationTaskFile> copies = new Dictionary<string, TranslationTaskFile>(StringComparer.Ordinal);
             lock (this.StateLock)
             {
                 if (!this.CanStartJob)
-                    return;
+                    return TranslationRefusal.NotAllowed();
+                TranslationRefusal refusal = this.CheckModel(this._job != null ? this._job.Phase : TranslationJobPhase.Translation);
+                if (refusal != null)
+                    return refusal;
 
-                project = this._project;
+                task = this._task;
                 job = this._job;
-                styles = this._project.Styles;
-                stretches = this._project.Stretches;
+                styles = this._task.Styles;
+                stretches = this._task.Stretches;
                 if (job != null)
                 {
                     foreach (string fileId in job.FileIds)
-                        copies[fileId] = TranslationJsonFile.Clone(this._project.Files.Find(f => f.Id == fileId));
+                        copies[fileId] = ConfigJsonFile.Clone(this._task.Files.Find(f => f.Id == fileId));
                 }
             }
 
             Dictionary<string, SubtitleTranslationDocument> documents = new Dictionary<string, SubtitleTranslationDocument>(StringComparer.Ordinal);
-            foreach (TranslationProjectFile copy in copies.Values)
+            foreach (TranslationTaskFile copy in copies.Values)
             {
                 SubtitleTranslationDocument document = TranslationFilePreparer.Prepare(copy, styles, stretches, true);
                 if (document != null)
@@ -755,8 +854,8 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 // Fra le due prese del lock un'altra scheda può aver avviato o cambiato il giro
-                if (!this.CanStartJob || !ReferenceEquals(this._project, project) || !ReferenceEquals(this._job, job))
-                    return;
+                if (!this.CanStartJob || !ReferenceEquals(this._task, task) || !ReferenceEquals(this._job, job))
+                    return TranslationRefusal.NotAllowed();
 
                 if (this._job == null)
                 {
@@ -766,9 +865,9 @@ namespace RemuxForge.Web.Services.Toolbox
                 {
                     foreach (string fileId in this._job.FileIds)
                     {
-                        TranslationProjectFile copy;
+                        TranslationTaskFile copy;
                         SubtitleTranslationDocument document;
-                        TranslationProjectFile file = this._project.Files.Find(f => f.Id == fileId);
+                        TranslationTaskFile file = this._task.Files.Find(f => f.Id == fileId);
 
                         // Un file ricominciato nel frattempo ha già il documento del sorgente nuovo
                         if (!copies.TryGetValue(fileId, out copy) || file.SourceSha256 != copy.SourceSha256)
@@ -790,8 +889,8 @@ namespace RemuxForge.Web.Services.Toolbox
                         blocked = this._job;
                 }
 
-                if (blocked == null)
-                    this.TryRunExclusive(() => this.RunJobAsync().GetAwaiter().GetResult());
+                if (blocked == null && !this.TryRunExclusive(() => this.RunJobAsync().GetAwaiter().GetResult()))
+                    return TranslationRefusal.NotAllowed();
             }
 
             if (blocked != null)
@@ -799,6 +898,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 this.NotifyRecordsChanged();
                 this.OnPhaseFinished?.Invoke(new TranslationPhaseResult { Job = blocked, Phase = TranslationJobPhase.Translation });
             }
+            return null;
         }
 
         /// <summary>
@@ -813,12 +913,12 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 TranslationJobFileState state;
-                if (this._project == null || this._job == null || this.IsBusy || this._job.Phase != TranslationJobPhase.Translation || !this._jobFiles.TryGetValue(fileId, out state) ||
+                if (this._task == null || this._job == null || this.IsBusy || this._job.Phase != TranslationJobPhase.Translation || !this._jobFiles.TryGetValue(fileId, out state) ||
                     state.TranslationStatus != TranslationFileStatus.Blocked || state.BlockedReason != TranslationFilePreparer.REJECTION_SOURCE_CHANGED)
                     return;
 
-                TranslationProjectFile file = this._project.Files.Find(f => f.Id == fileId);
-                SubtitleTranslationDocument document = TranslationFilePreparer.Prepare(file, this._project.Styles, this._project.Stretches, false);
+                TranslationTaskFile file = this._task.Files.Find(f => f.Id == fileId);
+                SubtitleTranslationDocument document = TranslationFilePreparer.Prepare(file, this._task.Styles, this._task.Stretches, false);
                 if (document == null)
                 {
                     state.BlockedReason = file.RejectedReason;
@@ -831,7 +931,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 this._jobFiles[fileId] = state;
                 this._jobStore.Save(this._job);
                 this._jobStore.SaveFile(this._job.Id, state);
-                this._store.Save(this._project);
+                this._store.Save(this._task);
                 name = Path.GetFileName(file.Path);
             }
 
@@ -853,8 +953,8 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 TranslationJobFileState state;
-                if (this._project == null || this._job == null || this.IsBusy || this._job.FileIds.Count < 2 || !this._jobFiles.TryGetValue(fileId, out state) ||
-                    state.TranslationStatus != TranslationFileStatus.Blocked || this._project.Glossary.Status != GlossaryStatus.Approved)
+                if (this._task == null || this._job == null || this.IsBusy || this._job.FileIds.Count < 2 || !this._jobFiles.TryGetValue(fileId, out state) ||
+                    state.TranslationStatus != TranslationFileStatus.Blocked || this._task.Glossary.Status != GlossaryStatus.Approved)
                     return;
 
                 // Il file che prende un blocco da fare riporta il giro alla revisione AI, e la revisione dell'utente va approvata di
@@ -864,16 +964,16 @@ namespace RemuxForge.Web.Services.Toolbox
                     this._jobStore.SaveFile(this._job.Id, master);
                 if (phase == TranslationJobPhase.UserReview && this._job.Phase == TranslationJobPhase.Review)
                 {
-                    if (this._project.ReachedStep > TranslationProjectStep.Review)
-                        this._project.ReachedStep = TranslationProjectStep.Review;
+                    if (this._task.ReachedStep > TranslationTaskStep.Review)
+                        this._task.ReachedStep = TranslationTaskStep.Review;
                     review = true;
                 }
                 if (this.FinishCompletedTranslation())
                     review = true;
                 this._jobStore.Save(this._job);
-                this._store.Save(this._project);
+                this._store.Save(this._task);
                 this._jobStore.DeleteFile(this._job.Id, fileId);
-                name = Path.GetFileName(this._project.Files.Find(f => f.Id == fileId).Path);
+                name = Path.GetFileName(this._task.Files.Find(f => f.Id == fileId).Path);
             }
 
             this.AppendLog(AppText.F(TEXT_PREFIX + ".fileExcluded", name));
@@ -994,7 +1094,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Approva la revisione dell'utente: il progetto raggiunge il passo Esporta
+        /// Approva la revisione dell'utente: il lavoro raggiunge il passo Esporta
         /// </summary>
         public void ApproveReview()
         {
@@ -1003,35 +1103,60 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (!this.CanEditCues)
                     return;
 
-                if (this._project.ReachedStep < TranslationProjectStep.Export)
-                    this._project.ReachedStep = TranslationProjectStep.Export;
-                this._store.Save(this._project);
+                if (this._task.ReachedStep < TranslationTaskStep.Export)
+                    this._task.ReachedStep = TranslationTaskStep.Export;
+                this._store.Save(this._task);
             }
 
             this.NotifyRecordsChanged();
         }
 
         /// <summary>
-        /// Righe della griglia del passo Esporta: nome d'uscita voluto con la barra Uscita, battute tradotte e senza testo tradotto
+        /// Approva la revisione dell'utente e scrive i sottotitoli tradotti, come ApproveReview e ExportSubtitles di fila; il lavoro
+        /// resta aperto
         /// </summary>
+        /// <param name="outputFolder">Cartella di uscita, vuota per accanto ai sorgenti</param>
+        /// <returns>Righe coi percorsi scritti o il motivo, null se l'export non può partire</returns>
+        public List<TranslationExportRow> ApproveAndExport(string outputFolder)
+        {
+            this.ApproveReview();
+            return this.ExportSubtitles(outputFolder);
+        }
+
+        /// <summary>
+        /// Battute senza testo tradotto nei file del job, che l'export scrive col testo originale
+        /// </summary>
+        /// <returns>Battute non tradotte, zero senza job</returns>
+        public int CountUntranslated()
+        {
+            int untranslated = 0;
+            foreach (TranslationExportRow row in this.GetExportRows(""))
+                untranslated += row.Untranslated;
+            return untranslated;
+        }
+
+        /// <summary>
+        /// Righe della griglia del passo Esporta: nome d'uscita voluto, battute tradotte e senza testo tradotto
+        /// </summary>
+        /// <param name="outputFolder">Cartella di uscita, vuota per accanto ai sorgenti</param>
         /// <returns>Righe nell'ordine del job, vuote senza job</returns>
-        public List<TranslationExportRow> GetExportRows()
+        public List<TranslationExportRow> GetExportRows(string outputFolder)
         {
             List<TranslationExportRow> rows = new List<TranslationExportRow>();
             lock (this.StateLock)
             {
-                if (this._project == null || this._job == null)
+                if (this._task == null || this._job == null)
                     return rows;
 
-                string folder = this.GetBatchOutputFolder();
+                string folder = outputFolder ?? "";
                 foreach (string fileId in this._job.FileIds)
                 {
                     TranslationJobFileState state = this._jobFiles[fileId];
-                    TranslationProjectFile file = this._project.Files.Find(f => f.Id == fileId);
+                    TranslationTaskFile file = this._task.Files.Find(f => f.Id == fileId);
                     TranslationExportRow row = new TranslationExportRow();
                     row.FileId = fileId;
                     row.FileName = Path.GetFileName(file.Path);
-                    row.OutputPath = TranslationExporter.GetOutputPath(file.Path, this._project.SourceLanguage, this._project.TargetLanguage, folder);
+                    row.OutputPath = TranslationExporter.GetOutputPath(file.Path, this._task.SourceLanguage, this._task.TargetLanguage, folder);
                     row.Translated = state.Translations.FindAll(t => t.Text != null).Count;
                     row.Untranslated = state.Cues.Count - row.Translated;
                     row.Error = this._documents.ContainsKey(fileId) ? "" : AppText.T(TEXT_PREFIX + ".fileRejected." + file.RejectedReason);
@@ -1043,13 +1168,14 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Scrive i sottotitoli tradotti con la barra Uscita, con la card occupata: il file dell'export precedente, non cambiato, si
+        /// Scrive i sottotitoli tradotti nella cartella data, con la card occupata: il file dell'export precedente, non cambiato, si
         /// sovrascrive, un altro nome occupato prende il suffisso prima della lingua; un file non scritto tiene il motivo nella sua
         /// riga e gli altri proseguono. Con tutti i file scritti il lavoro è esportato. Le battute restano modificabili, e un nuovo
         /// export riscrive i file
         /// </summary>
-        /// <returns>Righe coi percorsi scritti o il motivo, null se l'export non può partire</returns>
-        public List<TranslationExportRow> ExportSubtitles()
+        /// <param name="outputFolder">Cartella di uscita, vuota per accanto ai sorgenti</param>
+        /// <returns>Righe coi percorsi scritti o il motivo, null se l'export non può partire o la cartella non va bene</returns>
+        public List<TranslationExportRow> ExportSubtitles(string outputFolder)
         {
             List<TranslationExportRow> rows;
             List<TranslationRunFile> files = new List<TranslationRunFile>();
@@ -1057,12 +1183,12 @@ namespace RemuxForge.Web.Services.Toolbox
             string jobId;
             lock (this.StateLock)
             {
-                if (!this.CanEditCues || !string.IsNullOrEmpty(this.OutputFolderError))
+                if (!this.CanEditCues || (!string.IsNullOrEmpty(outputFolder) && OutputPathAllocator.ValidateFolder(outputFolder).Length > 0))
                     return null;
 
                 jobId = this._job.Id;
-                rows = this.GetExportRows();
-                foreach (TranslationProjectFile file in this._project.Files)
+                rows = this.GetExportRows(outputFolder);
+                foreach (TranslationTaskFile file in this._task.Files)
                     inputs.Add(file.Path);
                 foreach (TranslationExportRow row in rows)
                 {
@@ -1121,16 +1247,16 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// True se il progetto si può esportare: fermato da riprendere o nella revisione dell'utente e senza file bloccati, perché
+        /// True se il lavoro si può esportare: fermato da riprendere o nella revisione dell'utente e senza file bloccati, perché
         /// l'archivio porta tutti i sorgenti; la card libera la controlla chi esporta. Gli stati dei file vengono dal job aperto o dal disco; uno stato
         /// illeggibile non si esporta
         /// </summary>
-        /// <param name="project">Progetto aperto o dell'elenco</param>
-        /// <param name="job">Job attivo del progetto</param>
-        /// <returns>True se «Esporta progetto» è attivo</returns>
-        public bool CanExportProject(TranslationProject project, TranslationJob job)
+        /// <param name="task">Lavoro aperto o dell'elenco</param>
+        /// <param name="job">Job del giro del lavoro</param>
+        /// <returns>True se «Esporta lavoro» è attivo</returns>
+        public bool CanExportTask(TranslationTask task, TranslationJob job)
         {
-            if (project == null || job == null ||
+            if (task == null || job == null ||
                 !((job.Status == TranslationJobStatus.Paused) || (job.Phase == TranslationJobPhase.UserReview && job.Status == TranslationJobStatus.Idle)))
                 return false;
 
@@ -1153,24 +1279,24 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Scrive l'archivio del progetto nella cartella scelta, con la card occupata durante la scrittura
+        /// Scrive l'archivio del lavoro nella cartella scelta, con la card occupata durante la scrittura
         /// </summary>
-        /// <param name="project">Progetto aperto o dell'elenco</param>
+        /// <param name="task">Lavoro aperto o dell'elenco</param>
         /// <param name="folder">Cartella di destinazione</param>
-        /// <returns>File scritto, vuoto se il progetto non si può esportare</returns>
-        public string ExportProject(TranslationProject project, string folder)
+        /// <returns>File scritto, vuoto se il lavoro non si può esportare</returns>
+        public string ExportTask(TranslationTask task, string folder)
         {
             lock (this.StateLock)
             {
-                if (this.IsBusy || !this.CanExportProject(project, this.LoadJob(project)))
+                if (this.IsBusy || !this.CanExportTask(task, this.LoadJob(task)))
                     return "";
                 this.BusyState = true;
             }
 
             return this.RunReserved(AppText.T(TEXT_PREFIX + ".archiveExporting"), () =>
             {
-                string path = this._archive.Export(this._store.Load(project.Id), folder, DisplayName(project));
-                this.AppendLog(AppText.F(TEXT_PREFIX + ".projectExported", path));
+                string path = this._archive.Export(this._store.Load(task.Id), folder, DisplayName(task));
+                this.AppendLog(AppText.F(TEXT_PREFIX + ".taskExported", path));
                 return path;
             });
         }
@@ -1179,33 +1305,33 @@ namespace RemuxForge.Web.Services.Toolbox
         /// Controlla un archivio prima dell'import: il primo controllo che fallisce dà l'eccezione col motivo
         /// </summary>
         /// <param name="zipPath">Archivio scelto</param>
-        /// <returns>Contenuto controllato, col progetto già presente se c'è</returns>
+        /// <returns>Contenuto controllato, col lavoro già presente se c'è</returns>
         public TranslationArchiveInspection InspectArchive(string zipPath)
         {
             return this._archive.Inspect(zipPath);
         }
 
         /// <summary>
-        /// Importa un archivio dall'elenco dei progetti: sorgenti nella cartella scelta, progetto e job nella configurazione
+        /// Importa un archivio dall'elenco dei lavori: sorgenti nella cartella scelta, lavoro e job nella configurazione
         /// </summary>
         /// <param name="zipPath">Archivio scelto</param>
         /// <param name="sourceFolder">Cartella dei sorgenti</param>
-        /// <param name="replaceExisting">True se l'utente ha confermato la sostituzione del progetto presente</param>
-        /// <returns>Progetto importato, null con la card occupata o un progetto aperto</returns>
-        public TranslationProject ImportProject(string zipPath, string sourceFolder, bool replaceExisting)
+        /// <param name="replaceExisting">True se l'utente ha confermato la sostituzione del lavoro presente</param>
+        /// <returns>Lavoro importato, null con la card occupata o un lavoro aperto</returns>
+        public TranslationTask ImportTask(string zipPath, string sourceFolder, bool replaceExisting)
         {
             lock (this.StateLock)
             {
-                if (this.IsBusy || this._project != null)
+                if (this.IsBusy || this._task != null)
                     return null;
                 this.BusyState = true;
             }
 
             return this.RunReserved(AppText.T(TEXT_PREFIX + ".archiveImporting"), () =>
             {
-                TranslationProject project = this._archive.Import(zipPath, sourceFolder, replaceExisting);
-                this.AppendLog(AppText.F(TEXT_PREFIX + ".projectImported", DisplayName(project), sourceFolder));
-                return project;
+                TranslationTask task = this._archive.Import(zipPath, sourceFolder, replaceExisting);
+                this.AppendLog(AppText.F(TEXT_PREFIX + ".taskImported", DisplayName(task), sourceFolder));
+                return task;
             });
         }
 
@@ -1218,22 +1344,22 @@ namespace RemuxForge.Web.Services.Toolbox
         {
             lock (this.StateLock)
             {
-                if (this._project == null || this._job != null || this._project.Glossary == null || this._documents.Count != this._project.Files.Count)
+                if (this._task == null || this._job != null || this._task.Glossary == null || this._documents.Count != this._task.Files.Count)
                     return null;
 
                 AiConnectionMode accessMode = this.AccessMode;
-                string key = this._project.Id + "|" + this._project.UpdatedAt.UtcTicks.ToString(CultureInfo.InvariantCulture) + "|" + accessMode;
+                string key = this._task.Id + "|" + this._task.UpdatedAt.UtcTicks.ToString(CultureInfo.InvariantCulture) + "|" + accessMode;
                 if (this._translationEstimate != null && this._translationEstimateKey == key)
                     return this._translationEstimate;
 
                 // Tratte e stati dei file come li crea l'avvio del giro, senza salvarli
                 List<SharedStretch> stretches = SharedStretchDetector.Detect(this.GetDocuments());
                 List<TranslationRunFile> files = new List<TranslationRunFile>();
-                foreach (TranslationProjectFile file in this._project.Files)
+                foreach (TranslationTaskFile file in this._task.Files)
                     files.Add(new TranslationRunFile(TranslationRunner.CreateFileState(file, this._documents[file.Id], SharedStretch.MapFile(stretches, file.Id).Keys), this._documents[file.Id],
                         Path.GetFileName(file.Path)));
 
-                this._translationEstimate = TranslationRunner.Estimate(this._project.Glossary, this._project.Context, files, stretches, this._project.Options.ReviewMode, accessMode);
+                this._translationEstimate = TranslationRunner.Estimate(this._task.Glossary, this._task.Context, files, stretches, this._task.Options.ReviewMode, accessMode);
                 this._translationEstimateKey = key;
                 return this._translationEstimate;
             }
@@ -1248,7 +1374,7 @@ namespace RemuxForge.Web.Services.Toolbox
             List<TranslationJobFileRow> rows = new List<TranslationJobFileRow>();
             lock (this.StateLock)
             {
-                if (this._project == null || this._job == null)
+                if (this._task == null || this._job == null)
                     return rows;
 
                 foreach (string fileId in this._job.FileIds)
@@ -1256,7 +1382,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     TranslationJobFileState state = this._jobFiles[fileId];
                     TranslationJobFileRow row = new TranslationJobFileRow();
                     row.FileId = fileId;
-                    row.FileName = Path.GetFileName(this._project.Files.Find(f => f.Id == fileId).Path);
+                    row.FileName = Path.GetFileName(this._task.Files.Find(f => f.Id == fileId).Path);
                     row.Status = state.TranslationStatus;
                     row.BlockedReason = state.BlockedReason;
                     row.CuesTotal = state.Cues.Count;
@@ -1304,7 +1430,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Righe del registro delle chiamate del job attivo
+        /// Righe del registro delle chiamate del job del giro
         /// </summary>
         /// <returns>Chiamate in ordine di registro</returns>
         public List<TranslationCallRecord> GetJobCalls()
@@ -1328,7 +1454,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Righe del registro delle chiamate del progetto aperto
+        /// Righe del registro delle chiamate del lavoro aperto
         /// </summary>
         /// <returns>Chiamate in ordine di registro</returns>
         public List<TranslationCallRecord> GetCalls()
@@ -1340,13 +1466,23 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Nome del progetto per elenchi, log e file, con un ripiego per il progetto senza nome
+        /// Nome del lavoro per elenchi, log e file, con un ripiego per il lavoro senza nome
         /// </summary>
-        /// <param name="project">Progetto</param>
+        /// <param name="task">Lavoro</param>
         /// <returns>Nome da mostrare</returns>
-        public static string DisplayName(TranslationProject project)
+        public static string DisplayName(TranslationTask task)
         {
-            return string.IsNullOrEmpty(project.Name) ? AppText.F(TEXT_PREFIX + ".unnamedProject", project.CreatedAt.ToLocalTime().ToString("g")) : project.Name;
+            return string.IsNullOrEmpty(task.Name) ? AppText.F(TEXT_PREFIX + ".unnamedTask", task.CreatedAt.ToLocalTime().ToString("g")) : task.Name;
+        }
+
+        /// <summary>
+        /// Nome del lavoro per elenco e log, col Project proprietario se c'è
+        /// </summary>
+        /// <param name="task">Lavoro</param>
+        /// <returns>Nome da mostrare</returns>
+        public static string DisplayLabel(TranslationTask task)
+        {
+            return task.Owner == null ? DisplayName(task) : AppText.F(TEXT_PREFIX + ".ownedBy", DisplayName(task), task.Owner.Name);
         }
 
         #endregion
@@ -1354,7 +1490,7 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Metodi protected
 
         /// <summary>
-        /// Crea la riga e il file del progetto per un sottotitolo scelto
+        /// Crea la riga e il file del lavoro per un sottotitolo scelto
         /// </summary>
         /// <param name="inputPath">Percorso del file</param>
         /// <param name="size">Dimensione</param>
@@ -1365,20 +1501,20 @@ namespace RemuxForge.Web.Services.Toolbox
             SubtitleTranslationFormat format;
             TranslationFilePreparer.TryGetFormat(inputPath, out format);
 
-            TranslationProjectFile file = new TranslationProjectFile();
-            file.Id = "f" + this._project.NextFileNumber.ToString(CultureInfo.InvariantCulture);
+            TranslationTaskFile file = new TranslationTaskFile();
+            file.Id = "f" + this._task.NextFileNumber.ToString(CultureInfo.InvariantCulture);
             file.Path = inputPath;
             file.Format = format;
             file.SizeBytes = size;
             file.AddedAt = DateTimeOffset.Now;
-            this._project.NextFileNumber++;
-            this._project.Files.Add(file);
+            this._task.NextFileNumber++;
+            this._task.Files.Add(file);
             return new TranslationFileRecord(file);
         }
 
         /// <summary>
         /// Prepara i file senza documento, quelli appena aggiunti e quelli rifiutati prima, allinea la tabella degli stili e salva
-        /// il progetto
+        /// il lavoro
         /// </summary>
         protected override void OnFilesAdded()
         {
@@ -1389,23 +1525,23 @@ namespace RemuxForge.Web.Services.Toolbox
             }
 
             this.SyncStyles();
-            this._store.Save(this._project);
+            this._store.Save(this._task);
         }
 
         /// <summary>
-        /// Allinea i file del progetto alle righe rimaste, e la tabella degli stili ai file, e salva
+        /// Allinea i file del lavoro alle righe rimaste, e la tabella degli stili ai file, e salva
         /// </summary>
         protected override void OnRecordsRemoved()
         {
-            this._project.Files.RemoveAll(f => !this.Records.Exists(r => ReferenceEquals(r.File, f)));
+            this._task.Files.RemoveAll(f => !this.Records.Exists(r => ReferenceEquals(r.File, f)));
             foreach (string id in new List<string>(this._documents.Keys))
             {
-                if (!this._project.Files.Exists(f => f.Id == id))
+                if (!this._task.Files.Exists(f => f.Id == id))
                     this._documents.Remove(id);
             }
 
             this.SyncStyles();
-            this._store.Save(this._project);
+            this._store.Save(this._task);
         }
 
         #endregion
@@ -1420,7 +1556,7 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>Task dell'analisi</returns>
         private async Task AnalyzeAsync()
         {
-            TranslationProject project = null;
+            TranslationTask task = null;
             TranslationAnalysis analysis = null;
             ITranslationModelProvider provider = null;
             bool webSearch = false;
@@ -1432,18 +1568,18 @@ namespace RemuxForge.Web.Services.Toolbox
                 bool classify;
                 lock (this.StateLock)
                 {
-                    project = this._project;
-                    classify = project.Stretches == null;
-                    if (project.Analysis == null)
-                        project.Analysis = new TranslationAnalysis();
-                    analysis = project.Analysis;
+                    task = this._task;
+                    classify = task.Stretches == null;
+                    if (task.Analysis == null)
+                        task.Analysis = new TranslationAnalysis();
+                    analysis = task.Analysis;
                     analysis.Status = TranslationAnalysisStatus.Running;
                     analysis.Stop = null;
-                    if (project.ReachedStep < TranslationProjectStep.Glossary)
-                        project.ReachedStep = TranslationProjectStep.Glossary;
+                    if (task.ReachedStep < TranslationTaskStep.Glossary)
+                        task.ReachedStep = TranslationTaskStep.Glossary;
                     this._phrase = AppText.T(TEXT_PREFIX + ".analysisPreparing");
                     this._detail = "";
-                    this._store.Save(project);
+                    this._store.Save(task);
                 }
                 this.NotifyRecordsChanged();
 
@@ -1455,13 +1591,13 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (classify)
                     await this.ClassifyAsync(provider, cancellation);
 
-                GlossaryBuilder builder = new GlossaryBuilder(project.SourceLanguage, project.TargetLanguage);
+                GlossaryBuilder builder = new GlossaryBuilder(task.SourceLanguage, task.TargetLanguage);
                 GlossaryAnalysisPlan plan;
                 lock (this.StateLock)
                 {
                     episodes = this.GetEpisodes();
-                    plan = builder.PlanAnalysis(project.Context, project.ImportedGlossary != null && project.Glossary != null
-                        ? project.Glossary.CopyWhere(origin => origin == GlossaryOrigin.Import) : null, episodes);
+                    plan = builder.PlanAnalysis(task.Context, task.ImportedGlossary != null && task.Glossary != null
+                        ? task.Glossary.CopyWhere(origin => origin == GlossaryOrigin.Import) : null, episodes);
 
                     // Parziali fatti su ingressi che non ci sono più, come contesto o glossario caricato cambiati o il passaggio fra
                     // chiamata unica e una per file: si scartano e la ripresa li rifà
@@ -1490,7 +1626,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     lock (this.StateLock)
                     {
                         this._phrase = AppText.F(TEXT_PREFIX + ".analysisEpisode", i + 1, plan.Units.Count);
-                        this._detail = project.Models.Analysis + (webSearch ? " · " + AppText.T(TEXT_PREFIX + ".webSearchActive") : "");
+                        this._detail = task.Models.Analysis + (webSearch ? " · " + AppText.T(TEXT_PREFIX + ".webSearchActive") : "");
                     }
                     this.ReportProgress(i, plan.Units.Count, fileName);
                     this.AppendLog(AppText.F(TEXT_PREFIX + ".analysisStarted", fileName));
@@ -1508,12 +1644,12 @@ namespace RemuxForge.Web.Services.Toolbox
                     lock (this.StateLock)
                     {
                         analysis.Partials.Add(new GlossaryPartial { FileId = fileId, Glossary = partial, InputSha256 = plan.Fingerprints[i] });
-                        this._store.Save(project);
+                        this._store.Save(task);
                     }
                     this.AppendLog(AppText.F(TEXT_PREFIX + ".partialDelivered", fileName, partial.Terms.Count, partial.Characters.Count));
                 }
 
-                // Fusione dei parziali in ordine di progetto, poi A2 solo sui conflitti
+                // Fusione dei parziali in ordine di lavoro, poi A2 solo sui conflitti
                 List<GlossaryPartial> partials = new List<GlossaryPartial>();
                 foreach (string fileId in plan.FileIds)
                     partials.Add(analysis.Partials.Find(p => p.FileId == fileId));
@@ -1528,12 +1664,12 @@ namespace RemuxForge.Web.Services.Toolbox
                     lock (this.StateLock)
                     {
                         this._phrase = AppText.T(TEXT_PREFIX + ".analysisMerge");
-                        this._detail = project.Models.Analysis + " · " + AppText.Count(TEXT_PREFIX + ".conflictsCount", conflicts);
+                        this._detail = task.Models.Analysis + " · " + AppText.Count(TEXT_PREFIX + ".conflictsCount", conflicts);
                     }
                     this.ReportProgress(plan.Units.Count, calls, AppText.T(TEXT_PREFIX + ".analysisMerge"));
                     this.AppendLog(AppText.Count(TEXT_PREFIX + ".mergeStarted", conflicts));
 
-                    string message = builder.CreateMergeMessage(project.Context, plan.Loaded, plan.Candidates, episodes, merge, partials);
+                    string message = builder.CreateMergeMessage(task.Context, plan.Loaded, plan.Candidates, episodes, merge, partials);
                     Glossary resolution = (await this.RunDeliveryCallsAsync(provider, TranslationCallKind.A2, TranslationSessionKey.NO_FILE, null, builder.MergeInstructions, message,
                         builder.CreateTools(false), false, (response, input) => builder.ReadResponse(response, input, merge), cancellation)).Glossary;
                     int outside;
@@ -1545,15 +1681,15 @@ namespace RemuxForge.Web.Services.Toolbox
                 lock (this.StateLock)
                 {
                     List<GlossaryDiscard> discarded = new List<GlossaryDiscard>();
-                    Glossary glossary = builder.MergeWithImported(merged, project.Glossary, discarded);
-                    glossary.SourceLanguage = project.SourceLanguage;
-                    glossary.TargetLanguage = project.TargetLanguage;
+                    Glossary glossary = builder.MergeWithImported(merged, task.Glossary, discarded);
+                    glossary.SourceLanguage = task.SourceLanguage;
+                    glossary.TargetLanguage = task.TargetLanguage;
                     builder.SetEpisodes(glossary, episodes, true);
-                    project.Glossary = glossary;
+                    task.Glossary = glossary;
                     analysis.DiscardedForImport = discarded;
                     analysis.Status = TranslationAnalysisStatus.Completed;
                     analysis.CompletedAt = DateTimeOffset.Now;
-                    this._store.Save(project);
+                    this._store.Save(task);
                 }
 
                 // Tutte le chiamate fatte: la barra arriva in fondo coi conteggi veri
@@ -1561,7 +1697,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 int entries = analysis.CountDiscardedEntries();
                 if (entries > 0)
                     this.AppendLog(AppText.Count(TEXT_PREFIX + ".discardedForImport", entries));
-                this.AppendLog(AppText.F(TEXT_PREFIX + ".glossaryProposed", project.Glossary.Terms.Count, project.Glossary.Characters.Count, project.Glossary.Addressing.Count));
+                this.AppendLog(AppText.F(TEXT_PREFIX + ".glossaryProposed", task.Glossary.Terms.Count, task.Glossary.Characters.Count, task.Glossary.Addressing.Count));
             }
             catch (Exception ex)
             {
@@ -1585,12 +1721,12 @@ namespace RemuxForge.Web.Services.Toolbox
                     {
                         lock (this.StateLock)
                         {
-                            this._store.Save(project);
+                            this._store.Save(task);
                         }
                     }
                     catch (Exception saveError)
                     {
-                        this.AppendLog(AppText.F(TEXT_PREFIX + ".projectNotSaved", saveError.Message));
+                        this.AppendLog(AppText.F(TEXT_PREFIX + ".taskNotSaved", saveError.Message));
                     }
                 }
                 this.AppendLog(stop.Reason == TranslationStopReason.Stop ? AppText.T(TEXT_PREFIX + ".analysisStopped") : AppText.F(TEXT_PREFIX + ".analysisFailed", stop.Message));
@@ -1610,46 +1746,45 @@ namespace RemuxForge.Web.Services.Toolbox
         /// </summary>
         private void CreateJob()
         {
-            TranslationJob job = this._jobStore.Create(this._project.Id);
+            TranslationJob job = this._jobStore.Create(this._task.Id);
             job.AccessMode = this.AccessMode;
             job.Models = new TranslationPhaseModels
             {
-                Analysis = this._project.Models.Analysis,
-                Translation = this._project.Models.Translation,
-                Review = this._project.Models.Review
+                Analysis = this._task.Models.Analysis,
+                Translation = this._task.Models.Translation,
+                Review = this._task.Models.Review
             };
             job.ReasoningEfforts = new TranslationPhaseModels
             {
-                Analysis = this._project.ReasoningEfforts.Analysis,
-                Translation = this._project.ReasoningEfforts.Translation,
-                Review = this._project.ReasoningEfforts.Review
+                Analysis = this._task.ReasoningEfforts.Analysis,
+                Translation = this._task.ReasoningEfforts.Translation,
+                Review = this._task.ReasoningEfforts.Review
             };
-            job.Glossary = TranslationJsonFile.Clone(this._project.Glossary);
-            job.GlossaryRevisionAtStart = this._project.Glossary.Revision;
-            job.ReviewMode = this._project.Options.ReviewMode;
+            job.Glossary = ConfigJsonFile.Clone(this._task.Glossary);
+            job.GlossaryRevisionAtStart = this._task.Glossary.Revision;
+            job.ReviewMode = this._task.Options.ReviewMode;
             job.Status = TranslationJobStatus.Idle;
             job.SharedStretches = SharedStretchDetector.Detect(this.GetDocuments());
-            foreach (TranslationProjectFile file in this._project.Files)
+            foreach (TranslationTaskFile file in this._task.Files)
             {
                 job.FileIds.Add(file.Id);
                 this._jobFiles[file.Id] = TranslationRunner.CreateFileState(file, this._documents[file.Id], SharedStretch.MapFile(job.SharedStretches, file.Id).Keys);
             }
 
-            // Prima la testata, che dice il progetto del job, poi gli stati dei file e infine il progetto: una chiusura brusca
-            // lascia al più un job che il progetto non riporta, e la cancellazione del progetto lo trova dalla testata
+            // Prima la testata, che dice il lavoro del job, poi gli stati dei file e infine il lavoro: una chiusura brusca
+            // lascia al più un job che il lavoro non riporta, e la cancellazione del lavoro lo trova dalla testata
             this._jobStore.Save(job);
             foreach (string fileId in job.FileIds)
                 this._jobStore.SaveFile(job.Id, this._jobFiles[fileId]);
 
             this._job = job;
-            this._project.ActiveJobId = job.Id;
-            this._project.JobIds.Add(job.Id);
-            this._store.Save(this._project);
+            this._task.JobId = job.Id;
+            this._store.Save(this._task);
         }
 
         /// <summary>
-        /// Riconoscimento dei tipi del progetto, primo passo dell'analisi: sui file letti
-        /// senza tipi il codice decide le unità senza lettere nella scrittura del progetto e il modello dell'analisi le altre in una
+        /// Riconoscimento dei tipi del lavoro, primo passo dell'analisi: sui file letti
+        /// senza tipi il codice decide le unità senza lettere nella scrittura del lavoro e il modello dell'analisi le altre in una
         /// chiamata A0; poi stili e tratte prendono i tipi, i file si ripreparano e il glossario prende le «Maiuscole esatte» che
         /// mancano
         /// </summary>
@@ -1662,10 +1797,10 @@ namespace RemuxForge.Web.Services.Toolbox
             SubtitleKindPlan plan;
             lock (this.StateLock)
             {
-                classifier = new SubtitleKindClassifier(this._project.SourceLanguage);
-                plan = classifier.Plan(this.GetDocuments(), this._project.Context);
+                classifier = new SubtitleKindClassifier(this._task.SourceLanguage);
+                plan = classifier.Plan(this.GetDocuments(), this._task.Context);
                 this._phrase = AppText.T(TEXT_PREFIX + ".classificationProgress");
-                this._detail = plan.Message != null ? this._project.Models.Analysis : "";
+                this._detail = plan.Message != null ? this._task.Models.Analysis : "";
             }
             this.NotifyRecordsChanged();
 
@@ -1677,12 +1812,12 @@ namespace RemuxForge.Web.Services.Toolbox
 
             lock (this.StateLock)
             {
-                this._project.Stretches = plan.Apply(this._project.Styles);
-                foreach (TranslationProjectFile file in this._project.Files)
+                this._task.Stretches = plan.Apply(this._task.Styles);
+                foreach (TranslationTaskFile file in this._task.Files)
                     this.PrepareFile(file);
-                if (this._project.Glossary != null)
-                    new GlossaryBuilder(this._project.SourceLanguage, this._project.TargetLanguage).SetEpisodes(this._project.Glossary, this.GetEpisodes(), true);
-                this._store.Save(this._project);
+                if (this._task.Glossary != null)
+                    new GlossaryBuilder(this._task.SourceLanguage, this._task.TargetLanguage).SetEpisodes(this._task.Glossary, this.GetEpisodes(), true);
+                this._store.Save(this._task);
             }
 
             // Unità per tipo: una tratta con tratti di tipo diverso conta per ognuno dei suoi tipi
@@ -1722,14 +1857,14 @@ namespace RemuxForge.Web.Services.Toolbox
                     job.Status = TranslationJobStatus.Running;
                     job.Pause = null;
                     job.AccessMode = this.AccessMode;
-                    parallel = this._project.Options.MaxParallelFiles;
-                    context = this._project.Context;
+                    parallel = this._task.Options.MaxParallelFiles;
+                    context = this._task.Context;
                     foreach (string fileId in job.FileIds)
                     {
                         TranslationJobFileState state = this._jobFiles[fileId];
                         SubtitleTranslationDocument document;
                         if (state.TranslationStatus != TranslationFileStatus.Blocked && this._documents.TryGetValue(fileId, out document))
-                            files.Add(new TranslationRunFile(state, document, Path.GetFileName(this._project.Files.Find(f => f.Id == fileId).Path)));
+                            files.Add(new TranslationRunFile(state, document, Path.GetFileName(this._task.Files.Find(f => f.Id == fileId).Path)));
                     }
                     this._jobStore.Save(job);
                 }
@@ -1763,7 +1898,7 @@ namespace RemuxForge.Web.Services.Toolbox
                             {
                                 this.FinishTranslation();
                                 this._jobStore.Save(job);
-                                this._store.Save(this._project);
+                                this._store.Save(this._task);
                             }
                         }
                         if (!completed)
@@ -1784,11 +1919,11 @@ namespace RemuxForge.Web.Services.Toolbox
                         TranslationReviewer reviewer = new TranslationReviewer(this._jobStore, job, files, this._jobCalls, this.StateLock, context);
                         lock (this.StateLock)
                         {
-                            if (this._project.ReachedStep < TranslationProjectStep.Review)
-                                this._project.ReachedStep = TranslationProjectStep.Review;
+                            if (this._task.ReachedStep < TranslationTaskStep.Review)
+                                this._task.ReachedStep = TranslationTaskStep.Review;
                             foreach (TranslationRunFile file in files)
                                 this._jobStore.SaveFile(job.Id, file.State);
-                            this._store.Save(this._project);
+                            this._store.Save(this._task);
                         }
 
                         int blocks = reviewer.BlockCount;
@@ -1871,7 +2006,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     }
                     catch (Exception saveError)
                     {
-                        this.AppendLog(AppText.F(TEXT_PREFIX + ".projectNotSaved", saveError.Message));
+                        this.AppendLog(AppText.F(TEXT_PREFIX + ".taskNotSaved", saveError.Message));
                     }
 
                     if (stop != null)
@@ -1886,6 +2021,33 @@ namespace RemuxForge.Web.Services.Toolbox
                 if (job != null && stop != null)
                     this.OnPhaseFinished?.Invoke(new TranslationPhaseResult { Job = job, Phase = phase, Stop = stop });
             }
+        }
+
+        /// <summary>
+        /// Controlla il modello della fase che parte, quello del job se c'è; la revisione lo chiede solo se la modalità manda i
+        /// blocchi al modello. Chiamato sotto StateLock
+        /// </summary>
+        /// <param name="phase">Fase che parte: traduzione o revisione AI</param>
+        /// <returns>Motivo per cui la fase non parte, null se il modello c'è</returns>
+        private TranslationRefusal CheckModel(TranslationJobPhase phase)
+        {
+            TranslationPhaseModels models = this._job != null ? this._job.Models : this._task.Models;
+            TranslationReviewMode reviewMode = this._job != null ? this._job.ReviewMode : this._task.Options.ReviewMode;
+            if (phase == TranslationJobPhase.Review && !TranslationReviewer.ReviewsBlocks(reviewMode))
+                return null;
+
+            string model = phase == TranslationJobPhase.Review ? models.Review : models.Translation;
+            return string.IsNullOrEmpty(model) ? ModelMissing(phase == TranslationJobPhase.Review ? "review" : "translation") : null;
+        }
+
+        /// <summary>
+        /// Rifiuto per il modello di una fase non scelto
+        /// </summary>
+        /// <param name="phase">Nome della fase nelle chiavi dei testi: analysis, translation o review</param>
+        /// <returns>Rifiuto col nome della fase</returns>
+        private static TranslationRefusal ModelMissing(string phase)
+        {
+            return new TranslationRefusal(AppText.T(TEXT_PREFIX + ".notifyModelMissing"), AppText.F(TEXT_PREFIX + ".modelMissing", AppText.T(TEXT_PREFIX + ".models.phase." + phase)));
         }
 
         /// <summary>
@@ -1948,8 +2110,8 @@ namespace RemuxForge.Web.Services.Toolbox
         private void FinishTranslation()
         {
             this._job.Phase = TranslationJobPhase.Review;
-            if (this._project.ReachedStep < TranslationProjectStep.Review)
-                this._project.ReachedStep = TranslationProjectStep.Review;
+            if (this._task.ReachedStep < TranslationTaskStep.Review)
+                this._task.ReachedStep = TranslationTaskStep.Review;
         }
 
         /// <summary>
@@ -1976,28 +2138,28 @@ namespace RemuxForge.Web.Services.Toolbox
             foreach (string fileId in this._job.FileIds)
             {
                 TranslationJobFileState state = this._jobFiles[fileId];
-                TranslationProjectFile file = this._project.Files.Find(f => f.Id == fileId);
+                TranslationTaskFile file = this._task.Files.Find(f => f.Id == fileId);
                 if (TranslationRunner.CheckSource(this._job, state, file, this._documents.ContainsKey(fileId)))
                     this._jobStore.SaveFile(this._job.Id, state);
             }
         }
 
         /// <summary>
-        /// Ferma e salva un'analisi rimasta in corso da una chiusura dell'app; chiamato sotto StateLock, mai sul progetto aperto
+        /// Ferma e salva un'analisi rimasta in corso da una chiusura dell'app; chiamato sotto StateLock, mai sul lavoro aperto
         /// </summary>
-        /// <param name="project">Progetto letto da disco</param>
-        private void StopStaleAnalysis(TranslationProject project)
+        /// <param name="task">Lavoro letto da disco</param>
+        private void StopStaleAnalysis(TranslationTask task)
         {
-            if (project.Analysis == null || project.Analysis.Status != TranslationAnalysisStatus.Running)
+            if (task.Analysis == null || task.Analysis.Status != TranslationAnalysisStatus.Running)
                 return;
 
-            project.Analysis.Status = TranslationAnalysisStatus.Stopped;
-            project.Analysis.Stop = new TranslationStop { Reason = TranslationStopReason.Crash };
-            this._store.Save(project);
+            task.Analysis.Status = TranslationAnalysisStatus.Stopped;
+            task.Analysis.Stop = new TranslationStop { Reason = TranslationStopReason.Crash };
+            this._store.Save(task);
         }
 
         /// <summary>
-        /// Dimentica il job del progetto chiuso; chiamato sotto StateLock
+        /// Dimentica il job del lavoro chiuso; chiamato sotto StateLock
         /// </summary>
         private void ClearJob()
         {
@@ -2021,7 +2183,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 LiveCall call;
                 if (!this._liveCalls.TryGetValue(request, out call))
                 {
-                    TranslationProjectFile file = this._project != null ? this._project.Files.Find(f => f.Id == request.FileId) : null;
+                    TranslationTaskFile file = this._task != null ? this._task.Files.Find(f => f.Id == request.FileId) : null;
                     call = new LiveCall(file != null ? Path.GetFileName(file.Path) : "");
                     this._liveCalls[request] = call;
                 }
@@ -2121,10 +2283,10 @@ namespace RemuxForge.Web.Services.Toolbox
                 int currentRound = round;
                 TranslationModelRequest request = new TranslationModelRequest();
                 request.Kind = kind;
-                request.ProjectId = this._project.Id;
+                request.TaskId = this._task.Id;
                 request.FileId = fileId;
-                request.Request.Model = this._project.Models.Analysis;
-                request.Request.ReasoningEffort = this._project.ReasoningEfforts.Analysis ?? "";
+                request.Request.Model = this._task.Models.Analysis;
+                request.Request.ReasoningEffort = this._task.ReasoningEfforts.Analysis ?? "";
                 request.Request.Instructions = instructions;
                 request.Request.Input = input;
                 request.Request.Tools = tools.DeepClone().AsArray();
@@ -2162,7 +2324,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 {
                     lock (this.StateLock)
                     {
-                        this._project.Analysis.WebSearchUsed = true;
+                        this._task.Analysis.WebSearchUsed = true;
                     }
                 }
                 if (delivery.Errors.Count == 0)
@@ -2195,7 +2357,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Accoda una riga al registro delle chiamate del progetto, su disco e nel pannello
+        /// Accoda una riga al registro delle chiamate del lavoro, su disco e nel pannello
         /// </summary>
         /// <param name="record">Riga da registrare</param>
         private void RecordCall(TranslationCallRecord record)
@@ -2203,21 +2365,21 @@ namespace RemuxForge.Web.Services.Toolbox
             lock (this.StateLock)
             {
                 record.CallSeq = this._calls.Count > 0 ? this._calls[this._calls.Count - 1].CallSeq + 1 : 1;
-                this._store.AppendCall(this._project.Id, record);
+                this._store.AppendCall(this._task.Id, record);
                 this._calls.Add(record);
-                this._project.Analysis.CallSeqs.Add(record.CallSeq);
+                this._task.Analysis.CallSeqs.Add(record.CallSeq);
             }
 
             this.NotifyRecordsChanged();
         }
 
         /// <summary>
-        /// Prepara un file del progetto prima dell'analisi, coi tipi riconosciuti e le impronte aggiornate, e ne tiene il documento
+        /// Prepara un file del lavoro prima dell'analisi, coi tipi riconosciuti e le impronte aggiornate, e ne tiene il documento
         /// </summary>
-        /// <param name="file">File del progetto</param>
-        private void PrepareFile(TranslationProjectFile file)
+        /// <param name="file">File del lavoro</param>
+        private void PrepareFile(TranslationTaskFile file)
         {
-            SubtitleTranslationDocument document = TranslationFilePreparer.Prepare(file, this._project.Styles, this._project.Stretches, false);
+            SubtitleTranslationDocument document = TranslationFilePreparer.Prepare(file, this._task.Styles, this._task.Stretches, false);
             if (document != null)
             {
                 this._documents[file.Id] = document;
@@ -2235,21 +2397,21 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <returns>True se la tabella è cambiata</returns>
         private bool SyncStyles()
         {
-            if (this._project.Stretches != null)
+            if (this._task.Stretches != null)
                 return false;
 
             List<SubtitleStyleUsage> usages = this.GetStyleUsages();
             bool changed = false;
             foreach (SubtitleStyleUsage usage in usages)
             {
-                if (this._project.Styles.Exists(s => usage.Is(s.Name, s.Actor, s.Effect)))
+                if (this._task.Styles.Exists(s => usage.Is(s.Name, s.Actor, s.Effect)))
                     continue;
 
-                this._project.Styles.Add(new TranslationProjectStyle { Name = usage.Name, Actor = usage.Actor, Effect = usage.Effect });
+                this._task.Styles.Add(new TranslationTaskStyle { Name = usage.Name, Actor = usage.Actor, Effect = usage.Effect });
                 changed = true;
             }
-            if (this._documents.Count == this._project.Files.Count)
-                changed |= this._project.Styles.RemoveAll(s => !usages.Exists(u => u.Is(s.Name, s.Actor, s.Effect))) > 0;
+            if (this._documents.Count == this._task.Files.Count)
+                changed |= this._task.Styles.RemoveAll(s => !usages.Exists(u => u.Is(s.Name, s.Actor, s.Effect))) > 0;
 
             return changed;
         }
@@ -2261,7 +2423,7 @@ namespace RemuxForge.Web.Services.Toolbox
         private List<SubtitleStyleUsage> GetStyleUsages()
         {
             List<SubtitleStyleUsage> usages = new List<SubtitleStyleUsage>();
-            foreach (TranslationProjectFile file in this._project.Files)
+            foreach (TranslationTaskFile file in this._task.Files)
             {
                 SubtitleTranslationDocument document;
                 if (!this._documents.TryGetValue(file.Id, out document))
@@ -2283,13 +2445,13 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Documenti dei file preparati, nell'ordine del progetto
+        /// Documenti dei file preparati, nell'ordine del lavoro
         /// </summary>
         /// <returns>Identificativo e documento di ogni file valido</returns>
         private List<KeyValuePair<string, SubtitleTranslationDocument>> GetDocuments()
         {
             List<KeyValuePair<string, SubtitleTranslationDocument>> documents = new List<KeyValuePair<string, SubtitleTranslationDocument>>();
-            foreach (TranslationProjectFile file in this._project.Files)
+            foreach (TranslationTaskFile file in this._task.Files)
             {
                 SubtitleTranslationDocument document;
                 if (this._documents.TryGetValue(file.Id, out document))
@@ -2300,13 +2462,13 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// File preparati del progetto, nell'ordine del progetto, con le etichette dei messaggi
+        /// File preparati del lavoro, nell'ordine del lavoro, con le etichette dei messaggi
         /// </summary>
         /// <returns>File validi</returns>
         private List<GlossaryEpisode> GetEpisodes()
         {
             List<GlossaryEpisode> episodes = new List<GlossaryEpisode>();
-            foreach (TranslationProjectFile file in this._project.Files)
+            foreach (TranslationTaskFile file in this._task.Files)
             {
                 SubtitleTranslationDocument document;
                 if (this._documents.TryGetValue(file.Id, out document))
@@ -2321,35 +2483,35 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Proprietà
 
         /// <summary>
-        /// Progetto aperto, null nell'elenco dei progetti
+        /// Lavoro aperto, null nell'elenco dei lavori
         /// </summary>
-        public TranslationProject Project
+        public TranslationTask CurrentTask
         {
             get
             {
                 lock (this.StateLock)
                 {
-                    return this._project;
+                    return this._task;
                 }
             }
         }
 
         /// <summary>
-        /// L'elenco dei file cambia solo con un progetto aperto e prima dell'analisi
+        /// L'elenco dei file cambia solo con un lavoro aperto della card e prima dell'analisi: quello di un Project nasce completo
         /// </summary>
         protected override bool AcceptsListChanges
         {
-            get { return this._project != null && this._project.Analysis == null; }
+            get { return this._task != null && this._task.Analysis == null && this._task.Owner == null; }
         }
 
         /// <summary>
-        /// True con i tipi del progetto riconosciuti; chiamato sotto StateLock
+        /// True con i tipi del lavoro riconosciuti; chiamato sotto StateLock
         /// </summary>
         private bool KindsSettled
         {
             get
             {
-                return this._project.Stretches != null;
+                return this._task.Stretches != null;
             }
         }
 
@@ -2362,13 +2524,13 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    return this._project != null && this._project.Analysis != null;
+                    return this._task != null && this._task.Analysis != null;
                 }
             }
         }
 
         /// <summary>
-        /// True se l'analisi può partire, riprendere o riprovare: con tutti i file del progetto letti, anche alla ripresa
+        /// True se l'analisi può partire, riprendere o riprovare: con tutti i file del lavoro letti, anche alla ripresa
         /// </summary>
         public bool CanStartAnalysis
         {
@@ -2376,9 +2538,9 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    return this._project != null && !this.IsBusy && !string.IsNullOrEmpty(this._project.SourceLanguage) && !string.IsNullOrEmpty(this._project.TargetLanguage) &&
-                        this._documents.Count > 0 && !this._project.Files.Exists(f => !string.IsNullOrEmpty(f.RejectedReason)) &&
-                        (this._project.Analysis == null || this._project.Analysis.Status == TranslationAnalysisStatus.Stopped);
+                    return this._task != null && !this.IsBusy && !string.IsNullOrEmpty(this._task.SourceLanguage) && !string.IsNullOrEmpty(this._task.TargetLanguage) &&
+                        this._documents.Count > 0 && !this._task.Files.Exists(f => !string.IsNullOrEmpty(f.RejectedReason)) &&
+                        (this._task.Analysis == null || this._task.Analysis.Status == TranslationAnalysisStatus.Stopped);
                 }
             }
         }
@@ -2392,9 +2554,9 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    return this._project != null && this._job == null && !string.IsNullOrEmpty(this._project.SourceLanguage) && !string.IsNullOrEmpty(this._project.TargetLanguage) &&
-                        (this._project.Glossary == null || this._project.Glossary.Status != GlossaryStatus.Approved) &&
-                        (this._project.Analysis == null || this._project.Analysis.Status != TranslationAnalysisStatus.Running);
+                    return this._task != null && this._job == null && !string.IsNullOrEmpty(this._task.SourceLanguage) && !string.IsNullOrEmpty(this._task.TargetLanguage) &&
+                        (this._task.Glossary == null || this._task.Glossary.Status != GlossaryStatus.Approved) &&
+                        (this._task.Analysis == null || this._task.Analysis.Status != TranslationAnalysisStatus.Running);
                 }
             }
         }
@@ -2409,9 +2571,9 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    return this._project != null && !this.IsBusy && this._project.Analysis != null && this._project.Analysis.Status == TranslationAnalysisStatus.Completed &&
-                        this._project.Glossary != null && !this.GlossaryLocked && (this._job == null || this._project.Glossary.Status == GlossaryStatus.Draft) &&
-                        !this._project.Glossary.Terms.Exists(t => t.IsIncomplete());
+                    return this._task != null && !this.IsBusy && this._task.Analysis != null && this._task.Analysis.Status == TranslationAnalysisStatus.Completed &&
+                        this._task.Glossary != null && !this.GlossaryLocked && (this._job == null || this._task.Glossary.Status == GlossaryStatus.Draft) &&
+                        !this._task.Glossary.Terms.Exists(t => t.IsIncomplete());
                 }
             }
         }
@@ -2431,7 +2593,7 @@ namespace RemuxForge.Web.Services.Toolbox
         }
 
         /// <summary>
-        /// Job attivo del progetto aperto, null prima dell'avvio del giro
+        /// Job del giro del lavoro aperto, null prima dell'avvio del giro
         /// </summary>
         public TranslationJob Job
         {
@@ -2454,11 +2616,11 @@ namespace RemuxForge.Web.Services.Toolbox
             {
                 lock (this.StateLock)
                 {
-                    if (this._project == null || this.IsBusy || this._project.Glossary == null || this._project.Glossary.Status != GlossaryStatus.Approved)
+                    if (this._task == null || this.IsBusy || this._task.Glossary == null || this._task.Glossary.Status != GlossaryStatus.Approved)
                         return false;
 
                     if (this._job == null)
-                        return this._documents.Count == this._project.Files.Count && this._project.Files.Count > 0;
+                        return this._documents.Count == this._task.Files.Count && this._task.Files.Count > 0;
 
                     if (this._job.Phase == TranslationJobPhase.Review)
                         return this._job.Status != TranslationJobStatus.Running && !this.HasBlockedFiles;
@@ -2602,6 +2764,54 @@ namespace RemuxForge.Web.Services.Toolbox
     }
 
     /// <summary>
+    /// Motivo per cui un comando della traduzione non parte, con titolo e testo del toast
+    /// </summary>
+    public sealed class TranslationRefusal
+    {
+        #region Costruttore
+
+        /// <summary>
+        /// Costruttore
+        /// </summary>
+        /// <param name="title">Titolo</param>
+        /// <param name="message">Motivo</param>
+        public TranslationRefusal(string title, string message)
+        {
+            this.Title = title;
+            this.Message = message;
+        }
+
+        #endregion
+
+        #region Metodi pubblici
+
+        /// <summary>
+        /// Rifiuto di un comando che lo stato del lavoro o la card occupata non permettono
+        /// </summary>
+        /// <returns>Rifiuto</returns>
+        public static TranslationRefusal NotAllowed()
+        {
+            return new TranslationRefusal(AppText.T("web.toolbox.subtitleTranslation.notifyNotAllowed"), "");
+        }
+
+        #endregion
+
+        #region Proprietà
+
+        /// <summary>
+        /// Titolo del toast
+        /// </summary>
+        public string Title { get; }
+
+        /// <summary>
+        /// Motivo, vuoto se il titolo basta
+        /// </summary>
+        public string Message { get; }
+
+        #endregion
+    }
+
+    /// <summary>
     /// Fine di una fase del giro, o fermata del giro nella fase del job
     /// </summary>
     public sealed class TranslationPhaseResult
@@ -2642,7 +2852,7 @@ namespace RemuxForge.Web.Services.Toolbox
     }
 
     /// <summary>
-    /// Riga della griglia dei file: un file del progetto
+    /// Riga della griglia dei file: un file del lavoro
     /// </summary>
     public sealed class TranslationFileRecord : ToolboxRecord
     {
@@ -2651,8 +2861,8 @@ namespace RemuxForge.Web.Services.Toolbox
         /// <summary>
         /// Costruttore
         /// </summary>
-        /// <param name="file">File del progetto</param>
-        public TranslationFileRecord(TranslationProjectFile file) : base(file.Path, file.SizeBytes)
+        /// <param name="file">File del lavoro</param>
+        public TranslationFileRecord(TranslationTaskFile file) : base(file.Path, file.SizeBytes)
         {
             this.File = file;
         }
@@ -2662,9 +2872,9 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Proprietà
 
         /// <summary>
-        /// File del progetto
+        /// File del lavoro
         /// </summary>
-        public TranslationProjectFile File { get; }
+        public TranslationTaskFile File { get; }
 
         #endregion
     }

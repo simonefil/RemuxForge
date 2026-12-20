@@ -645,7 +645,7 @@
         AiPresetGenerationResult result;
         CancellationTokenSource cancellation = new CancellationTokenSource();
         MetadataAiPresetGenerator generator = new MetadataAiPresetGenerator(this.ResponsesClient);
-        SynchronousProgress progress = new SynchronousProgress(this.AppendStep);
+        SynchronousProgress<AiPresetGenerationStep> progress = new SynchronousProgress<AiPresetGenerationStep>(this.AppendStep);
         AiCredentials credentials = this.LoadCredentials();
 
         this._phrase = AppText.T("web.metadata.ai.phraseThinking");
@@ -1099,34 +1099,5 @@
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// Progress che consegna i passi nell'ordine in cui arrivano, senza passare dal contesto di sincronizzazione
-    /// </summary>
-    private sealed class SynchronousProgress : IProgress<AiPresetGenerationStep>
-    {
-        /// <summary>
-        /// Destinatario dei passi
-        /// </summary>
-        private readonly Action<AiPresetGenerationStep> _handler;
-
-        /// <summary>
-        /// Costruttore
-        /// </summary>
-        /// <param name="handler">Destinatario dei passi</param>
-        public SynchronousProgress(Action<AiPresetGenerationStep> handler)
-        {
-            this._handler = handler;
-        }
-
-        /// <summary>
-        /// Consegna subito il passo
-        /// </summary>
-        /// <param name="value">Passo</param>
-        public void Report(AiPresetGenerationStep value)
-        {
-            this._handler(value);
-        }
     }
 }

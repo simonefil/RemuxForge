@@ -10,11 +10,11 @@ using System.Text.RegularExpressions;
 namespace RemuxForge.Core.Toolbox.SubtitleTranslation
 {
     /// <summary>
-    /// Archivio di un progetto di traduzione: progetto, job, registri e sorgenti in uno .zip col manifest degli hash. Le voci di
+    /// Archivio di un lavoro di traduzione: lavoro, job, registri e sorgenti in uno .zip col manifest degli hash. Le voci di
     /// glossario e file tradotti parziali di un archivio si controllano come le altre e non si usano. L'import controlla tutto prima di scrivere, estrae in una cartella temporanea dentro la
     /// configurazione, scrive i sorgenti nella cartella scelta e sposta le cartelle al loro posto
     /// </summary>
-    public sealed class TranslationProjectArchive
+    public sealed class TranslationTaskArchive
     {
         #region Costanti
 
@@ -29,9 +29,9 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         private const string MANIFEST_ENTRY = "manifest.json";
 
         /// <summary>
-        /// Cartella del progetto nell'archivio
+        /// Cartella del lavoro nell'archivio
         /// </summary>
-        private const string PROJECT_FOLDER = "project/";
+        private const string TASK_FOLDER = "task/";
 
         /// <summary>
         /// Cartella dei job nell'archivio
@@ -68,12 +68,12 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Variabili statiche
 
         /// <summary>
-        /// Identificativo di progetto e job come lo genera RemuxForge: GUID in forma N
+        /// Identificativo di lavoro e job come lo genera RemuxForge: GUID in forma N
         /// </summary>
         private static readonly Regex s_idPattern = new Regex(@"\A[0-9a-f]{32}\z", RegexOptions.CultureInvariant);
 
         /// <summary>
-        /// Identificativo di un file del progetto come lo genera RemuxForge: f e il numero progressivo
+        /// Identificativo di un file del lavoro come lo genera RemuxForge: f e il numero progressivo
         /// </summary>
         private static readonly Regex s_fileIdPattern = new Regex(@"\Af[0-9]+\z", RegexOptions.CultureInvariant);
 
@@ -82,9 +82,9 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Variabili di classe
 
         /// <summary>
-        /// Progetti su disco
+        /// Lavori su disco
         /// </summary>
-        private readonly TranslationProjectStore _projects;
+        private readonly TranslationTaskStore _tasks;
 
         /// <summary>
         /// Job su disco
@@ -103,12 +103,12 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Costruttore
         /// </summary>
-        /// <param name="projects">Progetti su disco</param>
+        /// <param name="tasks">Lavori su disco</param>
         /// <param name="jobs">Job su disco</param>
         /// <param name="configFolder">Cartella di configurazione</param>
-        public TranslationProjectArchive(TranslationProjectStore projects, TranslationJobStore jobs, string configFolder)
+        public TranslationTaskArchive(TranslationTaskStore tasks, TranslationJobStore jobs, string configFolder)
         {
-            this._projects = projects;
+            this._tasks = tasks;
             this._jobs = jobs;
             this._configFolder = configFolder;
         }
@@ -118,34 +118,33 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Metodi pubblici
 
         /// <summary>
-        /// Scrive l'archivio di un progetto col job attivo nella cartella scelta, senza sovrascrivere: il progetto tiene solo i file
-        /// del job, i percorsi assoluti dei sorgenti diventano relativi all'archivio. Un sorgente mancante o cambiato dà l'eccezione col motivo: l'import vuole tutti i sorgenti del progetto
+        /// Scrive l'archivio di un lavoro col job del giro nella cartella scelta, senza sovrascrivere: il lavoro tiene solo i file
+        /// del job, i percorsi assoluti dei sorgenti diventano relativi all'archivio. Un sorgente mancante o cambiato dà l'eccezione col motivo: l'import vuole tutti i sorgenti del lavoro
         /// </summary>
-        /// <param name="project">Progetto salvato, col job attivo</param>
+        /// <param name="task">Lavoro salvato, col job del giro</param>
         /// <param name="folder">Cartella di destinazione</param>
         /// <param name="name">Nome dell'archivio senza estensione</param>
         /// <returns>File scritto</returns>
-        public string Export(TranslationProject project, string folder, string name)
+        public string Export(TranslationTask task, string folder, string name)
         {
             name = ToFileName(name);
 
-            TranslationProjectArchiveManifest manifest = new TranslationProjectArchiveManifest();
-            manifest.ProjectId = project.Id;
-            manifest.JobIds = new List<string>(project.JobIds);
-            manifest.ActiveJobId = project.ActiveJobId;
+            TranslationTaskArchiveManifest manifest = new TranslationTaskArchiveManifest();
+            manifest.TaskId = task.Id;
+            manifest.JobId = task.JobId;
 
-            TranslationJob job = this._jobs.Load(project.ActiveJobId);
-            List<TranslationProjectFile> files = project.Files.FindAll(f => job.FileIds.Contains(f.Id));
+            TranslationJob job = this._jobs.Load(task.JobId);
+            List<TranslationTaskFile> files = task.Files.FindAll(f => job.FileIds.Contains(f.Id));
             string path = new OutputPathAllocator(new string[0]).Reserve(Path.Combine(folder, name + EXTENSION));
             using (StagedOutputFile staged = new StagedOutputFile(path))
             {
                 using (FileStream stream = new FileStream(staged.TempPath, FileMode.Create, FileAccess.Write, FileShare.None))
                 using (ZipArchive zip = new ZipArchive(stream, ZipArchiveMode.Create))
                 {
-                    // Copia del progetto coi soli file del job e i percorsi dei sorgenti dentro l'archivio
-                    TranslationProject copy = TranslationJsonFile.Clone(project);
+                    // Copia del lavoro coi soli file del job e i percorsi dei sorgenti dentro l'archivio
+                    TranslationTask copy = ConfigJsonFile.Clone(task);
                     copy.Files.RemoveAll(f => !job.FileIds.Contains(f.Id));
-                    foreach (TranslationProjectFile file in copy.Files)
+                    foreach (TranslationTaskFile file in copy.Files)
                     {
                         string archivePath = SOURCES_FOLDER + file.Id + "/" + Path.GetFileName(file.Path);
                         if (!File.Exists(file.Path))
@@ -159,32 +158,29 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                         file.Path = archivePath;
                     }
 
-                    this.AddEntry(zip, manifest, PROJECT_FOLDER + TranslationProjectStore.PROJECT_FILE, TranslationJsonFile.Serialize(copy), TranslationArchiveRole.Project);
-                    this.AddFile(zip, manifest, PROJECT_FOLDER + TranslationProjectStore.CALLS_FILE, Path.Combine(this._projects.GetFolder(project.Id), TranslationProjectStore.CALLS_FILE),
-                        TranslationArchiveRole.ProjectCalls);
+                    this.AddEntry(zip, manifest, TASK_FOLDER + TranslationTaskStore.TASK_FILE, ConfigJsonFile.Serialize(copy), TranslationArchiveRole.Task);
+                    this.AddFile(zip, manifest, TASK_FOLDER + TranslationTaskStore.CALLS_FILE, Path.Combine(this._tasks.GetFolder(task.Id), TranslationTaskStore.CALLS_FILE),
+                        TranslationArchiveRole.TaskCalls);
 
-                    foreach (string jobId in project.JobIds)
+                    string jobFolder = this._jobs.GetFolder(job.Id);
+                    string prefix = JOBS_FOLDER + job.Id + "/";
+                    this.AddFile(zip, manifest, prefix + TranslationJobStore.JOB_FILE, Path.Combine(jobFolder, TranslationJobStore.JOB_FILE), TranslationArchiveRole.Job);
+                    this.AddFile(zip, manifest, prefix + TranslationJobStore.CALLS_FILE, Path.Combine(jobFolder, TranslationJobStore.CALLS_FILE), TranslationArchiveRole.JobCalls);
+                    foreach (TranslationTaskFile file in files)
                     {
-                        string jobFolder = this._jobs.GetFolder(jobId);
-                        string prefix = JOBS_FOLDER + jobId + "/";
-                        this.AddFile(zip, manifest, prefix + TranslationJobStore.JOB_FILE, Path.Combine(jobFolder, TranslationJobStore.JOB_FILE), TranslationArchiveRole.Job);
-                        this.AddFile(zip, manifest, prefix + TranslationJobStore.CALLS_FILE, Path.Combine(jobFolder, TranslationJobStore.CALLS_FILE), TranslationArchiveRole.JobCalls);
-                        foreach (TranslationProjectFile file in files)
-                        {
-                            // L'export dei sottotitoli tradotti resta di questa macchina: un job importato non sovrascrive per percorso
-                            if (!File.Exists(Path.Combine(jobFolder, TranslationJobStore.FILES_FOLDER, file.Id + ".json")))
-                                continue;
-                            TranslationJobFileState state = this._jobs.LoadFile(jobId, file.Id);
-                            state.ExportedPath = "";
-                            state.ExportedSha256 = "";
-                            this.AddEntry(zip, manifest, prefix + TranslationJobStore.FILES_FOLDER + "/" + file.Id + ".json", TranslationJsonFile.Serialize(state), TranslationArchiveRole.JobFile);
-                        }
+                        // L'export dei sottotitoli tradotti resta di questa macchina: un job importato non sovrascrive per percorso
+                        if (!File.Exists(Path.Combine(jobFolder, TranslationJobStore.FILES_FOLDER, file.Id + ".json")))
+                            continue;
+                        TranslationJobFileState state = this._jobs.LoadFile(job.Id, file.Id);
+                        state.ExportedPath = "";
+                        state.ExportedSha256 = "";
+                        this.AddEntry(zip, manifest, prefix + TranslationJobStore.FILES_FOLDER + "/" + file.Id + ".json", ConfigJsonFile.Serialize(state), TranslationArchiveRole.JobFile);
                     }
 
                     ZipArchiveEntry entry = zip.CreateEntry(MANIFEST_ENTRY, CompressionLevel.Optimal);
                     using (Stream target = entry.Open())
                     {
-                        byte[] bytes = TranslationJsonFile.Serialize(manifest);
+                        byte[] bytes = ConfigJsonFile.Serialize(manifest);
                         target.Write(bytes, 0, bytes.Length);
                     }
                 }
@@ -196,10 +192,10 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         }
 
         /// <summary>
-        /// Controlla un archivio senza scrivere niente: voci, manifest, hash, sorgenti e coerenza dei job
+        /// Controlla un archivio senza scrivere niente: voci, manifest, hash, sorgenti e coerenza del job
         /// </summary>
         /// <param name="zipPath">Archivio scelto</param>
-        /// <returns>Contenuto controllato, col progetto già presente se c'è</returns>
+        /// <returns>Contenuto controllato, col lavoro già presente se c'è</returns>
         public TranslationArchiveInspection Inspect(string zipPath)
         {
             using (ZipArchive zip = ZipFile.OpenRead(zipPath))
@@ -209,15 +205,15 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         }
 
         /// <summary>
-        /// Importa un archivio: i sorgenti nella cartella scelta, progetto e job nella configurazione. Un progetto con lo stesso
-        /// identificativo si sostituisce solo con la conferma; un job con l'identificativo di un altro progetto prende un id nuovo;
-        /// un job rimasto in corso torna in uno stato da cui il giro prosegue. Il progetto sostituito si cancella solo a import riuscito
+        /// Importa un archivio: i sorgenti nella cartella scelta, lavoro e job nella configurazione. Un lavoro con lo stesso
+        /// identificativo si sostituisce solo con la conferma; un job con l'identificativo di un altro lavoro prende un id nuovo;
+        /// un job rimasto in corso torna in uno stato da cui il giro prosegue. Il lavoro sostituito si cancella solo a import riuscito
         /// </summary>
         /// <param name="zipPath">Archivio scelto</param>
         /// <param name="sourceFolder">Cartella dei sorgenti</param>
-        /// <param name="replaceExisting">True se l'utente ha confermato la sostituzione del progetto presente</param>
-        /// <returns>Progetto importato</returns>
-        public TranslationProject Import(string zipPath, string sourceFolder, bool replaceExisting)
+        /// <param name="replaceExisting">True se l'utente ha confermato la sostituzione del lavoro presente</param>
+        /// <returns>Lavoro importato</returns>
+        public TranslationTask Import(string zipPath, string sourceFolder, bool replaceExisting)
         {
             string temp = Path.Combine(this._configFolder, IMPORT_FOLDER_PREFIX + Guid.NewGuid().ToString("N"));
             List<string> written = new List<string>();
@@ -233,25 +229,21 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                     inspection = this.Check(zip, zipPath);
                 }
                 if (inspection.Existing != null && !replaceExisting)
-                    throw new InvalidOperationException(AppText.F("toolbox.subtitleTranslation.archive.projectExists", inspection.Existing.Name));
+                    throw new InvalidOperationException(AppText.F("toolbox.subtitleTranslation.archive.taskExists", inspection.Existing.Name));
 
-                TranslationProject project = inspection.Project;
-                Dictionary<string, string> jobIds = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (string jobId in inspection.Manifest.JobIds)
-                {
-                    string id = jobId;
-                    if (this._jobs.Exists(jobId) && !(inspection.Existing != null && inspection.Existing.JobIds.Contains(jobId)))
-                        id = Guid.NewGuid().ToString("N");
-                    jobIds[jobId] = id;
-                }
+                TranslationTask task = inspection.Task;
+                TranslationJob job = inspection.Job;
+                string jobId = job != null ? job.Id : null;
+                if (job != null && this._jobs.Exists(jobId) && !(inspection.Existing != null && inspection.Existing.JobId == jobId))
+                    jobId = Guid.NewGuid().ToString("N");
 
                 // Sorgenti nella cartella scelta: stesso nome e stesso hash si usano, altrimenti il suffisso della politica comune
                 OutputPathAllocator allocator = new OutputPathAllocator(new string[0]);
-                foreach (TranslationProjectFile file in project.Files)
+                foreach (TranslationTaskFile file in task.Files)
                 {
                     TranslationArchiveSource source = inspection.Manifest.Sources.Find(s => s.FileId == file.Id);
                     string desired = Path.Combine(sourceFolder, source.OriginalFileName);
-                    if (File.Exists(desired) && TranslationFilePreparer.ComputeSha256(File.ReadAllBytes(desired)) == source.Sha256 && !project.Files.Exists(f => !ReferenceEquals(f, file) && f.Path == desired))
+                    if (File.Exists(desired) && TranslationFilePreparer.ComputeSha256(File.ReadAllBytes(desired)) == source.Sha256 && !task.Files.Exists(f => !ReferenceEquals(f, file) && f.Path == desired))
                     {
                         file.Path = desired;
                         continue;
@@ -267,19 +259,16 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                     file.Path = target;
                 }
 
-                // Cartelle estratte nella configurazione, coi job rinominati e quelli rimasti in corso fermati
-                string projectTemp = Path.Combine(temp, "project");
-                Directory.CreateDirectory(projectTemp);
-                File.WriteAllBytes(Path.Combine(projectTemp, TranslationProjectStore.CALLS_FILE), inspection.Contents[PROJECT_FOLDER + TranslationProjectStore.CALLS_FILE]);
-                project.JobIds = new List<string>();
-                foreach (string jobId in inspection.Manifest.JobIds)
-                    project.JobIds.Add(jobIds[jobId]);
-                project.ActiveJobId = string.IsNullOrEmpty(project.ActiveJobId) ? project.ActiveJobId : jobIds[project.ActiveJobId];
-                TranslationJsonFile.Write(Path.Combine(projectTemp, TranslationProjectStore.PROJECT_FILE), project);
+                // Cartelle estratte nella configurazione, col job rinominato e fermato se era rimasto in corso
+                string taskTemp = Path.Combine(temp, "task");
+                Directory.CreateDirectory(taskTemp);
+                File.WriteAllBytes(Path.Combine(taskTemp, TranslationTaskStore.CALLS_FILE), inspection.Contents[TASK_FOLDER + TranslationTaskStore.CALLS_FILE]);
+                task.JobId = jobId;
+                ConfigJsonFile.Write(Path.Combine(taskTemp, TranslationTaskStore.TASK_FILE), task);
 
-                foreach (TranslationJob job in inspection.Jobs)
+                string jobTemp = Path.Combine(temp, "job");
+                if (job != null)
                 {
-                    string jobTemp = Path.Combine(temp, "jobs", jobIds[job.Id]);
                     string prefix = JOBS_FOLDER + job.Id + "/";
                     Directory.CreateDirectory(Path.Combine(jobTemp, TranslationJobStore.FILES_FOLDER));
                     foreach (TranslationArchiveFile entry in inspection.Manifest.Files)
@@ -289,50 +278,47 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                     }
                     File.WriteAllBytes(Path.Combine(jobTemp, TranslationJobStore.CALLS_FILE), inspection.Contents[prefix + TranslationJobStore.CALLS_FILE]);
 
-                    job.Id = jobIds[job.Id];
+                    job.Id = jobId;
                     job.RecoverAfterCrash();
-                    TranslationJsonFile.Write(Path.Combine(jobTemp, TranslationJobStore.JOB_FILE), job);
+                    ConfigJsonFile.Write(Path.Combine(jobTemp, TranslationJobStore.JOB_FILE), job);
                 }
 
-                // Il progetto presente coi suoi job si sposta nel temporaneo e lascia il posto ai nuovi; i suoi sorgenti restano dove sono
-                string projectFolder = this._projects.GetFolder(project.Id);
+                // Il lavoro presente col suo job si sposta nel temporaneo e lascia il posto ai nuovi; i suoi sorgenti restano dove sono
+                string taskFolder = this._tasks.GetFolder(task.Id);
                 if (inspection.Existing != null)
                 {
                     string existingTemp = Path.Combine(temp, "existing");
-                    Directory.CreateDirectory(Path.Combine(existingTemp, "jobs"));
-                    if (Directory.Exists(projectFolder))
+                    Directory.CreateDirectory(existingTemp);
+                    if (Directory.Exists(taskFolder))
                     {
-                        Directory.Move(projectFolder, Path.Combine(existingTemp, "project"));
-                        parked.Add(new KeyValuePair<string, string>(projectFolder, Path.Combine(existingTemp, "project")));
+                        Directory.Move(taskFolder, Path.Combine(existingTemp, "task"));
+                        parked.Add(new KeyValuePair<string, string>(taskFolder, Path.Combine(existingTemp, "task")));
                     }
-                    foreach (string jobId in inspection.Existing.JobIds)
+                    string existingJob = string.IsNullOrEmpty(inspection.Existing.JobId) ? "" : this._jobs.GetFolder(inspection.Existing.JobId);
+                    if (existingJob != "" && Directory.Exists(existingJob))
                     {
-                        string jobFolder = this._jobs.GetFolder(jobId);
-                        if (!Directory.Exists(jobFolder))
-                            continue;
-
-                        Directory.Move(jobFolder, Path.Combine(existingTemp, "jobs", jobId));
-                        parked.Add(new KeyValuePair<string, string>(jobFolder, Path.Combine(existingTemp, "jobs", jobId)));
+                        Directory.Move(existingJob, Path.Combine(existingTemp, "job"));
+                        parked.Add(new KeyValuePair<string, string>(existingJob, Path.Combine(existingTemp, "job")));
                     }
                 }
 
-                Directory.CreateDirectory(Path.GetDirectoryName(projectFolder));
+                Directory.CreateDirectory(Path.GetDirectoryName(taskFolder));
                 Directory.CreateDirectory(this._jobs.Root);
-                Directory.Move(projectTemp, projectFolder);
-                installed.Add(projectFolder);
-                foreach (string jobId in project.JobIds)
+                Directory.Move(taskTemp, taskFolder);
+                installed.Add(taskFolder);
+                if (job != null)
                 {
-                    Directory.Move(Path.Combine(temp, "jobs", jobId), this._jobs.GetFolder(jobId));
+                    Directory.Move(jobTemp, this._jobs.GetFolder(jobId));
                     installed.Add(this._jobs.GetFolder(jobId));
                 }
 
-                TranslationProject imported = this._projects.Load(project.Id);
+                TranslationTask imported = this._tasks.Load(task.Id);
                 completed = true;
                 return imported;
             }
             finally
             {
-                // Import fallito: via le cartelle installate e i sorgenti scritti, il progetto presente torna al suo posto
+                // Import fallito: via le cartelle installate e i sorgenti scritti, il lavoro presente torna al suo posto
                 bool restored = true;
                 if (!completed)
                 {
@@ -357,16 +343,16 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                         FileHelper.DeleteTempFile(path);
                 }
 
-                // Il temporaneo resta se tiene ancora una parte del progetto presente che non è tornata al suo posto
+                // Il temporaneo resta se tiene ancora una parte del lavoro presente che non è tornata al suo posto
                 if (restored)
                     FileHelper.DeleteTempDirectory(temp);
             }
         }
 
         /// <summary>
-        /// Nome di file da un nome del progetto: i caratteri non ammessi diventano trattini bassi
+        /// Nome di file da un nome del lavoro: i caratteri non ammessi diventano trattini bassi
         /// </summary>
-        /// <param name="name">Nome del progetto</param>
+        /// <param name="name">Nome del lavoro</param>
         /// <returns>Nome di file senza estensione</returns>
         public static string ToFileName(string name)
         {
@@ -393,10 +379,12 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             if (manifestEntry == null || zip.Entries.Count > MAX_ENTRIES)
                 throw new InvalidDataException(invalid);
 
-            TranslationProjectArchiveManifest manifest = TranslationJsonFile.Parse<TranslationProjectArchiveManifest>(ReadEntry(manifestEntry, MAX_MANIFEST_BYTES, invalid), invalid);
-            if (manifest.Files == null || manifest.Sources == null || manifest.JobIds == null || manifest.FileSchemaVersions == null || manifest.Files.Count > MAX_ENTRIES ||
+            TranslationTaskArchiveManifest manifest = ConfigJsonFile.ParseVersioned<TranslationTaskArchiveManifest>(ReadEntry(manifestEntry, MAX_MANIFEST_BYTES, invalid),
+                TranslationTaskArchiveManifest.SCHEMA_VERSION, AppText.F("toolbox.subtitleTranslation.archive.tooNew", Path.GetFileName(zipPath)),
+                AppText.F("toolbox.subtitleTranslation.archive.outdated", Path.GetFileName(zipPath)), invalid);
+            if (manifest.Files == null || manifest.Sources == null || manifest.FileSchemaVersions == null || manifest.Files.Count > MAX_ENTRIES ||
                 manifest.Files.Exists(f => f == null || string.IsNullOrEmpty(f.Path) || f.SizeBytes < 0 || f.SizeBytes > MAX_TOTAL_BYTES) ||
-                manifest.Sources.Exists(s => s == null) || manifest.JobIds.Exists(j => j == null || !s_idPattern.IsMatch(j)))
+                manifest.Sources.Exists(s => s == null) || (!string.IsNullOrEmpty(manifest.JobId) && !s_idPattern.IsMatch(manifest.JobId)))
                 throw new InvalidDataException(invalid);
 
             long total = 0;
@@ -421,15 +409,14 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             }
 
             // Manifest: tipo giusto e versioni note
-            if (manifest.Kind != TranslationProjectArchiveManifest.KIND)
+            if (manifest.Kind != TranslationTaskArchiveManifest.KIND)
                 throw new InvalidDataException(invalid);
-            if (manifest.SchemaVersion > TranslationProjectArchiveManifest.SCHEMA_VERSION ||
-                manifest.FileSchemaVersions.Project > TranslationProject.SCHEMA_VERSION || manifest.FileSchemaVersions.Job > TranslationJob.SCHEMA_VERSION ||
+            if (manifest.FileSchemaVersions.Task > TranslationTask.SCHEMA_VERSION || manifest.FileSchemaVersions.Job > TranslationJob.SCHEMA_VERSION ||
                 manifest.FileSchemaVersions.JobFile > TranslationJobFileState.SCHEMA_VERSION || manifest.FileSchemaVersions.Calls > TranslationCallRecord.SCHEMA_VERSION ||
                 manifest.FileSchemaVersions.Glossary > TranslationArchiveSchemaVersions.GLOSSARY_SCHEMA_VERSION)
                 throw new InvalidDataException(AppText.F("toolbox.subtitleTranslation.archive.tooNew", Path.GetFileName(zipPath)));
-            if (manifest.FileSchemaVersions.Project < TranslationProject.SCHEMA_VERSION
-                || (manifest.JobIds.Count > 0 && (manifest.FileSchemaVersions.Job < TranslationJob.SCHEMA_VERSION || manifest.FileSchemaVersions.JobFile < TranslationJobFileState.SCHEMA_VERSION)))
+            if (manifest.FileSchemaVersions.Task < TranslationTask.SCHEMA_VERSION
+                || (!string.IsNullOrEmpty(manifest.JobId) && (manifest.FileSchemaVersions.Job < TranslationJob.SCHEMA_VERSION || manifest.FileSchemaVersions.JobFile < TranslationJobFileState.SCHEMA_VERSION)))
                 throw new InvalidDataException(AppText.F("toolbox.subtitleTranslation.archive.outdated", Path.GetFileName(zipPath)));
 
             // Hash e dimensione di ogni voce: la dimensione dichiarata dalla voce prima di aprirla, quella letta entro il manifest
@@ -447,26 +434,26 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                 contents[file.Path] = bytes;
             }
 
-            byte[] projectBytes;
-            if (!contents.TryGetValue(PROJECT_FOLDER + TranslationProjectStore.PROJECT_FILE, out projectBytes) || !contents.ContainsKey(PROJECT_FOLDER + TranslationProjectStore.CALLS_FILE))
+            byte[] taskBytes;
+            if (!contents.TryGetValue(TASK_FOLDER + TranslationTaskStore.TASK_FILE, out taskBytes) || !contents.ContainsKey(TASK_FOLDER + TranslationTaskStore.CALLS_FILE))
                 throw new InvalidDataException(invalid);
-            TranslationProject project = TranslationJsonFile.Parse<TranslationProject>(projectBytes, invalid);
-            if (project.SchemaVersion > TranslationProject.SCHEMA_VERSION)
+            TranslationTask task = ConfigJsonFile.Parse<TranslationTask>(taskBytes, invalid);
+            if (task.SchemaVersion > TranslationTask.SCHEMA_VERSION)
                 throw new InvalidDataException(AppText.F("toolbox.subtitleTranslation.archive.tooNew", Path.GetFileName(zipPath)));
 
             // Identificativi nel formato in cui li genera RemuxForge, perché diventano nomi di cartelle e di file
-            if (project.Files == null || project.JobIds == null || project.Files.Exists(f => f == null || f.Id == null || !s_fileIdPattern.IsMatch(f.Id)) ||
-                project.Id == null || !s_idPattern.IsMatch(project.Id) || project.JobIds.Exists(j => j == null || !s_idPattern.IsMatch(j)))
+            if (task.Files == null || task.Files.Exists(f => f == null || f.Id == null || !s_fileIdPattern.IsMatch(f.Id)) ||
+                task.Id == null || !s_idPattern.IsMatch(task.Id) || (!string.IsNullOrEmpty(task.JobId) && !s_idPattern.IsMatch(task.JobId)))
                 throw new InvalidDataException(invalid);
             HashSet<string> fileIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (TranslationProjectFile file in project.Files)
+            foreach (TranslationTaskFile file in task.Files)
             {
                 if (!fileIds.Add(file.Id))
                     throw new InvalidDataException(invalid);
             }
 
-            // Sorgenti: ognuno con l'hash del progetto e un nome di file semplice
-            foreach (TranslationProjectFile file in project.Files)
+            // Sorgenti: ognuno con l'hash del lavoro e un nome di file semplice
+            foreach (TranslationTaskFile file in task.Files)
             {
                 TranslationArchiveSource source = manifest.Sources.Find(s => s.FileId == file.Id);
                 byte[] bytes;
@@ -476,24 +463,23 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                     throw new InvalidDataException(AppText.F("toolbox.subtitleTranslation.archive.sourceInvalid", file.Id));
             }
 
-            // Coerenza: job del progetto, ognuno coi suoi file fra quelli del progetto e lo stato di ognuno sugli stessi sorgenti
-            if (manifest.ProjectId != project.Id || project.JobIds.Count != manifest.JobIds.Count || !project.JobIds.TrueForAll(j => manifest.JobIds.Contains(j)) ||
-                new HashSet<string>(manifest.JobIds, StringComparer.Ordinal).Count != manifest.JobIds.Count ||
-                (!string.IsNullOrEmpty(project.ActiveJobId) && !manifest.JobIds.Contains(project.ActiveJobId)))
+            // Coerenza: job del giro del lavoro, coi suoi file fra quelli del lavoro e lo stato di ognuno sugli stessi sorgenti
+            if (manifest.TaskId != task.Id || (task.JobId ?? "") != (manifest.JobId ?? ""))
                 throw new InvalidDataException(invalid);
 
-            TranslationArchiveInspection inspection = new TranslationArchiveInspection(manifest, project, contents);
-            foreach (string jobId in manifest.JobIds)
+            TranslationArchiveInspection inspection = new TranslationArchiveInspection(manifest, task, contents);
+            if (!string.IsNullOrEmpty(manifest.JobId))
             {
+                string jobId = manifest.JobId;
                 string prefix = JOBS_FOLDER + jobId + "/";
                 byte[] jobBytes;
                 if (!contents.TryGetValue(prefix + TranslationJobStore.JOB_FILE, out jobBytes) || !contents.ContainsKey(prefix + TranslationJobStore.CALLS_FILE))
                     throw new InvalidDataException(invalid);
 
-                TranslationJob job = TranslationJsonFile.Parse<TranslationJob>(jobBytes, invalid);
+                TranslationJob job = ConfigJsonFile.Parse<TranslationJob>(jobBytes, invalid);
                 if (job.SchemaVersion > TranslationJob.SCHEMA_VERSION)
                     throw new InvalidDataException(AppText.F("toolbox.subtitleTranslation.archive.tooNew", Path.GetFileName(zipPath)));
-                if (job.Id != jobId || job.ProjectId != project.Id || job.FileIds == null || new HashSet<string>(job.FileIds, StringComparer.Ordinal).Count != job.FileIds.Count ||
+                if (job.Id != jobId || job.TaskId != task.Id || job.FileIds == null || new HashSet<string>(job.FileIds, StringComparer.Ordinal).Count != job.FileIds.Count ||
                     !job.FileIds.TrueForAll(id => id != null && fileIds.Contains(id) && contents.ContainsKey(prefix + TranslationJobStore.FILES_FOLDER + "/" + id + ".json")))
                     throw new InvalidDataException(AppText.F("toolbox.subtitleTranslation.archive.jobMismatch", jobId));
 
@@ -502,20 +488,20 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                     if (file.Role != TranslationArchiveRole.JobFile || !file.Path.StartsWith(prefix, StringComparison.Ordinal))
                         continue;
 
-                    TranslationJobFileState state = TranslationJsonFile.Parse<TranslationJobFileState>(contents[file.Path], invalid);
+                    TranslationJobFileState state = ConfigJsonFile.Parse<TranslationJobFileState>(contents[file.Path], invalid);
                     if (state.SchemaVersion > TranslationJobFileState.SCHEMA_VERSION)
                         throw new InvalidDataException(AppText.F("toolbox.subtitleTranslation.archive.tooNew", Path.GetFileName(zipPath)));
-                    TranslationProjectFile projectFile = state.FileId != null ? project.Files.Find(f => f.Id == state.FileId) : null;
-                    if (projectFile == null || state.SourceSha256 != projectFile.SourceSha256 || file.Path != prefix + TranslationJobStore.FILES_FOLDER + "/" + state.FileId + ".json" ||
+                    TranslationTaskFile taskFile = state.FileId != null ? task.Files.Find(f => f.Id == state.FileId) : null;
+                    if (taskFile == null || state.SourceSha256 != taskFile.SourceSha256 || file.Path != prefix + TranslationJobStore.FILES_FOLDER + "/" + state.FileId + ".json" ||
                         state.Cues == null || state.Blocks == null || state.Translations == null)
                         throw new InvalidDataException(AppText.F("toolbox.subtitleTranslation.archive.jobMismatch", jobId));
                 }
-                inspection.Jobs.Add(job);
+                inspection.Job = job;
             }
 
             try
             {
-                inspection.Existing = this._projects.Load(project.Id);
+                inspection.Existing = this._tasks.Load(task.Id);
             }
             catch (Exception ex)
             {
@@ -535,7 +521,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <param name="path">Percorso nell'archivio</param>
         /// <param name="bytes">Contenuto</param>
         /// <param name="role">Ruolo della voce</param>
-        private void AddEntry(ZipArchive zip, TranslationProjectArchiveManifest manifest, string path, byte[] bytes, TranslationArchiveRole role)
+        private void AddEntry(ZipArchive zip, TranslationTaskArchiveManifest manifest, string path, byte[] bytes, TranslationArchiveRole role)
         {
             ZipArchiveEntry entry = zip.CreateEntry(path, CompressionLevel.Optimal);
             using (Stream target = entry.Open())
@@ -554,7 +540,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <param name="path">Percorso nell'archivio</param>
         /// <param name="source">File sul disco</param>
         /// <param name="role">Ruolo della voce</param>
-        private void AddFile(ZipArchive zip, TranslationProjectArchiveManifest manifest, string path, string source, TranslationArchiveRole role)
+        private void AddFile(ZipArchive zip, TranslationTaskArchiveManifest manifest, string path, string source, TranslationArchiveRole role)
         {
             this.AddEntry(zip, manifest, path, File.Exists(source) ? File.ReadAllBytes(source) : new byte[0], role);
         }
@@ -603,11 +589,11 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     /// </summary>
     public enum TranslationArchiveRole
     {
-        /// <summary>project.json</summary>
-        Project,
+        /// <summary>task.json</summary>
+        Task,
 
-        /// <summary>Registro delle chiamate del progetto</summary>
-        ProjectCalls,
+        /// <summary>Registro delle chiamate del lavoro</summary>
+        TaskCalls,
 
         /// <summary>job.json</summary>
         Job,
@@ -629,16 +615,16 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     }
 
     /// <summary>
-    /// Manifest dell'archivio: versioni, job inclusi, hash di ogni voce e sorgenti
+    /// Manifest dell'archivio: versioni, job del giro, hash di ogni voce e sorgenti
     /// </summary>
-    public sealed class TranslationProjectArchiveManifest
+    public sealed class TranslationTaskArchiveManifest
     {
         #region Costanti
 
         /// <summary>
         /// Versione del formato dell'archivio
         /// </summary>
-        public const int SCHEMA_VERSION = 1;
+        public const int SCHEMA_VERSION = 2;
 
         /// <summary>
         /// Tipo dell'archivio
@@ -652,13 +638,12 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Costruttore
         /// </summary>
-        public TranslationProjectArchiveManifest()
+        public TranslationTaskArchiveManifest()
         {
             this.SchemaVersion = SCHEMA_VERSION;
             this.Kind = KIND;
-            this.ProjectId = "";
-            this.JobIds = new List<string>();
-            this.ActiveJobId = null;
+            this.TaskId = "";
+            this.JobId = null;
             this.FileSchemaVersions = new TranslationArchiveSchemaVersions();
             this.Files = new List<TranslationArchiveFile>();
             this.Sources = new List<TranslationArchiveSource>();
@@ -679,19 +664,14 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public string Kind { get; set; }
 
         /// <summary>
-        /// Progetto
+        /// Lavoro
         /// </summary>
-        public string ProjectId { get; set; }
+        public string TaskId { get; set; }
 
         /// <summary>
-        /// Job inclusi
+        /// Job del giro incluso, null senza giro
         /// </summary>
-        public List<string> JobIds { get; set; }
-
-        /// <summary>
-        /// Job attivo
-        /// </summary>
-        public string ActiveJobId { get; set; }
+        public string JobId { get; set; }
 
         /// <summary>
         /// Versioni dei file interni
@@ -704,7 +684,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public List<TranslationArchiveFile> Files { get; set; }
 
         /// <summary>
-        /// Sorgenti per file del progetto
+        /// Sorgenti per file del lavoro
         /// </summary>
         public List<TranslationArchiveSource> Sources { get; set; }
 
@@ -732,7 +712,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// </summary>
         public TranslationArchiveSchemaVersions()
         {
-            this.Project = TranslationProject.SCHEMA_VERSION;
+            this.Task = TranslationTask.SCHEMA_VERSION;
             this.Job = TranslationJob.SCHEMA_VERSION;
             this.JobFile = TranslationJobFileState.SCHEMA_VERSION;
             this.Calls = TranslationCallRecord.SCHEMA_VERSION;
@@ -744,9 +724,9 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Proprietà
 
         /// <summary>
-        /// project.json
+        /// task.json
         /// </summary>
-        public int Project { get; set; }
+        public int Task { get; set; }
 
         /// <summary>
         /// job.json
@@ -802,14 +782,14 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     }
 
     /// <summary>
-    /// Sorgente di un file del progetto nell'archivio
+    /// Sorgente di un file del lavoro nell'archivio
     /// </summary>
     public sealed class TranslationArchiveSource
     {
         #region Proprietà
 
         /// <summary>
-        /// File del progetto
+        /// File del lavoro
         /// </summary>
         public string FileId { get; set; }
 
@@ -832,7 +812,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
     }
 
     /// <summary>
-    /// Archivio controllato: manifest, progetto e job dell'archivio, progetto già presente con lo stesso identificativo
+    /// Archivio controllato: manifest, lavoro e job dell'archivio, lavoro già presente con lo stesso identificativo
     /// </summary>
     public sealed class TranslationArchiveInspection
     {
@@ -842,14 +822,14 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// Costruttore
         /// </summary>
         /// <param name="manifest">Manifest</param>
-        /// <param name="project">Progetto dell'archivio</param>
+        /// <param name="task">Lavoro dell'archivio</param>
         /// <param name="contents">Byte controllati delle voci per percorso</param>
-        public TranslationArchiveInspection(TranslationProjectArchiveManifest manifest, TranslationProject project, Dictionary<string, byte[]> contents)
+        public TranslationArchiveInspection(TranslationTaskArchiveManifest manifest, TranslationTask task, Dictionary<string, byte[]> contents)
         {
             this.Manifest = manifest;
-            this.Project = project;
+            this.Task = task;
             this.Contents = contents;
-            this.Jobs = new List<TranslationJob>();
+            this.Job = null;
             this.Existing = null;
         }
 
@@ -860,17 +840,17 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Manifest
         /// </summary>
-        public TranslationProjectArchiveManifest Manifest { get; }
+        public TranslationTaskArchiveManifest Manifest { get; }
 
         /// <summary>
-        /// Progetto dell'archivio, coi percorsi dei sorgenti relativi
+        /// Lavoro dell'archivio, coi percorsi dei sorgenti relativi
         /// </summary>
-        public TranslationProject Project { get; }
+        public TranslationTask Task { get; }
 
         /// <summary>
-        /// Job dell'archivio
+        /// Job del giro dell'archivio, null senza giro
         /// </summary>
-        public List<TranslationJob> Jobs { get; }
+        public TranslationJob Job { get; set; }
 
         /// <summary>
         /// Byte controllati delle voci per percorso, che l'import scrive senza rileggere l'archivio
@@ -878,9 +858,9 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public Dictionary<string, byte[]> Contents { get; }
 
         /// <summary>
-        /// Progetto già presente con lo stesso identificativo, null se non c'è
+        /// Lavoro già presente con lo stesso identificativo, null se non c'è
         /// </summary>
-        public TranslationProject Existing { get; set; }
+        public TranslationTask Existing { get; set; }
 
         #endregion
     }

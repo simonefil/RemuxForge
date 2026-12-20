@@ -8,7 +8,7 @@ namespace RemuxForge.Core.Models
     /// <summary>
     /// Opzioni da riga di comando: parsing e validazione dei parametri CLI
     /// </summary>
-    public class Options
+    public class Options : IRemuxLangSettings
     {
         #region Costruttore
 
@@ -67,6 +67,9 @@ namespace RemuxForge.Core.Models
             this.AudioFixedGainDb = 0.0;
             this.ErrorMessage = "";
             this.EncodingProfileName = "";
+            this.ExternalSubtitleFolder = "";
+            this.ExternalSubtitleTimeBase = EXTERNAL_SUBTITLE_BASE_SOURCE;
+            this.ExternalSubtitleCharset = ExternalSubtitle.DEFAULT_CHARSET;
             this.Split = new MkvSplitOptions();
             this.Metadata = new MkvMetadataOptions();
         }
@@ -114,6 +117,16 @@ namespace RemuxForge.Core.Models
         /// Modalità audio source fill: operazioni INSERT_SILENCE
         /// </summary>
         public const string AUDIO_SOURCE_FILL_INSERT_SILENCE = "insert-silence";
+
+        /// <summary>
+        /// Sottotitoli esterni sulla base temporale del Source: entrano invariati
+        /// </summary>
+        public const string EXTERNAL_SUBTITLE_BASE_SOURCE = "source";
+
+        /// <summary>
+        /// Sottotitoli esterni sulla base temporale del Lang: seguono ritardo, stretch, EditMap e canvas delle tracce Lang
+        /// </summary>
+        public const string EXTERNAL_SUBTITLE_BASE_LANG = "lang";
 
         #endregion
 
@@ -1011,6 +1024,10 @@ namespace RemuxForge.Core.Models
         /// <summary>Input avanzato per coppia. Null conserva il contratto CLI legacy.</summary>
         public RemuxTrackSelection ExplicitTrackSelection { get; set; }
 
+        /// <summary>Coppie Source/Lang scelte da chi pilota il remux: con l'elenco lo scanner non abbina per pattern e i file fuori
+        /// elenco non entrano. Null conserva l'abbinamento per pattern.</summary>
+        public List<RemuxExplicitPair> ExplicitPairs { get; set; }
+
         /// <summary>Opt-in del nuovo workflow anche per regole: zero import Lang significa skip derivato.
         /// Default false; nessun parametro CLI lo abilita. Non attiva il merge e non cambia i filtri.</summary>
         public bool SkipPairsWithoutSelectedLangTracks { get; set; }
@@ -1209,6 +1226,21 @@ namespace RemuxForge.Core.Models
         /// Nome del profilo di encoding video post-merge, vuoto = disabilitato
         /// </summary>
         public string EncodingProfileName { get; set; }
+
+        /// <summary>
+        /// Cartella dei sottotitoli esterni abbinati per episodio, vuota se non ce ne sono
+        /// </summary>
+        public string ExternalSubtitleFolder { get; set; }
+
+        /// <summary>
+        /// Base temporale dei sottotitoli esterni: EXTERNAL_SUBTITLE_BASE_SOURCE o EXTERNAL_SUBTITLE_BASE_LANG
+        /// </summary>
+        public string ExternalSubtitleTimeBase { get; set; }
+
+        /// <summary>
+        /// Codifica dei sottotitoli esterni di testo senza BOM che non sono UTF-8, nel nome che mkvmerge accetta per --sub-charset
+        /// </summary>
+        public string ExternalSubtitleCharset { get; set; }
 
         /// <summary>
         /// Opzioni specifiche della modalità split

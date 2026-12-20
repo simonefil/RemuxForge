@@ -5,7 +5,7 @@ RemuxForge is a cross-platform utility for technical MKV workflows. Remux and Sp
 - **Remux**: import audio tracks and subtitles from another release, with optional speed correction, Automatic sync (FrameSync) for a constant offset or Edit alignment (Deep Analysis) for edited releases, plus a timeline editor to adjust the alignment by hand.
 - **Split**: cut files into episodes or parts, by chapters, times or frames, or build the parts by hand in a cut editor, while preserving VFR timing, chapters, audio and subtitles; join parts back into one file. Frame-exact cuts re-encode only the frames next to each cut, for H.264, HEVC, MPEG-2, Xvid/DivX, MS-MPEG4, H.263, AV1 and VP9; VC-1 and interlaced video are cut on keyframes.
 - **Metadata**: batch-edit MKV container, track metadata and managed Matroska tags through reusable rule presets, written by hand or generated with AI, with separate analysis and apply steps; edit a single file by hand, chapters included.
-- **Advanced rename**: preview and apply batch filename changes from the Metadata workspace, using stacked rename methods.
+- **Rename**: preview and apply batch filename changes to video files from its own toolbox card, using stacked rename methods, TVDB/TMDB names, technical data read with MediaInfo and `/` in the name pattern to sort files into folders such as one per season.
 
 It ships as a scriptable CLI, a WebUI for local browsers or headless servers, and a native desktop shell for Windows and Apple Silicon Macs. The browser and desktop editions use the same Blazor UI and processing engine; the [wiki](https://github.com/simonefil/RemuxForge/wiki) documents them in full.
 

@@ -1,0 +1,122 @@
+@using System.Linq
+@using System.Threading.Tasks
+
+@if (!VisualAnalysis)
+{
+    <RemuxFieldComponent Label="@AppText.T("web.remux.label.audioDelay")" Field="AudioDelay" Component="@Context.FieldName("AudioDelay")" HelpKey="audioDelay"><RadzenNumeric TValue="int" Name="@Context.FieldName("AudioDelay")" Disabled="@Context.Disabled" Value="@O.AudioDelay" Change="@(v => Edit(settings => settings.AudioDelay = v))" /><span class="rf-remux-unit">ms</span></RemuxFieldComponent>
+    <RemuxFieldComponent Label="@AppText.T("web.remux.label.subDelay")" Field="SubtitleDelay" Component="@Context.FieldName("SubtitleDelay")" HelpKey="subDelay"><RadzenNumeric TValue="int" Name="@Context.FieldName("SubtitleDelay")" Disabled="@Context.Disabled" Value="@O.SubtitleDelay" Change="@(v => Edit(settings => settings.SubtitleDelay = v))" /><span class="rf-remux-unit">ms</span></RemuxFieldComponent>
+}
+else
+{
+    <RadzenText>@AppText.T(Context.MuxKind == RemuxMuxKind.DeepAnalysis ? "web.remux.deepDescription" : "web.remux.frameDescription")</RadzenText>
+    <RemuxFieldComponent Label="@AppText.T("web.remux.label.speed")" Field="SpeedCorrectionMode" Component="@Context.FieldName("SpeedCorrectionMode")" HelpKey="speed">
+        <RadzenDropDown TValue="string" Name="@Context.FieldName("SpeedCorrectionMode")" Data="@SpeedFactors" Value="@SpeedValue" Change="ChangeSpeedFactor" Disabled="@Context.Disabled" Style="width:100%">
+            <Template Context="factor">@SpeedFactorLabel((string)factor)</Template>
+            <ValueTemplate Context="factor">@SpeedFactorLabel((string)factor)</ValueTemplate>
+        </RadzenDropDown>
+        @if (Wizard != null)
+        {
+            @foreach (PipelineInitializationIssue issue in Wizard.FieldErrors("ManualStretchFactor")) { <RadzenText class="rf-remux-error" TextStyle="TextStyle.Caption" role="alert">@issue.Message</RadzenText> }
+        }
+    </RemuxFieldComponent>
+    @foreach (bool lang in new[] { false, true })
+    {
+        <RemuxFieldComponent Label="@AppText.T(lang ? "web.remux.label.cropLang" : "web.remux.label.cropSource")" Field="@(lang ? "AnalysisCropLanguagePx" : "AnalysisCropSourcePx")" Component="@Context.FieldName((lang ? "AnalysisCropLanguagePx" : "AnalysisCropSourcePx") + "0")" HelpKey="@(lang ? "cropLang" : "cropSource")">
+            <div class="rf-remux-crop">
+                @for (int i = 0; i < 4; i++)
+                {
+                    int edge = i;
+                    string name = Context.FieldName((lang ? "AnalysisCropLanguagePx" : "AnalysisCropSourcePx") + edge);
+                    string label = AppText.T("web.remux.crop." + new[] { "left", "right", "top", "bottom" }[edge]);
+                    <div><RadzenLabel Text="@label" Component="@name" /><RadzenTextBox Name="@name" Value="@CropValue(lang, edge)" Change="@(v => ChangeCrop(lang, edge, v))" Disabled="@Context.Disabled" inputmode="numeric" aria-label="@label" Style="width:100%" /></div>
+                }
+            </div>
+        </RemuxFieldComponent>
+    }
+}
+
+@code {
+    [CascadingParameter] public IWizardFieldHost Wizard { get; set; }
+    [Parameter] public PanelContext Context { get; set; }
+    /// <summary>Delay modificati: l'ospite rivalida la sezione</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>Correzione della velocità modificata: l'ospite si ridisegna</summary>
+    [Parameter] public EventCallback OnSpeedChanged { get; set; }
+    /// <summary>Ritaglio modificato: campo e suo errore di formato, null se il valore è valido</summary>
+    [Parameter] public EventCallback<(string Field, PipelineInitializationIssue Issue)> OnCropChanged { get; set; }
+    private static readonly (string Factor, string Key)[] SpeedPresets = {
+        ("", "off"), ("1001/1000", "speed23976To24"), ("1000/1001", "speed24To23976"),
+        ("1001/960", "speed23976To25"), ("960/1001", "speed25To23976"), ("5/4", "speed23976To2997"),
+        ("4/5", "speed2997To23976"), ("25/24", "speed24To25"), ("24/25", "speed25To24"),
+        ("1250/1001", "speed24To2997"), ("1001/1250", "speed2997To24"),
+        ("1200/1001", "speed25To2997"), ("1001/1200", "speed2997To25") };
+    private string _customSpeedFactor = "";
+    private IRemuxLangSettings O => Context.Sync;
+    private bool VisualAnalysis => Context.MuxKind != RemuxMuxKind.Simple;
+    private bool IsBlocked => Context.ReadOnly;
+    private string SpeedValue => O.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? O.ManualStretchFactor : "";
+    private IEnumerable<string> SpeedFactors => (string.IsNullOrEmpty(_customSpeedFactor) ? Array.Empty<string>() : new[] { _customSpeedFactor })
+        .Concat(SpeedPresets.Select(p => p.Factor));
+
+    protected override void OnInitialized() => this._customSpeedFactor = NormalizeSpeedFactor(this.O);
+
+    public static string SpeedFactorLabel(string factor) => string.IsNullOrEmpty(factor) ? AppText.T("web.remux.speedNone") : SpeedPresets.Any(p => p.Factor == factor)
+        ? AppText.T("web.config.option." + SpeedPresets.First(p => p.Factor == factor).Key)
+        : AppText.F("web.config.option.speedCustom", factor);
+
+    /// <summary>Riporta il fattore manuale alla forma dell'elenco: quello di un preset o la forma normalizzata di un fattore libero</summary>
+    /// <returns>Fattore libero da aggiungere all'elenco, vuoto se il fattore è di un preset o non è valido</returns>
+    public static string NormalizeSpeedFactor(IRemuxLangSettings options)
+    {
+        if (options.SpeedCorrectionMode != Options.SPEED_CORRECTION_MANUAL) return "";
+        string factor = options.ManualStretchFactor?.Trim() ?? "";
+        if (SpeedPresets.Any(p => p.Factor == factor))
+        {
+            options.ManualStretchFactor = factor;
+            return "";
+        }
+        if (!SpeedCorrectionService.TryParseStretchFactor(factor, out _, out string normalized)) return "";
+        options.ManualStretchFactor = normalized;
+        return normalized;
+    }
+
+    private async Task Edit(Action<IRemuxLangSettings> change)
+    {
+        if (this.IsBlocked) return;
+        this.Context.EditSync(change);
+        await this.OnChanged.InvokeAsync();
+    }
+
+    private async Task ChangeSpeedFactor(object value)
+    {
+        if (this.IsBlocked) return;
+        string factor = value as string ?? "";
+        if (factor != this._customSpeedFactor) this._customSpeedFactor = "";
+        this.Context.EditSync(settings =>
+        {
+            settings.ManualStretchFactor = factor;
+            settings.SpeedCorrectionMode = string.IsNullOrEmpty(factor) ? Options.SPEED_CORRECTION_OFF : Options.SPEED_CORRECTION_MANUAL;
+        });
+        await this.OnSpeedChanged.InvokeAsync();
+    }
+
+    private string[] CropParts(bool lang)
+    {
+        string crop = lang ? this.O.AnalysisCropLanguagePx : this.O.AnalysisCropSourcePx;
+        return string.IsNullOrWhiteSpace(crop) ? new[] { "0", "0", "0", "0" } : crop.Split(':');
+    }
+    private string CropValue(bool lang, int index) => this.CropParts(lang).ElementAtOrDefault(index) ?? "0";
+    private async Task ChangeCrop(bool lang, int index, string value)
+    {
+        if (this.IsBlocked) return;
+        string[] parts = Enumerable.Range(0, 4).Select(i => this.CropValue(lang, i)).ToArray();
+        parts[index] = value?.Trim() ?? "";
+        string crop = string.Join(":", parts);
+        bool valid = Options.TryParseAnalysisCropPx(crop, out int left, out int right, out int top, out int bottom);
+        if (valid) crop = Options.NormalizeAnalysisCropPx(string.Join(":", left, right, top, bottom));
+        this.Context.EditSync(settings => { if (lang) settings.AnalysisCropLanguagePx = crop; else settings.AnalysisCropSourcePx = crop; });
+        string field = lang ? "AnalysisCropLanguagePx" : "AnalysisCropSourcePx";
+        await this.OnCropChanged.InvokeAsync((field, valid ? null :
+            new PipelineInitializationIssue("crop", AppText.T(lang ? "validation.invalidAnalysisCropLang" : "validation.invalidAnalysisCropSource"), field, "Synchronization")));
+    }
+}

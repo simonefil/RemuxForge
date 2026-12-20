@@ -1,0 +1,141 @@
+@using RemuxForge.Core.Toolbox.Projects
+@using RemuxForge.Web.Components.Toolbox.Rename
+@using RemuxForge.Web.Components.Toolbox.SubtitleTranslation
+@inject NotificationService NotificationService
+
+@* Pannelli di una sezione del Project, sui valori salvati del suo input o della sua rifinitura *@
+@if (Context.Kind == ProjectPanelKind.Lang)
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelSyncKind")" AllowCollapse="false" class="rf-project-mux-kind">
+        <RemuxMuxKindComponent Context="@Context" />
+    </RadzenPanel>
+    <RadzenPanel Text="@AppText.T(Context.MuxKind == RemuxMuxKind.Simple ? "web.toolbox.project.panelDelay" : "web.toolbox.project.panelAnalysis")" AllowCollapse="false" class="rf-project-sync">
+        <RemuxSynchronizationComponent Context="@Context" OnCropChanged="@CropChanged" />
+    </RadzenPanel>
+    @* Riempimento e canvas compaiono con le tracce tenute della Lang che li usano *@
+    @if (Context.SourceFillState != PanelFieldState.Absent)
+    {
+        <RadzenPanel Text="@AppText.T("web.toolbox.project.panelFill")" AllowCollapse="false">
+            <RemuxSourceFillComponent Context="@Context" @bind-Enabled="_sourceFill" />
+        </RadzenPanel>
+    }
+    @if (Context.CanvasState != PanelFieldState.Absent)
+    {
+        <RadzenPanel Text="@AppText.T("web.detail.subtitlesLabel")" AllowCollapse="false">
+            <RemuxSubtitleCanvasComponent Context="@Context" />
+        </RadzenPanel>
+    }
+}
+else if (Context.Kind == ProjectPanelKind.Translation)
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelTranslationJob")" AllowCollapse="false">
+        <SubtitleTranslationPanel Context="@Context" JsModule="@JsModule" />
+    </RadzenPanel>
+}
+else if (Context.Kind == ProjectPanelKind.Catalog)
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelCatalog")" AllowCollapse="false">
+        <MediaCatalogPreviewComponent Context="@Context" />
+    </RadzenPanel>
+}
+else if (Context.Kind == ProjectPanelKind.Preset)
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelPreset")" AllowCollapse="false">
+        <MetadataPresetPanelComponent Context="@Context" />
+    </RadzenPanel>
+}
+else
+{
+    <RadzenPanel Text="@AppText.T("web.toolbox.project.panelRenameMethod")" AllowCollapse="false">
+        <RenameMethodsComponent Context="@Context" OnChanged="@StateHasChanged" />
+    </RadzenPanel>
+    <div class="rf-project-table-title">@AppText.T("web.toolbox.project.preview")</div>
+    <RadzenDataGrid TItem="RenamePreviewItem" Data="@Context.RenamePreview()" class="rf-data-grid" AllowAlternatingRows="false" AllowPaging="false" AllowSorting="false"
+                    Density="Density.Compact" GridLines="DataGridGridLines.Horizontal">
+        <Columns>
+            <RadzenDataGridColumn TItem="RenamePreviewItem" Title="@AppText.T("web.rename.originalName")" Width="45%">
+                <Template Context="item"><CellText Text="@item.OriginalName" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="RenamePreviewItem" Title="@AppText.T("web.rename.newName")">
+                <Template Context="item">
+                    @if (item.Skipped || item.HasError)
+                    {
+                        <CellText Text="@item.ErrorMessage" />
+                    }
+                    else
+                    {
+                        @* Un segnaposto che si conosce solo dal file finito si mostra con il testo attenuato al suo posto *@
+                        string[] parts = item.NewName.Split(RenameMediaPlaceholders.PENDING);
+                        string pending = AppText.T("web.toolbox.project.renamePending");
+                        <span title="@string.Join(pending, parts)">
+                            @for (int i = 0; i < parts.Length; i++)
+                            {
+                                @if (i > 0)
+                                {
+                                    <span class="rf-tool-muted">@pending</span>
+                                }
+                                @parts[i]
+                            }
+                        </span>
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+}
+
+@code {
+    #region Parametri
+
+    /// <summary>
+    /// Contesto del pannello
+    /// </summary>
+    [Parameter] public ProjectPanelContext Context { get; set; }
+
+    /// <summary>
+    /// Nome della sezione, titolo dei toast
+    /// </summary>
+    [Parameter] public string Title { get; set; } = "";
+
+    /// <summary>
+    /// Modulo JS della pagina, per il browser dei file e i dialog
+    /// </summary>
+    [Parameter] public IJSObjectReference JsModule { get; set; }
+
+    #endregion
+
+    #region Variabili di classe
+
+    /// <summary>
+    /// Riempimento dal Source acceso: resta acceso anche con i campi ancora vuoti
+    /// </summary>
+    private bool _sourceFill;
+
+    #endregion
+
+    #region Metodi protetti
+
+    /// <summary>
+    /// Il riempimento parte acceso se la Lang ne ha uno salvato
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        this._sourceFill = this.Context.Kind == ProjectPanelKind.Lang && IRemuxLangSettings.HasSourceFill(this.Context.Sync);
+    }
+
+    #endregion
+
+    #region Metodi privati
+
+    /// <summary>
+    /// Ritaglio modificato: un valore non valido resta salvato e si segnala con un toast
+    /// </summary>
+    /// <param name="change">Campo e suo errore di formato, null se il valore è valido</param>
+    private void CropChanged((string Field, PipelineInitializationIssue Issue) change)
+    {
+        if (change.Issue != null)
+            ToolboxPageBase.Toast(this.NotificationService, NotificationSeverity.Error, this.Title, change.Issue.Message);
+    }
+
+    #endregion
+}

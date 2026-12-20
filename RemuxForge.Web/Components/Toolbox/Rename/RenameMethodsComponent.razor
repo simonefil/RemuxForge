@@ -1,0 +1,492 @@
+@* Metodi della rinomina: parametri del metodo che si sta impostando, aggiunta e pila *@
+@{
+    List<RenameMethod> methods = Context.RenameMethods;
+}
+<div class="renamer-config">
+    <div class="form-stack renamer-params">
+        <div class="form-row">
+            <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.methodLabel", PlainLabels)" Component="@Context.FieldName("RenamerMethodType")" />
+            <RadzenDropDown TValue="RenameMethodType" Name="@Context.FieldName("RenamerMethodType")" Data="@MethodTypes" @bind-Value="this._selectedMethodType" @bind-Value:after="this.HandleMethodTypeChanged">
+                <Template Context="type">@GetRenameMethodTypeLabel((RenameMethodType)type)</Template>
+                <ValueTemplate Context="type">@GetRenameMethodTypeLabel((RenameMethodType)type)</ValueTemplate>
+            </RadzenDropDown>
+            <RadzenButton Text="@AppText.T("web.rename.add")" Icon="add" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@(Context.Disabled || !this.HasEditingMethodInput())" Click="@this.HandleAddMethod" />
+        </div>
+
+        @if (!string.IsNullOrEmpty(this._paramsError))
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false" class="renamer-params-error">@this._paramsError</RadzenAlert>
+        }
+
+        @if (this._selectedMethodType == RenameMethodType.Replace)
+        {
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.searchLabel", PlainLabels)" Component="@Context.FieldName("RenamerSearchText")" />
+                <RadzenTextBox Name="@Context.FieldName("RenamerSearchText")" @bind-Value="this._editingMethod.SearchText" @bind-Value:after="this.Changed" Immediate="true" />
+            </div>
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.replaceLabel", PlainLabels)" Component="@Context.FieldName("RenamerReplaceText")" />
+                <RadzenTextBox Name="@Context.FieldName("RenamerReplaceText")" @bind-Value="this._editingMethod.ReplaceText" @bind-Value:after="this.Changed" Immediate="true" />
+            </div>
+            <div class="form-row form-row-offset">
+                <LabeledSwitchComponent Label="@AppText.T("web.rename.caseSensitive")" Value="@this._editingMethod.CaseSensitive" ValueChanged="@((bool value) => { this._editingMethod.CaseSensitive = value; this.Changed(); })" />
+                <LabeledSwitchComponent Label="@AppText.T("web.rename.useRegex")" Value="@this._editingMethod.UseRegex" ValueChanged="@((bool value) => { this._editingMethod.UseRegex = value; this.Changed(); })" />
+            </div>
+        }
+        else if (this._selectedMethodType == RenameMethodType.Add)
+        {
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.textLabel", PlainLabels)" Component="@Context.FieldName("RenamerInsertText")" />
+                <RadzenTextBox Name="@Context.FieldName("RenamerInsertText")" @bind-Value="this._editingMethod.InsertText" @bind-Value:after="this.Changed" Immediate="true" />
+            </div>
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.positionLabel", PlainLabels)" Component="@Context.FieldName("RenamerInsertPosition")" />
+                <RadzenNumeric TValue="int" Name="@Context.FieldName("RenamerInsertPosition")" @bind-Value="this._editingMethod.InsertPosition" @bind-Value:after="this.Changed" />
+            </div>
+            <div class="form-row form-row-offset">
+                <LabeledSwitchComponent Label="@AppText.T("web.rename.fromEnd")" Value="@this._editingMethod.FromEnd" ValueChanged="@((bool value) => { this._editingMethod.FromEnd = value; this.Changed(); })" />
+            </div>
+        }
+        else if (this._selectedMethodType == RenameMethodType.Remove)
+        {
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.modeLabel", PlainLabels)" Component="@Context.FieldName("RenamerRemoveByPattern")" />
+                <RadzenDropDown TValue="bool" Name="@Context.FieldName("RenamerRemoveByPattern")" Data="@RemoveModes" @bind-Value="this._editingMethod.RemoveByPattern" @bind-Value:after="this.Changed">
+                    <Template Context="value">@GetRemoveModeLabel((bool)value)</Template>
+                    <ValueTemplate Context="value">@GetRemoveModeLabel((bool)value)</ValueTemplate>
+                </RadzenDropDown>
+            </div>
+
+            @if (!this._editingMethod.RemoveByPattern)
+            {
+                <div class="form-row">
+                    <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.positionLabel", PlainLabels)" Component="@Context.FieldName("RenamerRemoveStartIndex")" />
+                    <RadzenNumeric TValue="int" Name="@Context.FieldName("RenamerRemoveStartIndex")" @bind-Value="this._editingMethod.RemoveStartIndex" @bind-Value:after="this.Changed" />
+                </div>
+                <div class="form-row">
+                    <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.countLabel", PlainLabels)" Component="@Context.FieldName("RenamerRemoveCount")" />
+                    <RadzenNumeric TValue="int" Name="@Context.FieldName("RenamerRemoveCount")" @bind-Value="this._editingMethod.RemoveCount" @bind-Value:after="this.Changed" />
+                </div>
+                <div class="form-row form-row-offset">
+                    <LabeledSwitchComponent Label="@AppText.T("web.rename.fromEnd")" Value="@this._editingMethod.RemoveFromEnd" ValueChanged="@((bool value) => { this._editingMethod.RemoveFromEnd = value; this.Changed(); })" />
+                </div>
+            }
+            else
+            {
+                <div class="form-row">
+                    <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.textLabel", PlainLabels)" Component="@Context.FieldName("RenamerRemovePattern")" />
+                    <RadzenTextBox Name="@Context.FieldName("RenamerRemovePattern")" @bind-Value="this._editingMethod.RemovePattern" @bind-Value:after="this.Changed" Immediate="true" />
+                </div>
+                <div class="form-row form-row-offset">
+                    <LabeledSwitchComponent Label="@AppText.T("web.rename.caseSensitive")" Value="@this._editingMethod.RemovePatternCaseSensitive" ValueChanged="@((bool value) => { this._editingMethod.RemovePatternCaseSensitive = value; this.Changed(); })" />
+                    <LabeledSwitchComponent Label="@AppText.T("web.rename.useRegex")" Value="@this._editingMethod.RemovePatternUseRegex" ValueChanged="@((bool value) => { this._editingMethod.RemovePatternUseRegex = value; this.Changed(); })" />
+                </div>
+            }
+        }
+        else if (this._selectedMethodType == RenameMethodType.NewCase)
+        {
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.modeLabel", PlainLabels)" Component="@Context.FieldName("RenamerCaseMode")" />
+                <RadzenDropDown TValue="int" Name="@Context.FieldName("RenamerCaseMode")" Data="@ThreeOptions" @bind-Value="this._editingMethod.CaseMode" @bind-Value:after="this.Changed">
+                    <Template Context="value">@GetCaseModeLabel((int)value)</Template>
+                    <ValueTemplate Context="value">@GetCaseModeLabel((int)value)</ValueTemplate>
+                </RadzenDropDown>
+            </div>
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.scopeLabel", PlainLabels)" Component="@Context.FieldName("RenamerCaseScope")" />
+                <RadzenDropDown TValue="int" Name="@Context.FieldName("RenamerCaseScope")" Data="@ThreeOptions" @bind-Value="this._editingMethod.CaseScope" @bind-Value:after="this.Changed">
+                    <Template Context="value">@GetScopeLabel((int)value)</Template>
+                    <ValueTemplate Context="value">@GetScopeLabel((int)value)</ValueTemplate>
+                </RadzenDropDown>
+            </div>
+        }
+        else if (this._selectedMethodType == RenameMethodType.NewName)
+        {
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.patternLabel", PlainLabels)" Component="@Context.FieldName("RenamerNamePattern")" />
+                <RadzenTextBox Name="@Context.FieldName("RenamerNamePattern")" @bind-Value="this._editingMethod.NamePattern" @bind-Value:after="this.Changed" Immediate="true" />
+            </div>
+            <div class="form-row form-row-offset form-note">
+                <span class="renamer-tag-help">
+                    @AppText.T("web.rename.tagsLabel") &lt;Name&gt; &lt;Ext&gt; &lt;Folder&gt;
+                    &lt;Inc:start:step:pad&gt;
+                    &lt;Date:format&gt;
+                    &lt;Rand:min:max&gt;
+                    @TechnicalTags · @AppText.T("web.rename.folderHint")
+                </span>
+            </div>
+        }
+        else if (this._selectedMethodType == RenameMethodType.Catalog)
+        {
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.patternLabel", PlainLabels)" Component="@Context.FieldName("RenamerCatalogPattern")" />
+                <RadzenTextBox Name="@Context.FieldName("RenamerCatalogPattern")" @bind-Value="this._editingMethod.CatalogPattern" @bind-Value:after="this.Changed" Immediate="true" />
+            </div>
+            <div class="form-row">
+                <span class="form-label">@FormLabels.Text("web.rename.catalogMatchLabel", PlainLabels)</span>
+                <span class="renamer-catalog-title" title="@this._editingMethod.CatalogTitle">@(this._editingMethod.CatalogValues.Count > 0 ? this._editingMethod.CatalogTitle : AppText.T("web.rename.catalogNotMatched"))</span>
+                @if (Context.RenameCatalogState == PanelFieldState.Editable)
+                {
+                    <RadzenButton Text="@AppText.T("web.rename.catalogMatch")" Icon="travel_explore" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@Context.Disabled" Click="@this.HandleCatalogMatchAsync" />
+                }
+            </div>
+            <div class="form-row form-row-offset form-note">
+                <span class="renamer-tag-help">
+                    @AppText.T("web.rename.tagsLabel") &lt;Series&gt; &lt;Season:2&gt; &lt;Episode:2&gt; &lt;Absolute:3&gt; &lt;Title&gt; &lt;Year&gt;
+                    &lt;Name&gt; &lt;Ext&gt; &lt;Folder&gt;
+                    @TechnicalTags · @AppText.T("web.rename.folderHint")
+                </span>
+            </div>
+        }
+        else if (this._selectedMethodType == RenameMethodType.Trim)
+        {
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.charsLabel", PlainLabels)" Component="@Context.FieldName("RenamerTrimCharacters")" />
+                <RadzenTextBox Name="@Context.FieldName("RenamerTrimCharacters")" @bind-Value="this._editingMethod.TrimCharacters" @bind-Value:after="this.Changed" Immediate="true" />
+            </div>
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.locationLabel", PlainLabels)" Component="@Context.FieldName("RenamerTrimLocation")" />
+                <RadzenDropDown TValue="int" Name="@Context.FieldName("RenamerTrimLocation")" Data="@ThreeOptions" @bind-Value="this._editingMethod.TrimLocation" @bind-Value:after="this.Changed">
+                    <Template Context="value">@GetTrimLocationLabel((int)value)</Template>
+                    <ValueTemplate Context="value">@GetTrimLocationLabel((int)value)</ValueTemplate>
+                </RadzenDropDown>
+            </div>
+            <div class="form-row">
+                <RadzenLabel class="form-label" Text="@FormLabels.Text("web.rename.scopeLabel", PlainLabels)" Component="@Context.FieldName("RenamerTrimScope")" />
+                <RadzenDropDown TValue="int" Name="@Context.FieldName("RenamerTrimScope")" Data="@ThreeOptions" @bind-Value="this._editingMethod.TrimScope" @bind-Value:after="this.Changed">
+                    <Template Context="value">@GetScopeLabel((int)value)</Template>
+                    <ValueTemplate Context="value">@GetScopeLabel((int)value)</ValueTemplate>
+                </RadzenDropDown>
+            </div>
+        }
+    </div>
+
+    <div class="renamer-stack-header">@AppText.F("web.rename.methodsHeader", methods.Count)</div>
+
+    <div class="renamer-stack">
+        @for (int idx = 0; idx < methods.Count; idx++)
+        {
+            int i = idx;
+            RenameMethod method = methods[i];
+            <div class="renamer-stack-item">
+                <span class="renamer-stack-item-name" title="@method.GetDisplayName()">@method.GetDisplayName()</span>
+                <div class="renamer-stack-item-actions">
+                    <RadzenButton Icon="arrow_upward" Size="ButtonSize.Small" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Disabled="@(Context.Disabled || i == 0)" Click="@(() => Context.MoveRenameMethod(i, -1))" title="@AppText.T("web.rename.moveUp")" aria-label="@AppText.T("web.rename.moveUp")" />
+                    <RadzenButton Icon="arrow_downward" Size="ButtonSize.Small" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Disabled="@(Context.Disabled || i == methods.Count - 1)" Click="@(() => Context.MoveRenameMethod(i, 1))" title="@AppText.T("web.rename.moveDown")" aria-label="@AppText.T("web.rename.moveDown")" />
+                    <RadzenButton Icon="content_copy" Size="ButtonSize.Small" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Disabled="@Context.Disabled" Click="@(() => Context.DuplicateRenameMethod(i))" title="@AppText.T("web.rename.duplicate")" aria-label="@AppText.T("web.rename.duplicate")" />
+                    <RadzenButton Icon="delete" Size="ButtonSize.Small" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Disabled="@Context.Disabled" Click="@(() => Context.RemoveRenameMethod(i))" title="@AppText.T("web.rename.remove")" aria-label="@AppText.T("web.rename.remove")" />
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    #region Costanti
+
+    /// <summary>
+    /// Metodi rename selezionabili
+    /// </summary>
+    private static readonly List<RenameMethodType> MethodTypes = new List<RenameMethodType>
+    {
+        RenameMethodType.Replace, RenameMethodType.Add, RenameMethodType.Remove, RenameMethodType.NewCase, RenameMethodType.NewName, RenameMethodType.Trim, RenameMethodType.Catalog
+    };
+
+    /// <summary>
+    /// Modalità di rimozione: per posizione o per pattern
+    /// </summary>
+    private static readonly List<bool> RemoveModes = new List<bool> { false, true };
+
+    /// <summary>
+    /// Valori delle tendine a tre opzioni di maiuscole, ambito e posizione
+    /// </summary>
+    private static readonly List<int> ThreeOptions = new List<int> { 0, 1, 2 };
+
+    /// <summary>
+    /// Segnaposto dei dati tecnici nella legenda dei tag
+    /// </summary>
+    private const string TechnicalTags = "<Resolution> <VideoCodec> <HDR> <AudioCodec> <AudioChannels> <AudioLangs> <SubLangs>";
+
+    #endregion
+
+    #region Parametri
+
+    /// <summary>
+    /// Contesto del pannello
+    /// </summary>
+    [Parameter] public PanelContext Context { get; set; }
+
+    /// <summary>
+    /// Metodo che si sta impostando cambiato: l'ospite ridisegna l'anteprima
+    /// </summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    /// <summary>
+    /// True nelle pagine che mettono le etichette in una colonna: le etichette perdono i due punti
+    /// </summary>
+    [CascadingParameter(Name = FormLabels.PLAIN)] public bool PlainLabels { get; set; }
+
+    #endregion
+
+    #region Variabili di classe
+
+    /// <summary>
+    /// Metodo in editing prima dell'aggiunta alla pila
+    /// </summary>
+    private RenameMethod _editingMethod = new RenameMethod();
+
+    /// <summary>
+    /// Tipo metodo selezionato
+    /// </summary>
+    private RenameMethodType _selectedMethodType = RenameMethodType.Replace;
+
+    /// <summary>
+    /// Errore parametri metodo corrente
+    /// </summary>
+    private string _paramsError = "";
+
+    #endregion
+
+    #region Metodi protetti
+
+    /// <summary>
+    /// Parte dal metodo indicato dal contesto; con il Catalogo prende il modello dell'ultimo metodo della pila se è il Catalogo, così
+    /// l'anteprima del metodo in editing coincide con quella della pila
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        List<RenameMethod> methods = this.Context.RenameMethods;
+        this._selectedMethodType = this.Context.InitialRenameMethodType;
+        this._editingMethod = this.NewEditingMethod();
+        if (this._selectedMethodType == RenameMethodType.Catalog && methods.Count > 0 && methods[^1].MethodType == RenameMethodType.Catalog)
+            this._editingMethod.CatalogPattern = methods[^1].CatalogPattern;
+        this.Context.SetPendingRenameMethod(this.HasEditingMethodInput() ? this.BuildEditingMethod() : null);
+        this.OnChanged.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Con l'abbinamento deciso altrove il metodo in editing lo segue a ogni disegno: il pannello resta montato mentre l'abbinamento
+    /// cambia, e non ne chiede uno suo. Se il metodo diventa completo o smette di esserlo, l'anteprima si ridisegna
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        if (this.Context.RenameCatalogState != PanelFieldState.ReadOnly)
+            return;
+
+        bool complete = this.HasEditingMethodInput();
+        this.ApplyDecidedCatalog(this._editingMethod);
+        this.Context.SetPendingRenameMethod(this.HasEditingMethodInput() ? this.BuildEditingMethod() : null);
+        if (complete != this.HasEditingMethodInput())
+            this.OnChanged.InvokeAsync();
+    }
+
+    #endregion
+
+    #region Metodi privati
+
+    /// <summary>
+    /// Restituisce l'etichetta localizzata del metodo rename
+    /// </summary>
+    /// <param name="methodType">Tipo metodo rename</param>
+    /// <returns>Etichetta localizzata</returns>
+    private static string GetRenameMethodTypeLabel(RenameMethodType methodType)
+    {
+        return AppText.T("web.rename.method." + methodType.ToString());
+    }
+
+    /// <summary>
+    /// Etichetta della modalità di rimozione
+    /// </summary>
+    /// <param name="byPattern">True per pattern</param>
+    /// <returns>Etichetta localizzata</returns>
+    private static string GetRemoveModeLabel(bool byPattern)
+    {
+        return AppText.T(byPattern ? "web.rename.byPattern" : "web.rename.byPosition");
+    }
+
+    /// <summary>
+    /// Etichetta della modalità maiuscole
+    /// </summary>
+    /// <param name="value">Valore</param>
+    /// <returns>Etichetta localizzata</returns>
+    private static string GetCaseModeLabel(int value)
+    {
+        if (value == 1)
+            return AppText.T("web.rename.case.uppercase");
+        if (value == 2)
+            return AppText.T("web.rename.case.title");
+        return AppText.T("web.rename.case.lowercase");
+    }
+
+    /// <summary>
+    /// Etichetta dell'ambito di applicazione di maiuscole e trim
+    /// </summary>
+    /// <param name="value">Valore</param>
+    /// <returns>Etichetta localizzata</returns>
+    private static string GetScopeLabel(int value)
+    {
+        if (value == 1)
+            return AppText.T("web.rename.scope.extensionOnly");
+        if (value == 2)
+            return AppText.T("web.rename.scope.fullName");
+        return AppText.T("web.rename.scope.nameOnly");
+    }
+
+    /// <summary>
+    /// Etichetta della posizione del trim
+    /// </summary>
+    /// <param name="value">Valore</param>
+    /// <returns>Etichetta localizzata</returns>
+    private static string GetTrimLocationLabel(int value)
+    {
+        if (value == 1)
+            return AppText.T("web.rename.location.end");
+        if (value == 2)
+            return AppText.T("web.rename.location.both");
+        return AppText.T("web.rename.location.start");
+    }
+
+    /// <summary>
+    /// Metodo in editing vuoto, con l'abbinamento al catalogo deciso altrove se c'è
+    /// </summary>
+    /// <returns>Metodo in editing</returns>
+    private RenameMethod NewEditingMethod()
+    {
+        RenameMethod method = new RenameMethod();
+        if (this.Context.RenameCatalogState == PanelFieldState.ReadOnly)
+            this.ApplyDecidedCatalog(method);
+        return method;
+    }
+
+    /// <summary>
+    /// Porta nel metodo l'abbinamento al catalogo deciso altrove com'è ora: titolo e valori, nessuno se l'abbinamento non c'è, e il
+    /// modello del film se l'abbinamento è a un film e il modello è ancora vuoto
+    /// </summary>
+    /// <param name="method">Metodo in editing</param>
+    private void ApplyDecidedCatalog(RenameMethod method)
+    {
+        MediaCatalogRenameMatch catalog = this.Context.RenameCatalog;
+        method.CatalogTitle = catalog?.Title ?? "";
+        method.CatalogValues = catalog != null
+            ? new Dictionary<string, Dictionary<string, string>>(catalog.Values, StringComparer.Ordinal)
+            : new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        if (catalog?.Kind == MediaCatalogKind.Movie && string.IsNullOrEmpty(method.CatalogPattern))
+            method.CatalogPattern = RenameMethod.CATALOG_MOVIE_PATTERN;
+    }
+
+    /// <summary>
+    /// Resetta il metodo in editing al cambio tipo
+    /// </summary>
+    private void HandleMethodTypeChanged()
+    {
+        this._editingMethod = this.NewEditingMethod();
+        this.Changed();
+    }
+
+    /// <summary>
+    /// Metodo in editing con il tipo scelto, da mettere in anteprima o in pila
+    /// </summary>
+    /// <returns>Copia del metodo in editing</returns>
+    private RenameMethod BuildEditingMethod()
+    {
+        RenameMethod method = this._editingMethod.Clone();
+        method.MethodType = this._selectedMethodType;
+        return method;
+    }
+
+    /// <summary>
+    /// Verifica se il metodo in editing contiene input applicabile
+    /// </summary>
+    /// <returns>True se il metodo può entrare in anteprima</returns>
+    private bool HasEditingMethodInput()
+    {
+        bool result = false;
+
+        if (this._selectedMethodType == RenameMethodType.Replace)
+            result = !string.IsNullOrEmpty(this._editingMethod.SearchText);
+        else if (this._selectedMethodType == RenameMethodType.Add)
+            result = !string.IsNullOrEmpty(this._editingMethod.InsertText);
+        else if (this._selectedMethodType == RenameMethodType.Remove)
+            result = this._editingMethod.RemoveByPattern ? !string.IsNullOrEmpty(this._editingMethod.RemovePattern) : this._editingMethod.RemoveCount > 0;
+        else if (this._selectedMethodType == RenameMethodType.NewCase)
+            result = true;
+        else if (this._selectedMethodType == RenameMethodType.NewName)
+            result = !string.IsNullOrEmpty(this._editingMethod.NamePattern);
+        else if (this._selectedMethodType == RenameMethodType.Trim)
+            result = !string.IsNullOrEmpty(this._editingMethod.TrimCharacters);
+        else if (this._selectedMethodType == RenameMethodType.Catalog)
+            result = this._editingMethod.CatalogValues.Count > 0 && !string.IsNullOrEmpty(this._editingMethod.CatalogPattern);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Valida l'espressione regolare del metodo in editing e ne aggiorna il messaggio
+    /// </summary>
+    private void ValidateEditingMethod()
+    {
+        string pattern = "";
+
+        if (this._selectedMethodType == RenameMethodType.Replace && this._editingMethod.UseRegex)
+            pattern = this._editingMethod.SearchText;
+        else if (this._selectedMethodType == RenameMethodType.Remove && this._editingMethod.RemoveByPattern && this._editingMethod.RemovePatternUseRegex)
+            pattern = this._editingMethod.RemovePattern;
+
+        this._paramsError = "";
+        if (string.IsNullOrEmpty(pattern))
+            return;
+
+        try
+        {
+            System.Text.RegularExpressions.Regex.Match("", pattern);
+        }
+        catch (ArgumentException ex)
+        {
+            this._paramsError = AppText.F("web.rename.invalidRegex", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Metodo in editing cambiato: rivalida l'espressione regolare e passa il metodo all'anteprima dell'ospite
+    /// </summary>
+    private void Changed()
+    {
+        this.ValidateEditingMethod();
+        this.Context.SetPendingRenameMethod(this.HasEditingMethodInput() ? this.BuildEditingMethod() : null);
+        this.OnChanged.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Abbina i file a un titolo del catalogo; il pattern passa a quello di default del tipo abbinato se non è stato cambiato
+    /// </summary>
+    private async Task HandleCatalogMatchAsync()
+    {
+        MediaCatalogRenameMatch match = await this.Context.MatchRenameCatalogAsync();
+        if (match == null)
+            return;
+
+        string pattern = this._editingMethod.CatalogPattern;
+        if (string.IsNullOrEmpty(pattern) || pattern == RenameMethod.CATALOG_SERIES_PATTERN || pattern == RenameMethod.CATALOG_MOVIE_PATTERN)
+            this._editingMethod.CatalogPattern = match.Kind == MediaCatalogKind.Movie ? RenameMethod.CATALOG_MOVIE_PATTERN : RenameMethod.CATALOG_SERIES_PATTERN;
+
+        this._editingMethod.CatalogTitle = match.Title;
+        this._editingMethod.CatalogValues = match.Values;
+        this.Changed();
+    }
+
+    /// <summary>
+    /// Aggiunge il metodo in editing alla pila
+    /// </summary>
+    private void HandleAddMethod()
+    {
+        this.ValidateEditingMethod();
+        if (this._paramsError.Length > 0)
+            return;
+
+        this.Context.AddRenameMethod(this.BuildEditingMethod());
+        this._editingMethod = this.NewEditingMethod();
+        this.Changed();
+    }
+
+    #endregion
+}

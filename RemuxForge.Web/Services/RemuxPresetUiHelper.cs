@@ -50,6 +50,10 @@ namespace RemuxForge.Web.Services
             };
         }
 
+        /// <summary>Tipo di mux che corrisponde ai metodi di sincronizzazione accesi nelle opzioni</summary>
+        public static RemuxMuxKind MuxKindOf(Options options) =>
+            options.DeepAnalysis ? RemuxMuxKind.DeepAnalysis : options.FrameSync ? RemuxMuxKind.DelayCorrection : RemuxMuxKind.Simple;
+
         public static Options CloneOptions(Options options, RemuxMuxKind kind)
         {
             Options copy = Restore(Capture(options, kind));
@@ -62,7 +66,11 @@ namespace RemuxForge.Web.Services
             copy.DeepAnalysisDiagnostics = options.DeepAnalysisDiagnostics;
             copy.DryRun = options.DryRun;
             copy.ExplicitTrackSelection = options.ExplicitTrackSelection?.Clone();
+            copy.ExplicitPairs = options.ExplicitPairs?.ConvertAll(pair => pair.Clone());
             copy.SkipPairsWithoutSelectedLangTracks = options.SkipPairsWithoutSelectedLangTracks;
+            copy.ExternalSubtitleFolder = options.ExternalSubtitleFolder;
+            copy.ExternalSubtitleTimeBase = options.ExternalSubtitleTimeBase;
+            copy.ExternalSubtitleCharset = options.ExternalSubtitleCharset;
             return copy;
         }
     }

@@ -5,6 +5,7 @@ using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -323,26 +324,7 @@ namespace RemuxForge.Core.Media.Mkv
         {
             List<string> mkvArgs = new List<string>();
             List<int> sourceAudioKeep = new List<int>();
-            List<int> langAudioKeep = new List<int>();
-            List<int> langSubIds = new List<int>();
-            string syncValue;
             bool hasConvertedSource = (req.ConvertedSourceTracks != null && req.ConvertedSourceTracks.Count > 0);
-            bool hasConvertedLang = (req.ConvertedLangTracks != null && req.ConvertedLangTracks.Count > 0);
-            bool hasProcessedSubs = (req.ProcessedLangSubTracks != null && req.ProcessedLangSubTracks.Count > 0);
-            bool bypassAudioDelay;
-
-            if (req.RequiredProcessedLangTrackIds != null)
-            {
-                foreach (int requiredTrackId in req.RequiredProcessedLangTrackIds)
-                {
-                    if (req.ConvertedLangTracks == null ||
-                        !req.ConvertedLangTracks.ContainsKey(requiredTrackId) ||
-                        string.IsNullOrEmpty(req.ConvertedLangTracks[requiredTrackId]))
-                    {
-                        throw new InvalidOperationException(AppText.F("remux.audio.requiredLangOutputMissing", requiredTrackId));
-                    }
-                }
-            }
 
             // File output
             mkvArgs.Add("-o");
@@ -436,163 +418,10 @@ namespace RemuxForge.Core.Media.Mkv
             // Sezione file lingua (solo se LanguageFile specificato)
             if (!string.IsNullOrEmpty(req.LanguageFile))
             {
-                // File lingua: niente video
-                mkvArgs.Add("-D");
-
-                // Separa tracce audio lingua: non convertite vs convertite
-                for (int i = 0; i < req.LangAudioTracks.Count; i++)
-                {
-                    int langId = req.LangAudioTracks[i].Id;
-
-                    if (hasConvertedLang && req.ConvertedLangTracks.ContainsKey(langId))
-                    {
-                        continue;
-                    }
-                    langAudioKeep.Add(langId);
-                }
-
-                if (langAudioKeep.Count > 0)
-                {
-                    mkvArgs.Add("--audio-tracks");
-                    mkvArgs.Add(JoinInts(langAudioKeep));
-
-                    // Lo stretch audio deve essere materializzato da FFmpeg; mkvmerge applica solo il delay residuo
-                    if (req.AudioDelayMs != 0)
-                    {
-                        for (int i = 0; i < langAudioKeep.Count; i++)
-                        {
-                            syncValue = langAudioKeep[i] + ":" + req.AudioDelayMs;
-                            mkvArgs.Add("--sync");
-                            mkvArgs.Add(syncValue);
-                        }
-                    }
-
-                }
-                else if (!hasConvertedLang)
-                {
-                    mkvArgs.Add("-A");
-                }
-                else
-                {
-                    // Tutte convertite, nessuna audio dal file lingua
-                    mkvArgs.Add("-A");
-                }
-
-                // Tracce sottotitoli lingua: esclude quelle sostituite da timeline edit o canvas rewrite
-                for (int i = 0; i < req.LangSubTracks.Count; i++)
-                {
-                    if (hasProcessedSubs && req.ProcessedLangSubTracks.ContainsKey(req.LangSubTracks[i].Id))
-                    {
-                        continue;
-                    }
-                    langSubIds.Add(req.LangSubTracks[i].Id);
-                }
-
-                if (langSubIds.Count > 0)
-                {
-                    mkvArgs.Add("--subtitle-tracks");
-                    mkvArgs.Add(JoinInts(langSubIds));
-
-                    // Applica delay e/o stretch ai sottotitoli
-                    if (req.SubDelayMs != 0 || !string.IsNullOrEmpty(req.SubtitleStretchFactor))
-                    {
-                        for (int i = 0; i < langSubIds.Count; i++)
-                        {
-                            syncValue = langSubIds[i] + ":" + req.SubDelayMs;
-                            if (!string.IsNullOrEmpty(req.SubtitleStretchFactor))
-                            {
-                                syncValue = syncValue + "," + req.SubtitleStretchFactor;
-                            }
-                            mkvArgs.Add("--sync");
-                            mkvArgs.Add(syncValue);
-                        }
-                    }
-                }
-                else
-                {
-                    mkvArgs.Add("-S");
-                }
-
-                // Percorso file lingua: chapters e tag globali restano quelli del source, dal file lingua
-                // entrano solo le tracce importate con i loro metadati di traccia
-                mkvArgs.Add("--no-chapters");
-                mkvArgs.Add("--no-global-tags");
-                mkvArgs.Add(req.LanguageFile);
-
-                // File convertiti da lingua: aggiunti come input separati con il solo delay residuo
-                if (hasConvertedLang)
-                {
-                    for (int i = 0; i < req.LangAudioTracks.Count; i++)
-                    {
-                        int langId = req.LangAudioTracks[i].Id;
-                        if (req.ConvertedLangTracks.ContainsKey(langId))
-                        {
-                            bypassAudioDelay = req.AudioDelayBypassedLangIds != null && req.AudioDelayBypassedLangIds.Contains(langId);
-                            // File convertito: no video, no sottotitoli
-                            mkvArgs.Add("-D");
-                            mkvArgs.Add("-S");
-
-                            // Lo stretch è già incorporato nei campioni del file convertito
-                            if (!bypassAudioDelay && req.AudioDelayMs != 0)
-                            {
-                                syncValue = "0:" + req.AudioDelayMs;
-                                mkvArgs.Add("--sync");
-                                mkvArgs.Add(syncValue);
-                            }
-
-                            // Imposta lingua e titolo sulla traccia (trackId 0 nel file standalone)
-                            TrackInfo origLangTrack = req.ProcessedLangAudioInfo != null && req.ProcessedLangAudioInfo.TryGetValue(langId, out TrackInfo processedLangTrack) ? processedLangTrack : FindTrackById(req.LangAudioTracks, langId);
-                            if (origLangTrack != null)
-                            {
-                                AddStandaloneTrackMetadata(mkvArgs, origLangTrack);
-                            }
-
-                            // Il file standalone eredita chapters e metadati del contenitore di partenza, che ffmpeg riversa
-                            // anche come tag di traccia: qui resta solo la traccia, con i metadati impostati esplicitamente
-                            mkvArgs.Add("--no-chapters");
-                            mkvArgs.Add("--no-global-tags");
-                            mkvArgs.Add("--no-track-tags");
-                            mkvArgs.Add(req.ConvertedLangTracks[langId]);
-                        }
-                    }
-                }
-
-                // Sottotitoli processati: aggiunti come input separati con delay/stretch e metadati originali
-                if (hasProcessedSubs)
-                {
-                    for (int i = 0; i < req.LangSubTracks.Count; i++)
-                    {
-                        int subId = req.LangSubTracks[i].Id;
-                        if (req.ProcessedLangSubTracks.ContainsKey(subId))
-                        {
-                            // File processato: no video, no audio
-                            mkvArgs.Add("-D");
-                            mkvArgs.Add("-A");
-
-                            // Applica delay/stretch via mkvmerge anche ai sottotitoli standalone
-                            if (req.SubDelayMs != 0 || !string.IsNullOrEmpty(req.SubtitleStretchFactor))
-                            {
-                                syncValue = "0:" + req.SubDelayMs;
-                                if (!string.IsNullOrEmpty(req.SubtitleStretchFactor))
-                                {
-                                    syncValue = syncValue + "," + req.SubtitleStretchFactor;
-                                }
-                                mkvArgs.Add("--sync");
-                                mkvArgs.Add(syncValue);
-                            }
-
-                            AddStandaloneTrackMetadata(mkvArgs, req.LangSubTracks[i]);
-
-                            // Il file standalone eredita chapters e metadati del contenitore di partenza, che ffmpeg riversa
-                            // anche come tag di traccia: qui resta solo la traccia, con i metadati impostati esplicitamente
-                            mkvArgs.Add("--no-chapters");
-                            mkvArgs.Add("--no-global-tags");
-                            mkvArgs.Add("--no-track-tags");
-                            mkvArgs.Add(req.ProcessedLangSubTracks[subId]);
-                        }
-                    }
-                }
+                AddLanguageArguments(mkvArgs, req);
             }
+
+            AddExternalSubtitleArguments(mkvArgs, req);
 
             // Capitoli ricalcolati dal file lingua (opzione globale dell'output)
             if (!string.IsNullOrEmpty(req.ChaptersFile))
@@ -602,6 +431,43 @@ namespace RemuxForge.Core.Media.Mkv
             }
 
             return mkvArgs;
+        }
+
+        /// <summary>
+        /// Costruisce gli argomenti mkvmerge del file audio e sottotitoli di un Lang, allineato al Source: le stesse tracce, gli stessi
+        /// file elaborati e gli stessi ritardi che il mux del Lang mette nel risultato, con i sottotitoli esterni, senza video né capitoli
+        /// </summary>
+        /// <param name="req">Parametri del mux: OutputFile, la sezione del Lang e i sottotitoli esterni</param>
+        /// <returns>Lista degli argomenti per mkvmerge</returns>
+        public List<string> BuildLanguageMediaArguments(MergeRequest req)
+        {
+            List<string> mkvArgs = new List<string>();
+            mkvArgs.Add("-o");
+            mkvArgs.Add(req.OutputFile);
+            AddLanguageArguments(mkvArgs, req);
+            AddExternalSubtitleArguments(mkvArgs, req);
+            return mkvArgs;
+        }
+
+        /// <summary>
+        /// Tracce d'origine del file audio e sottotitoli di un Lang, nell'ordine in cui mkvmerge le scrive con gli argomenti di
+        /// BuildLanguageMediaArguments: prima gli audio, poi i sottotitoli, ciascun tipo nell'ordine degli input. Fra gli audio quelli
+        /// presi dal file Lang per ID e poi i convertiti; fra i sottotitoli quelli presi dal file Lang per ID, gli elaborati e gli
+        /// esterni. Un esterno ha l'ID negativo del record, -(i+1) per l'i-esimo sottotitolo esterno
+        /// </summary>
+        /// <param name="req">Parametri del mux</param>
+        /// <returns>Traccia d'origine di ogni traccia del file, per posizione</returns>
+        public static List<TrackInfo> LanguageMediaTracks(MergeRequest req)
+        {
+            bool hasConvertedLang = req.ConvertedLangTracks != null && req.ConvertedLangTracks.Count > 0;
+            bool hasProcessedSubs = req.ProcessedLangSubTracks != null && req.ProcessedLangSubTracks.Count > 0;
+            List<TrackInfo> converted = req.LangAudioTracks.Where(track => hasConvertedLang && req.ConvertedLangTracks.ContainsKey(track.Id)).ToList();
+            List<TrackInfo> processed = req.LangSubTracks.Where(track => hasProcessedSubs && req.ProcessedLangSubTracks.ContainsKey(track.Id)).ToList();
+            List<TrackInfo> tracks = req.LangAudioTracks.Except(converted).Concat(req.LangSubTracks.Except(processed)).OrderBy(track => track.Id).ToList();
+            tracks.AddRange(converted);
+            tracks.AddRange(processed);
+            tracks.AddRange(req.ExternalSubtitles.Select(external => external.Track));
+            return tracks.OrderBy(track => track.Type == "audio" ? 0 : 1).ToList();
         }
 
         /// <summary>
@@ -657,6 +523,226 @@ namespace RemuxForge.Core.Media.Mkv
         #endregion
 
         #region Metodi privati
+
+        /// <summary>
+        /// Aggiunge i sottotitoli esterni: sulla base del Lang ricevono ritardo e stretch dei sottotitoli Lang, sulla base del Source
+        /// entrano come sono
+        /// </summary>
+        /// <param name="mkvArgs">Argomenti in costruzione</param>
+        /// <param name="req">Parametri del mux</param>
+        private static void AddExternalSubtitleArguments(List<string> mkvArgs, MergeRequest req)
+        {
+            for (int i = 0; i < req.ExternalSubtitles.Count; i++)
+            {
+                MergeExternalSubtitle external = req.ExternalSubtitles[i];
+                mkvArgs.Add("-D");
+                mkvArgs.Add("-A");
+                if (external.FollowsLang && (req.SubDelayMs != 0 || !string.IsNullOrEmpty(req.SubtitleStretchFactor)))
+                {
+                    string syncValue = "0:" + req.SubDelayMs;
+                    if (!string.IsNullOrEmpty(req.SubtitleStretchFactor))
+                    {
+                        syncValue = syncValue + "," + req.SubtitleStretchFactor;
+                    }
+                    mkvArgs.Add("--sync");
+                    mkvArgs.Add(syncValue);
+                }
+
+                AddStandaloneTrackMetadata(mkvArgs, external.Track);
+                if (!string.IsNullOrEmpty(external.Charset))
+                {
+                    mkvArgs.Add("--sub-charset");
+                    mkvArgs.Add("0:" + external.Charset);
+                }
+                mkvArgs.Add(external.FilePath);
+            }
+        }
+
+        /// <summary>
+        /// Aggiunge il file Lang con le tracce audio e sottotitoli scelte, ritardi e stretch, e dopo di lui i file audio convertiti e
+        /// i sottotitoli elaborati
+        /// </summary>
+        /// <param name="mkvArgs">Argomenti in costruzione</param>
+        /// <param name="req">Parametri del mux</param>
+        private static void AddLanguageArguments(List<string> mkvArgs, MergeRequest req)
+        {
+            List<int> langAudioKeep = new List<int>();
+            List<int> langSubIds = new List<int>();
+            string syncValue;
+            bool hasConvertedLang = (req.ConvertedLangTracks != null && req.ConvertedLangTracks.Count > 0);
+            bool hasProcessedSubs = (req.ProcessedLangSubTracks != null && req.ProcessedLangSubTracks.Count > 0);
+            bool bypassAudioDelay;
+
+            if (req.RequiredProcessedLangTrackIds != null)
+            {
+                foreach (int requiredTrackId in req.RequiredProcessedLangTrackIds)
+                {
+                    if (req.ConvertedLangTracks == null ||
+                        !req.ConvertedLangTracks.ContainsKey(requiredTrackId) ||
+                        string.IsNullOrEmpty(req.ConvertedLangTracks[requiredTrackId]))
+                    {
+                        throw new InvalidOperationException(AppText.F("remux.audio.requiredLangOutputMissing", requiredTrackId));
+                    }
+                }
+            }
+
+            // File lingua: niente video
+            mkvArgs.Add("-D");
+
+            // Separa tracce audio lingua: non convertite vs convertite
+            for (int i = 0; i < req.LangAudioTracks.Count; i++)
+            {
+                int langId = req.LangAudioTracks[i].Id;
+
+                if (hasConvertedLang && req.ConvertedLangTracks.ContainsKey(langId))
+                {
+                    continue;
+                }
+                langAudioKeep.Add(langId);
+            }
+
+            if (langAudioKeep.Count > 0)
+            {
+                mkvArgs.Add("--audio-tracks");
+                mkvArgs.Add(JoinInts(langAudioKeep));
+
+                // Lo stretch audio deve essere materializzato da FFmpeg; mkvmerge applica solo il delay residuo
+                if (req.AudioDelayMs != 0)
+                {
+                    for (int i = 0; i < langAudioKeep.Count; i++)
+                    {
+                        syncValue = langAudioKeep[i] + ":" + req.AudioDelayMs;
+                        mkvArgs.Add("--sync");
+                        mkvArgs.Add(syncValue);
+                    }
+                }
+
+            }
+            else if (!hasConvertedLang)
+            {
+                mkvArgs.Add("-A");
+            }
+            else
+            {
+                // Tutte convertite, nessuna audio dal file lingua
+                mkvArgs.Add("-A");
+            }
+
+            // Tracce sottotitoli lingua: esclude quelle sostituite da timeline edit o canvas rewrite
+            for (int i = 0; i < req.LangSubTracks.Count; i++)
+            {
+                if (hasProcessedSubs && req.ProcessedLangSubTracks.ContainsKey(req.LangSubTracks[i].Id))
+                {
+                    continue;
+                }
+                langSubIds.Add(req.LangSubTracks[i].Id);
+            }
+
+            if (langSubIds.Count > 0)
+            {
+                mkvArgs.Add("--subtitle-tracks");
+                mkvArgs.Add(JoinInts(langSubIds));
+
+                // Applica delay e/o stretch ai sottotitoli
+                if (req.SubDelayMs != 0 || !string.IsNullOrEmpty(req.SubtitleStretchFactor))
+                {
+                    for (int i = 0; i < langSubIds.Count; i++)
+                    {
+                        syncValue = langSubIds[i] + ":" + req.SubDelayMs;
+                        if (!string.IsNullOrEmpty(req.SubtitleStretchFactor))
+                        {
+                            syncValue = syncValue + "," + req.SubtitleStretchFactor;
+                        }
+                        mkvArgs.Add("--sync");
+                        mkvArgs.Add(syncValue);
+                    }
+                }
+            }
+            else
+            {
+                mkvArgs.Add("-S");
+            }
+
+            // Percorso file lingua: chapters e tag globali restano quelli del source, dal file lingua
+            // entrano solo le tracce importate con i loro metadati di traccia
+            mkvArgs.Add("--no-chapters");
+            mkvArgs.Add("--no-global-tags");
+            mkvArgs.Add(req.LanguageFile);
+
+            // File convertiti da lingua: aggiunti come input separati con il solo delay residuo
+            if (hasConvertedLang)
+            {
+                for (int i = 0; i < req.LangAudioTracks.Count; i++)
+                {
+                    int langId = req.LangAudioTracks[i].Id;
+                    if (req.ConvertedLangTracks.ContainsKey(langId))
+                    {
+                        bypassAudioDelay = req.AudioDelayBypassedLangIds != null && req.AudioDelayBypassedLangIds.Contains(langId);
+                        // File convertito: no video, no sottotitoli
+                        mkvArgs.Add("-D");
+                        mkvArgs.Add("-S");
+
+                        // Lo stretch è già incorporato nei campioni del file convertito
+                        if (!bypassAudioDelay && req.AudioDelayMs != 0)
+                        {
+                            syncValue = "0:" + req.AudioDelayMs;
+                            mkvArgs.Add("--sync");
+                            mkvArgs.Add(syncValue);
+                        }
+
+                        // Imposta lingua e titolo sulla traccia (trackId 0 nel file standalone)
+                        TrackInfo origLangTrack = req.ProcessedLangAudioInfo != null && req.ProcessedLangAudioInfo.TryGetValue(langId, out TrackInfo processedLangTrack) ? processedLangTrack : FindTrackById(req.LangAudioTracks, langId);
+                        if (origLangTrack != null)
+                        {
+                            AddStandaloneTrackMetadata(mkvArgs, origLangTrack);
+                        }
+
+                        // Il file standalone eredita chapters e metadati del contenitore di partenza, che ffmpeg riversa
+                        // anche come tag di traccia: qui resta solo la traccia, con i metadati impostati esplicitamente
+                        mkvArgs.Add("--no-chapters");
+                        mkvArgs.Add("--no-global-tags");
+                        mkvArgs.Add("--no-track-tags");
+                        mkvArgs.Add(req.ConvertedLangTracks[langId]);
+                    }
+                }
+            }
+
+            // Sottotitoli processati: aggiunti come input separati con delay/stretch e metadati originali
+            if (hasProcessedSubs)
+            {
+                for (int i = 0; i < req.LangSubTracks.Count; i++)
+                {
+                    int subId = req.LangSubTracks[i].Id;
+                    if (req.ProcessedLangSubTracks.ContainsKey(subId))
+                    {
+                        // File processato: no video, no audio
+                        mkvArgs.Add("-D");
+                        mkvArgs.Add("-A");
+
+                        // Applica delay/stretch via mkvmerge anche ai sottotitoli standalone
+                        if (req.SubDelayMs != 0 || !string.IsNullOrEmpty(req.SubtitleStretchFactor))
+                        {
+                            syncValue = "0:" + req.SubDelayMs;
+                            if (!string.IsNullOrEmpty(req.SubtitleStretchFactor))
+                            {
+                                syncValue = syncValue + "," + req.SubtitleStretchFactor;
+                            }
+                            mkvArgs.Add("--sync");
+                            mkvArgs.Add(syncValue);
+                        }
+
+                        AddStandaloneTrackMetadata(mkvArgs, req.LangSubTracks[i]);
+
+                        // Il file standalone eredita chapters e metadati del contenitore di partenza, che ffmpeg riversa
+                        // anche come tag di traccia: qui resta solo la traccia, con i metadati impostati esplicitamente
+                        mkvArgs.Add("--no-chapters");
+                        mkvArgs.Add("--no-global-tags");
+                        mkvArgs.Add("--no-track-tags");
+                        mkvArgs.Add(req.ProcessedLangSubTracks[subId]);
+                    }
+                }
+            }
+        }
 
         private static string NormalizeLanguageForMatch(string language)
         {

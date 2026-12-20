@@ -9,11 +9,11 @@ using System.Text.Json.Nodes;
 namespace RemuxForge.Core.Toolbox.SubtitleTranslation
 {
     /// <summary>
-    /// Riconoscimento del tipo delle unità di un progetto: ogni combinazione di stile, attore ed effetto delle righe ASS/SSA e, nei
+    /// Riconoscimento del tipo delle unità di un lavoro: ogni combinazione di stile, attore ed effetto delle righe ASS/SSA e, nei
     /// file SRT, ogni tratta ripetuta fra i file. Il file tradotto è quello sorgente con tradotto solo il testo nella lingua
     /// d'origine. Le righe di un solo carattere (lettere animate una per riga) restano fuori da ogni unità, e il codice decide
     /// da solo le unità che non sono testo da tradurre: quella senza altre righe e quella con lettere ma nessuna nella scrittura
-    /// dominante del progetto. Le altre vanno al
+    /// dominante del lavoro. Le altre vanno al
     /// modello in una chiamata sola, con gli indizi misurati e righe d'esempio, e il tool della consegna ammette solo le unità
     /// chieste; una tratta SRT riceve un tipo per ogni suo tratto
     /// </summary>
@@ -54,7 +54,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Template delle instructions
         /// </summary>
-        private const string INSTRUCTIONS_TEMPLATE = "You classify the text units of the subtitle files of one project before they are translated from {source_language}. The translated files are the source files with only the {source_language} text translated: everything else stays exactly as it is.\n" +
+        private const string INSTRUCTIONS_TEMPLATE = "You classify the text units of the subtitle files of one task before they are translated from {source_language}. The translated files are the source files with only the {source_language} text translated: everything else stays exactly as it is.\n" +
             "A unit is either a combination of style, actor and effect of the ASS/SSA lines, or in SRT files a stretch of lines repeated across the episode files.\n" +
             "This is not a chat: nobody reads plain text or answers questions. Deliver only by calling submit_kinds with every unit. If the call returns errors, fix them and call submit_kinds again with the complete delivery.\n" +
             "\n" +
@@ -72,11 +72,11 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             "- positioned_share: share of the lines with an explicit position on screen.\n" +
             "- overlapping_share: share of the lines shown at the same time as another line of the unit; max_on_screen: most lines of the unit shown at the same instant. Letters or syllables animated one per line overlap many times.\n" +
             "- repeated_share: share of the lines inside stretches repeated across episode files, like an opening or a recap.\n" +
-            "- files: episode files where the unit appears, out of the project files.\n" +
+            "- files: episode files where the unit appears, out of the task files.\n" +
             "- samples: distinct lines of the unit, spread across its files.\n" +
             "\n" +
             "Evidence for each SRT stretch\n" +
-            "- files: episode files where the stretch appears, out of the project files.\n" +
+            "- files: episode files where the stretch appears, out of the task files.\n" +
             "- lines: every line of the stretch, numbered from 1 in time order.\n" +
             "\n" +
             "Rules\n" +
@@ -87,7 +87,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Descrizione del tool di consegna
         /// </summary>
-        private const string TOOL_DESCRIPTION = "Submit the kind of every unit of the project. The code validates it: if invalid you receive the errors and must submit all the units again.";
+        private const string TOOL_DESCRIPTION = "Submit the kind of every unit of the task. The code validates it: if invalid you receive the errors and must submit all the units again.";
 
         #endregion
 
@@ -103,7 +103,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Variabili di classe
 
         /// <summary>
-        /// Nome inglese della lingua d'origine del progetto
+        /// Nome inglese della lingua d'origine del lavoro
         /// </summary>
         private readonly string _sourceLanguage;
 
@@ -114,7 +114,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Costruttore
         /// </summary>
-        /// <param name="sourceLanguage">Lingua d'origine ISO 639-2 del progetto</param>
+        /// <param name="sourceLanguage">Lingua d'origine ISO 639-2 del lavoro</param>
         public SubtitleKindClassifier(string sourceLanguage)
         {
             this._sourceLanguage = TranslationRequestBuilder.GetEnglishName(sourceLanguage ?? "");
@@ -126,11 +126,11 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Metodi pubblici
 
         /// <summary>
-        /// Unità del progetto con gli indizi, la decisione del codice dove basta e il messaggio per il modello. I documenti sono
+        /// Unità del lavoro con gli indizi, la decisione del codice dove basta e il messaggio per il modello. I documenti sono
         /// letti senza tipi: tutte le righe leggibili ci sono
         /// </summary>
-        /// <param name="files">Identificativo e documento di ogni file, nell'ordine del progetto</param>
-        /// <param name="context">Campo serie/contesto del progetto</param>
+        /// <param name="files">Identificativo e documento di ogni file, nell'ordine del lavoro</param>
+        /// <param name="context">Campo serie/contesto del lavoro</param>
         /// <returns>Piano del riconoscimento</returns>
         public SubtitleKindPlan Plan(IReadOnlyList<KeyValuePair<string, SubtitleTranslationDocument>> files, string context)
         {
@@ -209,7 +209,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                 plan.Units.Add(unit);
             }
 
-            // Scrittura dominante del progetto: quella con più lettere su tutte le unità
+            // Scrittura dominante del lavoro: quella con più lettere su tutte le unità
             Dictionary<string, int> total = new Dictionary<string, int>(StringComparer.Ordinal);
             List<Dictionary<string, int>> scripts = new List<Dictionary<string, int>>();
             foreach (SubtitleKindUnit unit in plan.Units)
@@ -620,25 +620,25 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Metodi pubblici
 
         /// <summary>
-        /// Porta i tipi riconosciuti nella tabella degli stili e crea le tratte SRT del progetto
+        /// Porta i tipi riconosciuti nella tabella degli stili e crea le tratte SRT del lavoro
         /// </summary>
-        /// <param name="styles">Combinazioni del progetto, che prendono il tipo della loro unità</param>
+        /// <param name="styles">Combinazioni del lavoro, che prendono il tipo della loro unità</param>
         /// <returns>Tratte SRT col tipo di ogni riga, vuoto se non ce ne sono</returns>
-        public List<TranslationProjectStretch> Apply(List<TranslationProjectStyle> styles)
+        public List<TranslationTaskStretch> Apply(List<TranslationTaskStyle> styles)
         {
-            List<TranslationProjectStretch> stretches = new List<TranslationProjectStretch>();
+            List<TranslationTaskStretch> stretches = new List<TranslationTaskStretch>();
             foreach (SubtitleKindUnit unit in this.Units)
             {
                 if (unit.IsStretch)
                 {
-                    TranslationProjectStretch stretch = new TranslationProjectStretch { Lines = new List<string>(unit.Texts) };
+                    TranslationTaskStretch stretch = new TranslationTaskStretch { Lines = new List<string>(unit.Texts) };
                     for (int i = 0; i < unit.Texts.Count; i++)
                         stretch.Kinds.Add(unit.LineKinds != null ? unit.LineKinds[i] : unit.Kind.Value);
                     stretches.Add(stretch);
                     continue;
                 }
 
-                TranslationProjectStyle style = styles.Find(s => s.Name == unit.Style && s.Actor == unit.Actor && s.Effect == unit.Effect);
+                TranslationTaskStyle style = styles.Find(s => s.Name == unit.Style && s.Actor == unit.Actor && s.Effect == unit.Effect);
                 if (style != null)
                     style.Kind = unit.Kind;
             }
@@ -651,7 +651,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         #region Proprietà
 
         /// <summary>
-        /// Unità del progetto: le combinazioni ASS/SSA nell'ordine della prima riga, poi le tratte SRT
+        /// Unità del lavoro: le combinazioni ASS/SSA nell'ordine della prima riga, poi le tratte SRT
         /// </summary>
         public List<SubtitleKindUnit> Units { get; }
 

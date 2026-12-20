@@ -168,6 +168,15 @@ namespace RemuxForge.Core.Pipeline
                 }
             }
 
+            // I sottotitoli esterni entrano dopo quelli del file lingua
+            foreach (ExternalSubtitle external in record.ExternalSubtitles)
+            {
+                if (!resultSubLangs.Contains(external.Language))
+                {
+                    resultSubLangs.Add(external.Language);
+                }
+            }
+
             record.ResultAudioLangs = resultAudioLangs;
             record.ResultSubLangs = resultSubLangs;
         }
@@ -191,7 +200,7 @@ namespace RemuxForge.Core.Pipeline
             if (langTracks == null)
             {
                 ConsoleHelper.Write(LogSection.Merge, LogLevel.Error, AppText.T("remux.pipeline.langTrackInfoReadFailed"));
-                record.ErrorMessage = AppText.T("remux.pipeline.langTracksReadFailed");
+                record.SetError("remux.pipeline.langTracksReadFailed");
                 record.Status = FileStatus.Error;
             }
             else

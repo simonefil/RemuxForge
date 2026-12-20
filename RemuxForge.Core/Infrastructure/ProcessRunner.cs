@@ -475,6 +475,8 @@ namespace RemuxForge.Core.Infrastructure
                     catch (Exception ex)
                     {
                         stdoutException = ex;
+                        // Senza lettore il processo resta fermo sulla pipe piena: senza timeout terrebbe processo e chiamante per sempre
+                        KillProcessTree(proc);
                     }
                 });
 

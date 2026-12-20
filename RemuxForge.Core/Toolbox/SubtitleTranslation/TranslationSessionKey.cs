@@ -6,7 +6,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
 {
     /// <summary>
     /// Chiave di cache delle chiamate della traduzione, mandata come header session_id: UUID versione 5 (SHA-1) nel namespace URL
-    /// del nome remuxforge/translation/&lt;projectId&gt;/&lt;fileId&gt;/&lt;model&gt;/&lt;kind&gt;. Si ricalcola ogni volta
+    /// del nome remuxforge/translation/&lt;taskId&gt;/&lt;fileId&gt;/&lt;model&gt;/&lt;kind&gt;. Si ricalcola ogni volta
     /// </summary>
     public static class TranslationSessionKey
     {
@@ -29,14 +29,14 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// <summary>
         /// Calcola la chiave di cache
         /// </summary>
-        /// <param name="projectId">Identificativo del progetto</param>
+        /// <param name="taskId">Identificativo del lavoro</param>
         /// <param name="fileId">Identificativo del file, NO_FILE per le chiamate su più file</param>
         /// <param name="model">Modello</param>
         /// <param name="kind">Tipo della chiave (A0, A1, A2, B, D1)</param>
         /// <returns>UUID in minuscolo con i trattini</returns>
-        public static string Create(string projectId, string fileId, string model, string kind)
+        public static string Create(string taskId, string fileId, string model, string kind)
         {
-            byte[] name = Encoding.UTF8.GetBytes("remuxforge/translation/" + projectId + "/" + fileId + "/" + model + "/" + kind);
+            byte[] name = Encoding.UTF8.GetBytes("remuxforge/translation/" + taskId + "/" + fileId + "/" + model + "/" + kind);
             byte[] data = new byte[NAMESPACE_URL.Length + name.Length];
             Buffer.BlockCopy(NAMESPACE_URL, 0, data, 0, NAMESPACE_URL.Length);
             Buffer.BlockCopy(name, 0, data, NAMESPACE_URL.Length, name.Length);

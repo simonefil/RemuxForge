@@ -1,0 +1,693 @@
+/* Project: elenco dei Project salvati e Project aperto con la navigazione a sezioni nello stile del wizard Remux */
+
+.rf-project .rf-project-muted {
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rz-badge {
+    white-space: nowrap;
+}
+
+.rf-project .rf-project-invalid,
+.rf-project .rf-project-invalid:hover,
+.rf-project .rf-project-invalid:focus-within {
+    border-color: var(--rz-danger);
+}
+
+/* Pagina e navigazione: una colonna di voci a sinistra, la sezione scelta a destra */
+.rf-project.rf-remux-wizard {
+    width: calc(100% - var(--rz-gap) * 1.5);
+    height: calc(100% - var(--rz-gap) * 0.75);
+    margin: calc(var(--rz-gap) * 0.75) calc(var(--rz-gap) * 0.75) 0;
+}
+
+.rf-project .rf-project-layout {
+    display: grid;
+    grid-template-columns: 16rem minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.rf-project .rf-project-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 1rem 0.75rem;
+}
+
+.rf-project .rf-project-nav .rf-remux-step {
+    min-height: 2.5rem;
+    padding: 0.45rem 0.75rem;
+}
+
+.rf-project .rf-project-nav .rf-remux-step.rf-project-step-child {
+    min-height: 2.25rem;
+}
+
+.rf-project .rf-project-nav .rf-remux-step:disabled {
+    opacity: 0.5;
+}
+
+.rf-project .rf-project-nav .rf-remux-step-content {
+    align-items: center;
+}
+
+/* Il titolo di un gruppo ha l'altezza di una voce di primo livello, così le voci di primo livello hanno tutte la stessa distanza */
+.rf-project .rf-project-nav-group {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: 0.5rem;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: 0.45rem 0.75rem;
+    font-size: 1rem;
+    line-height: 1.4;
+}
+
+/* Un gruppo senza voci appare spento come una voce bloccata */
+.rf-project .rf-project-nav-group-empty {
+    opacity: 0.5;
+}
+
+.rf-project .rf-project-step-extra {
+    display: inline-flex;
+    justify-content: flex-end;
+}
+
+.rf-project .rf-project-step-extra .rz-badge {
+    font-size: 0.75rem;
+}
+
+/* Sezioni: tutte montate, si vede solo quella scelta */
+.rf-project .rf-project-content {
+    padding: 1rem 1.5rem 1.5rem;
+}
+
+.rf-project .rf-project-section {
+    display: none;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.rf-project .rf-project-section.rf-project-active {
+    display: flex;
+}
+
+.rf-project .rf-project-head {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-height: 2.5rem;
+}
+
+.rf-project .rf-project-head h2 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+.rf-project .rf-project-head-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.rf-project .rf-project-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-table-title {
+    font-weight: 600;
+    margin-top: 0.25rem;
+}
+
+/* Pannelli e campi: una sola colonna di etichette in tutta la pagina */
+.rf-project .rf-project-content .rz-panel-titlebar {
+    font-size: 1rem;
+    margin-bottom: 0.75rem;
+}
+
+.rf-project .rf-project-content .rz-panel-content {
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-content .rf-remux-field {
+    grid-template-columns: 15rem minmax(0, 1fr);
+    min-height: var(--rz-input-height);
+}
+
+.rf-project .rf-project-content .rf-remux-field > .rz-label {
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-content .rf-remux-field-controls {
+    flex-wrap: nowrap;
+}
+
+.rf-project .rf-project-content .rf-remux-field-controls > .rz-dropdown,
+.rf-project .rf-project-content .rf-remux-field-controls > .rz-textbox {
+    flex: 0 0 auto;
+}
+
+.rf-project .rf-project-content .rf-remux-field-controls > .rf-project-full {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+}
+
+.rf-project .rf-project-content .rf-project-w-m {
+    width: 16rem;
+}
+
+.rf-project .rf-project-content .rf-project-w-l {
+    width: 32rem;
+}
+
+.rf-project .rf-project-content .rf-remux-field:has(textarea) {
+    align-items: start;
+}
+
+.rf-project .rf-project-content .rf-remux-field:has(textarea) > .rz-label {
+    padding-top: 0.45rem;
+}
+
+.rf-project .rf-project-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.875rem;
+}
+
+/* Le schede del tipo di sincronizzazione stanno da sole nel loro pannello */
+.rf-project .rf-project-mux-kind .rf-remux-field {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.rf-project .rf-project-mux-kind .rf-remux-field > .rz-label {
+    display: none;
+}
+
+/* Analisi: velocità e ritagli nella larghezza dei campi della pagina */
+.rf-project .rf-project-sync .rf-remux-field-controls {
+    max-width: 32rem;
+}
+
+/* Tabelle: stanno nella pagina, una riga per voce */
+.rf-project .rf-project-content .rz-data-grid {
+    flex: none;
+    height: auto;
+    min-height: 0;
+}
+
+.rf-project .rf-project-content .rz-data-grid-data {
+    height: auto;
+    overflow: visible;
+}
+
+.rf-project .rf-project-content .rz-grid-table td {
+    vertical-align: middle;
+}
+
+/* Celle con poco margine: le colonne a misura del contenuto lasciano più spazio a quelle che prendono il resto */
+.rf-project .rf-project-content .rz-grid-table td,
+.rf-project .rf-project-content .rz-grid-table th {
+    padding-inline: 0.3rem;
+}
+
+.rf-project .rf-project-content .rz-grid-table td .rz-cell-data {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rf-project .rf-project-content .rz-grid-table td .rz-cell-data:has(.rz-textbox, .rz-dropdown, .rf-project-proc, .rf-project-inline) {
+    overflow: visible;
+}
+
+.rf-project .rf-project-content .rz-grid-table th,
+.rf-project .rf-project-content .rz-grid-table .rz-button {
+    white-space: nowrap;
+}
+
+.rf-project .rf-project-content th .rz-column-title {
+    padding-inline: 0;
+}
+
+.rf-project .rf-project-full {
+    width: 100%;
+}
+
+.rf-project .rf-project-file {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Sorgenti: la prima riga porta file e cartelle degli input sopra le loro colonne */
+.rf-project tr.rf-project-input-row > td {
+    background: color-mix(in srgb, var(--rz-text-color) 4%, transparent);
+    vertical-align: middle;
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+}
+
+/* «Aggiungi Lang» sulla riga del titolo della tabella degli episodi, allineato a destra */
+.rf-project .rf-project-table-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.rf-project .rf-project-inline {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-inline .rz-textbox {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.rf-project .rf-project-inline .rf-project-origin {
+    flex: none;
+}
+
+.rf-project tr.rf-project-not-included > td strong,
+.rf-project tr.rf-project-not-included .rf-project-file {
+    color: var(--rz-text-secondary-color);
+}
+
+/* Episodi non inclusi attenuati, tranne la loro casella */
+.rf-project tr.rf-project-not-included > td:not(:first-child) .rz-cell-data {
+    opacity: 0.5;
+}
+
+/* «Togli» accanto all'etichetta della Lang */
+.rf-project .rf-project-inline .rf-project-remove-lang {
+    flex: none;
+    padding-inline: 0.25rem;
+}
+
+/* Stato dell'abbinamento su una riga, il motivo di un conflitto sotto */
+.rf-project .rf-project-content .rz-grid-table td.rf-project-wrap .rf-project-state {
+    white-space: nowrap;
+}
+
+.rf-project .rf-project-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.rf-project .rf-project-state .rzi,
+.rf-project .rf-project-type .rzi {
+    font-size: 1.1rem;
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-state-ok .rzi {
+    color: var(--rz-success);
+}
+
+.rf-project .rf-project-state-missing,
+.rf-project .rf-project-state-missing .rzi {
+    color: var(--rz-warning);
+}
+
+/* Tracce */
+.rf-project .rf-project-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.rf-project .rf-project-origin {
+    font-size: 0.8125rem;
+    padding: 1px 6px;
+    gap: 4px;
+}
+
+.rf-project .rf-project-origin .rzi {
+    font-size: 13px;
+}
+
+.rf-project .rf-project-origin-lang {
+    border-color: var(--rz-primary);
+}
+
+.rf-project .rf-project-origin-lang .rzi {
+    color: var(--rz-primary);
+}
+
+.rf-project .rf-project-handle {
+    display: inline-flex;
+    cursor: grab;
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-coverage {
+    font-variant-numeric: tabular-nums;
+}
+
+.rf-project .rf-project-coverage-partial {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--rz-warning);
+}
+
+.rf-project .rf-project-coverage-partial .rzi {
+    font-size: 1rem;
+}
+
+/* Elaborazione: etichetta e scelta in linea; delay e codifica di una traccia sfusa accanto, a capo se non ci stanno */
+.rf-project .rf-project-content .rz-grid-table td.rf-project-proc-cell .rz-cell-data {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 1rem;
+    overflow: visible;
+}
+
+.rf-project .rf-project-proc {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-proc:first-child .rf-project-proc-label {
+    flex: none;
+    width: 5.5rem;
+}
+
+.rf-project .rf-project-delay {
+    width: 5rem;
+}
+
+/* The chosen encoding reads whole in every theme: themes with a larger font or padding widen the dropdown */
+.rf-project .rf-project-charset {
+    min-width: 18rem;
+    width: max-content;
+}
+
+.rf-project .rf-project-proc-label {
+    padding: 0;
+    white-space: nowrap;
+}
+
+.rf-project .rf-project-proc-choice {
+    width: 10.5rem;
+}
+
+.rf-project .rf-project-proc-choice .rz-dropdown {
+    width: 100%;
+}
+
+/* Il nome del tradotto va a capo nella colonna stretta dell'elaborazione */
+.rf-project .rf-project-content .rz-grid-table .rf-project-proc .rf-project-link {
+    height: auto;
+    white-space: normal;
+    text-align: start;
+}
+
+.rf-project .rf-project-link .rz-button-text {
+    color: var(--rz-primary);
+    font-weight: 400;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.rf-project .rf-project-row-action .rz-button-text {
+    font-weight: 400;
+}
+
+/* Azioni di una riga in linea, Escludi sempre in fondo */
+.rf-project .rf-project-content .rz-grid-table td.rf-project-actions .rz-cell-data {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.5rem;
+    overflow: visible;
+}
+
+.rf-project .rf-project-content .rz-grid-table td.rf-project-actions .rz-button {
+    padding-inline: 0.25rem;
+}
+
+.rf-project .rf-project-content .rz-grid-table td.rf-project-actions .rz-button-text {
+    white-space: nowrap;
+}
+
+/* Testi che vanno a capo invece di essere troncati: codec, stato dell'abbinamento */
+.rf-project .rf-project-content .rz-grid-table td.rf-project-wrap .rz-cell-data {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.rf-project .rf-project-content .rz-grid-table td.rf-project-wrap .rf-project-state {
+    display: flex;
+}
+
+.rf-project tr.rf-project-chapters-row > td {
+    border-top: 1px dashed var(--rz-base-600);
+}
+
+.rf-project .rf-project-detail {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 1.75rem;
+    padding: 0.25rem 0.5rem 0.5rem;
+}
+
+.rf-project .rf-project-detail-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rf-project .rf-project-gain {
+    width: 13rem;
+}
+
+.rf-project .rf-project-db {
+    width: 6rem;
+}
+
+/* Esecuzione: episodio con il suo file e il motivo della fermata, stato di ogni passo */
+.rf-project .rf-project-run .rz-grid-table td .rz-cell-data,
+.rf-project .rf-project-run .rz-grid-table th,
+.rf-project .rf-project-run .rz-grid-table th .rz-column-title-content {
+    white-space: normal;
+}
+
+.rf-project .rf-project-run .rz-grid-table th .rz-column-title-content {
+    overflow: visible;
+}
+
+/* I passi si dividono lo spazio: stato e comando vanno a capo nelle colonne strette */
+.rf-project .rf-project-run .rz-badge {
+    white-space: normal;
+}
+
+.rf-project .rf-project-run .rf-project-you {
+    flex-wrap: wrap;
+}
+
+.rf-project .rf-project-episode {
+    display: block;
+    font-weight: 600;
+}
+
+.rf-project .rf-project-episode .rz-badge {
+    margin-left: 0.5rem;
+    vertical-align: middle;
+}
+
+.rf-project .rf-project-file-sub {
+    display: block;
+    overflow: hidden;
+    color: var(--rz-text-secondary-color);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.rf-project .rf-project-wait {
+    display: block;
+    color: var(--rz-warning);
+    font-size: 0.8125rem;
+}
+
+.rf-project .rf-project-wait-error {
+    color: var(--rz-danger);
+}
+
+.rf-project tr.rf-project-run-excluded .rf-project-episode {
+    color: var(--rz-text-secondary-color);
+}
+
+.rf-project .rf-project-you {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.rf-project .rf-project-you .rz-button {
+    padding-inline: 0.25rem;
+}
+
+.rf-project .rf-project-open {
+    color: var(--rz-info);
+}
+
+/* Lingua scelta, nell'elaborazione e nel Titolo: il chip si legge come il valore delle altre scelte e resta su una riga */
+.rf-project .rf-language-single .rz-chip {
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+}
+
+.rf-project .rf-language-single .rz-chip .rz-button.rz-variant-text,
+.rf-project .rf-language-single .rz-chip .rz-button.rz-variant-text .rzi {
+    color: var(--rz-text-color);
+}
+
+.rf-project .rf-language-single .rz-chip-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Pannelli riusati dalle card: la colonna delle etichette e le larghezze dei campi del resto della pagina. Scelte fra poche voci e
+   numeri medi, testi larghi, modelli e file su tutta la riga */
+.rf-project .rf-project-content {
+    --rf-form-label-width: 15rem;
+    --rf-form-gap: 1rem;
+}
+
+.rf-project .rf-project-content .form-row > .rz-textbox,
+.rf-project .rf-project-content .form-row > .form-field {
+    flex: 0 1 32rem;
+}
+
+.rf-project .rf-project-content .form-row > .rz-dropdown,
+.rf-project .rf-project-content .form-row > .rz-numeric,
+.rf-project .rf-project-content .form-row > .form-field:has(> .rf-language-single) {
+    flex: 0 1 16rem;
+}
+
+.rf-project .rf-project-content .form-row > .catalog-match-url,
+.rf-project .rf-project-content .form-row > .rz-textbox:is([name^="CatalogMatchTemplate"], [name^="RenamerNamePattern"], [name^="RenamerCatalogPattern"]),
+.rf-project .rf-project-content .form-row > .rz-dropdown:has(input[name^="CatalogMatchPreviewFile"], input[name^="MetadataPresetPreviewFile"]) {
+    flex: 1 1 auto;
+}
+
+.rf-project .rf-project-content .metadata-toolbar-field {
+    gap: var(--rf-form-gap);
+    min-height: var(--rz-input-height);
+}
+
+.rf-project .rf-project-content .metadata-toolbar-label {
+    width: var(--rf-form-label-width);
+}
+
+.rf-project .rf-project-content .metadata-preset-select {
+    width: 30rem;
+}
+
+.rf-project .rf-project-content .rf-tool-options {
+    gap: 0.5rem;
+    padding: 0;
+    border-bottom: none;
+}
+
+.rf-project .rf-project-content .rf-tool-options-row {
+    gap: 0.5rem var(--rf-form-gap);
+    min-height: var(--rz-input-height);
+}
+
+.rf-project .rf-project-content .rf-tool-field {
+    gap: var(--rf-form-gap);
+}
+
+.rf-project .rf-project-content .rf-tool-label {
+    width: var(--rf-form-label-width);
+}
+
+.rf-project .rf-project-content .rf-translation-name {
+    width: 32rem;
+}
+
+/* Il glossario caricato sta sulla riga del Glossario, accanto al pulsante */
+.rf-project .rf-project-content .rf-translation-loaded {
+    margin: 0;
+}
+
+/* Episodi di Sorgenti: Source e ogni Lang hanno la stessa larghezza, almeno quanto basta a etichetta, percorso leggibile, Sfoglia
+   e cestino; oltre la larghezza del contenitore la tabella scorre in orizzontale con Episodio e Abbinamento fermi */
+/* Lo spazio in fondo tiene la barra di scorrimento fuori dall'ultima riga; la barra resta visibile, così si vede che la tabella scorre */
+.rf-project .rf-project-content .rf-project-sources .rz-data-grid-data,
+.rf-project .rf-project-content .rf-project-tracks .rz-data-grid-data {
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+}
+
+.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar,
+.rf-project .rf-project-tracks .rz-data-grid-data::-webkit-scrollbar {
+    height: 0.625rem;
+}
+
+.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar-track,
+.rf-project .rf-project-tracks .rz-data-grid-data::-webkit-scrollbar-track {
+    background: color-mix(in srgb, var(--rz-text-color) 6%, transparent);
+    border-radius: 0.3125rem;
+}
+
+.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar-thumb,
+.rf-project .rf-project-tracks .rz-data-grid-data::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--rz-text-color) 35%, transparent);
+    border-radius: 0.3125rem;
+}
+
+/* Tracce: ogni colonna è larga quanto basta al suo contenuto nel tema più largo, Nome almeno 15rem; sotto la somma delle colonne
+   fisse (89.5rem) più Nome la tabella scorre in orizzontale come gli episodi di Sorgenti */
+.rf-project .rf-project-tracks .rz-grid-table {
+    min-width: 104.5rem;
+}
+
+.rf-project .rf-project-sources .rz-grid-table {
+    table-layout: fixed;
+    min-width: calc(var(--rf-project-file-columns) * 25rem + 18rem);
+}
+
+.rf-project .rf-project-sources .rz-grid-table td.rz-frozen-cell,
+.rf-project .rf-project-sources .rz-grid-table th.rz-frozen-cell {
+    background-color: var(--rz-grid-background-color);
+}
+
+.rf-project .rf-project-sources .rz-grid-table th.rz-frozen-cell {
+    background-color: var(--rz-grid-header-background-color);
+}
+
+.rf-project .rf-project-sources tr.rf-project-input-row > td.rz-frozen-cell {
+    background: color-mix(in srgb, var(--rz-text-color) 4%, var(--rz-grid-background-color));
+}
+
+/* Aiuto sui tag della Rinomina leggibile come il resto del Project */
+.rf-project .renamer-tag-help {
+    color: var(--rz-text-secondary-color);
+    font-size: var(--rz-text-body2-font-size);
+}
+
+/* Le card del tipo di sincronizzazione si alzano al passaggio del mouse: il pannello, che non si chiude, non le taglia */
+.rf-project .rz-panel .rz-expander-content:has(.rf-mux-cards) {
+    overflow: visible;
+}

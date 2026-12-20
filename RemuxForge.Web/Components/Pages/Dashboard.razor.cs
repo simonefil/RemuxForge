@@ -8,6 +8,8 @@ using RemuxForge.Web.Components.Shared;
 using RemuxForge.Web.Components.Remux;
 using RemuxForge.Web.Components.Split;
 using RemuxForge.Web.Components.Toolbox;
+using RemuxForge.Web.Components.Toolbox.Projects;
+using RemuxForge.Web.Components.Toolbox.SubtitleTranslation;
 using RemuxForge.Web.Services;
 using RemuxForge.Web.Services.Toolbox;
 using Microsoft.AspNetCore.Components;
@@ -16,6 +18,7 @@ using Microsoft.JSInterop;
 using Radzen;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -180,11 +183,6 @@ namespace RemuxForge.Web.Components.Pages
         private bool _showMetadataManualEdit;
 
         /// <summary>
-        /// Flag: mostra finestra rename metadata
-        /// </summary>
-        private bool _showMetadataRename;
-
-        /// <summary>
         /// Flag: mostra dialog percorsi tool
         /// </summary>
         private bool _showToolPaths;
@@ -235,19 +233,14 @@ namespace RemuxForge.Web.Components.Pages
         private bool _showSplitJoin;
 
         /// <summary>
-        /// Flag: mostra editor visuale EditMap
+        /// Record aperto nell'editor visuale EditMap con il suo ospite, null a editor chiuso
         /// </summary>
-        private bool _showEditMapEditor;
+        private EditMapEditorRequest _editMapRequest;
 
         /// <summary>
-        /// Snapshot del record aperto nell'editor EditMap
+        /// Richiesta di un Project per la card Traduzione, null se la card si è aperta dalla home
         /// </summary>
-        private FileProcessingRecord _editMapRecord;
-
-        /// <summary>
-        /// Indice originale del record aperto nell'editor EditMap
-        /// </summary>
-        private int _editMapRecordIndex;
+        private ProjectTranslationRequest _translationRequest;
 
         /// <summary>
         /// Flag: mostra dialog profili encoding
@@ -311,7 +304,6 @@ namespace RemuxForge.Web.Components.Pages
             this._showMetadataPathBrowse = false;
             this._showMetadataMappedInfo = false;
             this._showMetadataManualEdit = false;
-            this._showMetadataRename = false;
             this._showToolPaths = false;
             this._showAiSettings = false;
             this._showMediaCatalogSettings = false;
@@ -320,9 +312,7 @@ namespace RemuxForge.Web.Components.Pages
             this._showAudioSettings = false;
             this._showAdvancedSettings = false;
             this._showDelay = false;
-            this._showEditMapEditor = false;
-            this._editMapRecord = null;
-            this._editMapRecordIndex = -1;
+            this._editMapRequest = null;
             this._showEncodingProfiles = false;
             this._showInfo = false;
             this._showLicenses = false;
@@ -334,8 +324,7 @@ namespace RemuxForge.Web.Components.Pages
 
             // Carica stato corrente dall'orchestratore
             this._records = this.Orchestrator.GetRecords();
-            this._remuxMuxKind = this.Orchestrator.CurrentOptions.DeepAnalysis ? RemuxMuxKind.DeepAnalysis :
-                this.Orchestrator.CurrentOptions.FrameSync ? RemuxMuxKind.DelayCorrection : RemuxMuxKind.Simple;
+            this._remuxMuxKind = RemuxPresetUiHelper.MuxKindOf(this.Orchestrator.CurrentOptions);
             this._splitRecords = this.SplitOrchestrator.GetRecords();
             this._metadataRecords = this.MetadataOrchestrator.GetRecords();
             this._metadataPresetFiles = this.MetadataOrchestrator.GetPresetFiles();
@@ -352,6 +341,8 @@ namespace RemuxForge.Web.Components.Pages
                 orchestrator.OnProgressChanged += this.HandleProgressChanged;
             }
             this.Orchestrator.OnRecordsChanged += this.HandleRecordsChanged;
+            this.ProjectOrchestrator.EditMapRequested += this.HandleProjectEditMapRequested;
+            this.ProjectOrchestrator.TranslationRequested += this.HandleProjectTranslationRequested;
             this.SplitOrchestrator.OnRecordsChanged += this.HandleSplitRecordsChanged;
             this.SplitOrchestrator.OnAnalysisCompleted += this.HandleSplitAnalysisCompleted;
             this.SplitOrchestrator.OnSplitCompleted += this.HandleSplitCompleted;
@@ -416,6 +407,8 @@ namespace RemuxForge.Web.Components.Pages
                     orchestrator.OnProgressChanged -= this.HandleProgressChanged;
                 }
                 this.Orchestrator.OnRecordsChanged -= this.HandleRecordsChanged;
+                this.ProjectOrchestrator.EditMapRequested -= this.HandleProjectEditMapRequested;
+                this.ProjectOrchestrator.TranslationRequested -= this.HandleProjectTranslationRequested;
                 this.SplitOrchestrator.OnRecordsChanged -= this.HandleSplitRecordsChanged;
                 this.SplitOrchestrator.OnAnalysisCompleted -= this.HandleSplitAnalysisCompleted;
                 this.SplitOrchestrator.OnSplitCompleted -= this.HandleSplitCompleted;
@@ -812,8 +805,6 @@ namespace RemuxForge.Web.Components.Pages
                     this.DoMergeSelected();
                 else if (key == "F10")
                     this.DoMergeAll();
-                else if (key == "F11")
-                    await this.ShowMetadataRenameAsync();
                 else if (key == "F12")
                     this.DoStop();
                 else if (ctrl && string.Equals(key, "l", StringComparison.OrdinalIgnoreCase))
@@ -1252,7 +1243,7 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private bool IsBlockingOverlayOpen()
         {
-            return this._showConfig || this._showSplitEditor || this._showMetadataPathBrowse || this._showMetadataPreset || this._showMetadataMappedInfo || this._showMetadataManualEdit || this._showMetadataRename || this._showToolPaths || this._showAiSettings || this._showMediaCatalogSettings || this._showMediaCatalogMatch || this._showMetadataAiWizard || this._showAudioSettings || this._showAdvancedSettings || this._showDelay || this._showEditMapEditor || this._showEncodingProfiles || this._showInfo || this._showLicenses || this._showMediaInfo || this._showSplitJoin;
+            return this._showConfig || this._showSplitEditor || this._showMetadataPathBrowse || this._showMetadataPreset || this._showMetadataMappedInfo || this._showMetadataManualEdit || this._showToolPaths || this._showAiSettings || this._showMediaCatalogSettings || this._showMediaCatalogMatch || this._showMetadataAiWizard || this._showAudioSettings || this._showAdvancedSettings || this._showDelay || this._editMapRequest != null || this._showEncodingProfiles || this._showInfo || this._showLicenses || this._showMediaInfo || this._showSplitJoin;
         }
 
         /// <summary>
@@ -1765,9 +1756,20 @@ namespace RemuxForge.Web.Components.Pages
             if (this.ToolboxCatalog.IsAnyBusy() && !this.ToolboxCatalog.GetOrchestrator(card).IsBusy)
                 return;
 
+            // La pagina della card lasciata non dà più il titolo alle briciole
+            this._toolPageHost = null;
+            this._translationRequest = null;
             this._currentCardId = card.Id;
             AppSettingsService.Instance.Settings.Ui.LastMode = card.Id;
             AppSettingsService.Instance.Save();
+        }
+
+        /// <summary>
+        /// Dalle briciole di una pagina aperta su un suo elemento torna all'elenco della card
+        /// </summary>
+        private void CloseToolPageDetail()
+        {
+            (this._toolPageHost?.Instance as ToolboxPageBase)?.CloseDetail();
         }
 
         /// <summary>
@@ -2043,13 +2045,9 @@ namespace RemuxForge.Web.Components.Pages
             }
 
             selectedIndices = this.GetActionSelectionIndices();
-            if (!this.Orchestrator.IsBusy && selectedIndices.Count > 1)
+            if (!this.Orchestrator.IsBusy && selectedIndices.Count > 0)
             {
-                this.Orchestrator.MergeFiles(selectedIndices);
-            }
-            else if (!this.Orchestrator.IsBusy && selectedIndices.Count == 1)
-            {
-                this.Orchestrator.MergeFile(selectedIndices[0]);
+                _ = this.MergeRemuxSelectionAsync(selectedIndices);
             }
             else if (this.Orchestrator.IsBusy)
             {
@@ -2059,6 +2057,42 @@ namespace RemuxForge.Web.Components.Pages
             {
                 this.Orchestrator.Log(AppText.T("web.log.selectEpisodeProcess"));
             }
+        }
+
+        /// <summary>
+        /// Esegue il merge della selezione Remux; gli episodi completati si rielaborano dopo la conferma che il loro risultato
+        /// viene riscritto, e solo con la cartella di destinazione
+        /// </summary>
+        /// <param name="selectedIndices">Indici selezionati</param>
+        private async Task MergeRemuxSelectionAsync(List<int> selectedIndices)
+        {
+            bool rewriteDone = false;
+
+            // Durante la conferma l'orchestrator non è ancora occupato: senza il controllo qui un doppio click aprirebbe due dialog
+            if (this._operationConfirming)
+                return;
+
+            if (!this.Orchestrator.CurrentOptions.Overwrite && selectedIndices.Exists(index => this._records[index].Status == FileStatus.Done))
+            {
+                if (!await this.ConfirmOperationAsync(AppText.T("web.remux.rewriteDoneConfirm"), AppText.T("web.menu.processSelected")))
+                    return;
+                rewriteDone = true;
+            }
+
+            if (selectedIndices.Count > 1)
+                this.Orchestrator.MergeFiles(selectedIndices, rewriteDone);
+            else
+                this.Orchestrator.MergeFile(selectedIndices[0], rewriteDone);
+        }
+
+        /// <summary>
+        /// True se la selezione Remux ha solo episodi completati e la configurazione sovrascrive il sorgente: non c'è nulla da rielaborare
+        /// </summary>
+        private bool IsRemuxSelectionOnlyOverwrittenDone()
+        {
+            List<int> selectedIndices = this.GetActionSelectionIndices();
+            return this.Orchestrator.CurrentOptions.Overwrite && selectedIndices.Count > 0 &&
+                selectedIndices.TrueForAll(index => this._records[index].Status == FileStatus.Done);
         }
 
         /// <summary>
@@ -2180,6 +2214,34 @@ namespace RemuxForge.Web.Components.Pages
                     busy,
                     null) { AsyncCallback = this.ShowMediaCatalogSettingsAsync });
             }
+            // Il Project aggiunge audio, avanzate e profili di codifica delle librerie globali
+            if (this._toolPageHost?.Instance is ProjectPage)
+            {
+                result.Add(new UiCommandDefinition(
+                    AppText.T("web.menu.audio"),
+                    "",
+                    "",
+                    UiCommandPlacement.Menu,
+                    UiCommandMenuSection.Settings,
+                    busy,
+                    null) { AsyncCallback = this.ShowAudioSettingsAsync });
+                result.Add(new UiCommandDefinition(
+                    AppText.T("web.menu.advancedSettings"),
+                    "",
+                    "",
+                    UiCommandPlacement.Menu,
+                    UiCommandMenuSection.Settings,
+                    busy,
+                    null) { AsyncCallback = this.ShowAdvancedSettingsAsync });
+                result.Add(new UiCommandDefinition(
+                    AppText.T("web.menu.encodingProfiles"),
+                    "",
+                    "",
+                    UiCommandPlacement.Menu,
+                    UiCommandMenuSection.Settings,
+                    busy,
+                    null) { AsyncCallback = this.ShowEncodingProfilesAsync });
+            }
 
             result.Add(new UiCommandDefinition(
                 AppText.T("web.menu.info"),
@@ -2267,12 +2329,6 @@ namespace RemuxForge.Web.Components.Pages
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.applyAll"), "F10", "done_all", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoMergeAll)
             {
                 ToolbarOrder = 70
-            });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.metadata.advancedRename"), "F11", "drive_file_rename_outline", allSurfaces, UiCommandMenuSection.Actions, busy, null)
-            {
-                ToolbarLabel = AppText.T("web.status.metadata.rename"),
-                ToolbarOrder = 50,
-                AsyncCallback = this.ShowMetadataRenameAsync
             });
         }
 
@@ -2384,7 +2440,7 @@ namespace RemuxForge.Web.Components.Pages
                 ToolbarLabel = AppText.T("web.status.skip"),
                 ToolbarOrder = 40
             });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.processSelected"), "F9", "merge_type", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoMergeSelected)
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.processSelected"), "F9", "merge_type", allSurfaces, UiCommandMenuSection.Actions, busy || this.IsRemuxSelectionOnlyOverwrittenDone(), this.DoMergeSelected)
             {
                 ToolbarLabel = AppText.T("web.status.process"),
                 ToolbarOrder = 50
@@ -2522,10 +2578,7 @@ namespace RemuxForge.Web.Components.Pages
         {
             if (this._remuxTrackUiState == null) return;
             Options options = this.Orchestrator.CurrentOptions;
-            RemuxPreviewRequest request = new RemuxPreviewRequest(options.SourceFolder,
-                string.IsNullOrWhiteSpace(options.LanguageFolder) ? options.SourceFolder : options.LanguageFolder,
-                options.MatchPattern, options.Recursive);
-            if (options.ExplicitTrackSelection == null || !this._remuxTrackUiState.Matches(request)) this._remuxTrackUiState = null;
+            if (options.ExplicitTrackSelection == null || !this._remuxTrackUiState.Matches(RemuxPreviewRequest.FromOptions(options))) this._remuxTrackUiState = null;
         }
 
         /// <summary>
@@ -2880,56 +2933,6 @@ namespace RemuxForge.Web.Components.Pages
         }
 
         /// <summary>
-        /// Mostra rinomina avanzata Metadata
-        /// </summary>
-        private async Task ShowMetadataRenameAsync()
-        {
-            if (this._currentCardId == Options.MODE_METADATA)
-            {
-                if (this._metadataRecords.Count == 0)
-                {
-                    this.MetadataOrchestrator.Log(AppText.T("web.metadata.renameNoScannedFiles"));
-                    await this.ShowMetadataInputPickerAsync();
-                    return;
-                }
-
-                this._showMetadataRename = true;
-                Dictionary<string, object> parameters = new Dictionary<string, object>();
-                parameters.Add(nameof(MetadataRenamerDialogComponent.Records), this._metadataRecords);
-
-                DialogOptions options = new DialogOptions();
-                options.Width = "min(96rem, calc(100vw - 4rem))";
-                options.Height = "min(54rem, calc(100vh - 4rem))";
-                options.Resizable = true;
-                options.Draggable = true;
-                options.CloseDialogOnOverlayClick = false;
-                options.CssClass = "rf-renamer-dialog";
-                options.ContentCssClass = "rf-renamer-dialog-content";
-
-                dynamic result = await this.DialogService.OpenAsync<MetadataRenamerDialogComponent>(
-                    AppText.T("web.rename.title"),
-                    parameters,
-                    options);
-
-                this.CloseMetadataRename(result is bool && result);
-            }
-        }
-
-        /// <summary>
-        /// Chiude rinomina avanzata Metadata
-        /// </summary>
-        /// <param name="renamed">True se sono stati rinominati file</param>
-        private void CloseMetadataRename(bool renamed)
-        {
-            this._showMetadataRename = false;
-            if (renamed)
-            {
-                this.MetadataOrchestrator.Log(AppText.T("web.metadata.renameCompletedRefresh"));
-                this.MetadataOrchestrator.Scan();
-            }
-        }
-
-        /// <summary>
         /// Mostra dialog percorsi tool
         /// </summary>
         private async Task ShowToolPathsAsync()
@@ -2966,7 +2969,6 @@ namespace RemuxForge.Web.Components.Pages
 
             if (this._currentCardId != Options.MODE_METADATA || this.MetadataOrchestrator.IsBusy)
                 return;
-
             parameters = new Dictionary<string, object>();
             parameters.Add(nameof(MediaCatalogMatchDialogComponent.Files), this.MetadataOrchestrator.GetRecords().ConvertAll(record => record.InputFile));
             await this.OpenAppDialogAsync<MediaCatalogMatchDialogComponent>(open => this._showMediaCatalogMatch = open, AppText.T("web.mediaCatalogMatch.title"), parameters,
@@ -3086,17 +3088,67 @@ namespace RemuxForge.Web.Components.Pages
             // fotografata all'avvio e i record che deve ancora processare vengono mutati in place, cancellando la mappa manuale
             if (this.Orchestrator.IsBusy)
             {
-                if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error)
+                if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error && record.Status != FileStatus.MuxError)
                     return;
             }
-            else if (record.Status != FileStatus.Pending && record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error)
+            else if (record.Status != FileStatus.Pending && record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error && record.Status != FileStatus.MuxError &&
+                !(record.Status == FileStatus.Done && !this.Orchestrator.CurrentOptions.Overwrite))
             {
                 return;
             }
 
-            this._editMapRecordIndex = index;
-            this._editMapRecord = record;
-            this._showEditMapEditor = true;
+            this._editMapRequest = new EditMapEditorRequest(this.Orchestrator, index, record, this.Orchestrator.CurrentOptions,
+                this.Orchestrator.CurrentOptions != null && this.Orchestrator.CurrentOptions.FrameSync && !this.Orchestrator.CurrentOptions.DeepAnalysis,
+                request => this.Orchestrator.UpdateEditMap(index, record.EpisodeId, record.SourceFilePath, record.LangFilePath, request.Map, request.SourceDurationMs,
+                    request.LanguageDurationMs, request.SourceTailToleranceMs, out string errorMessage) ? "" : errorMessage);
+        }
+
+        /// <summary>
+        /// Apre la card Traduzione sul lavoro e sul file chiesti da un Project
+        /// </summary>
+        /// <param name="request">Lavoro e file dell'episodio</param>
+        private void HandleProjectTranslationRequested(ProjectTranslationRequest request)
+        {
+            this.InvokeAsync(() =>
+            {
+                ToolboxCard card = this.ToolboxCatalog.Cards.FirstOrDefault(item => item.PageType == typeof(SubtitleTranslationPage));
+                if (card == null)
+                    return;
+                this.OpenCard(card.Id);
+                if (this._currentCardId == card.Id)
+                    this._translationRequest = request;
+                this.StateHasChanged();
+            });
+        }
+
+        /// <summary>
+        /// Parametri della pagina della card aperta; la card Traduzione riceve la richiesta del Project che l'ha aperta
+        /// </summary>
+        /// <param name="card">Card aperta</param>
+        /// <returns>Parametri per nome</returns>
+        private Dictionary<string, object> ToolPageParameters(ToolboxCard card)
+        {
+            Dictionary<string, object> parameters = new Dictionary<string, object>
+            {
+                { nameof(ToolboxPageBase.JsModule), this._jsModule },
+                { nameof(ToolboxPageBase.OnStateChanged), EventCallback.Factory.Create(this, () => { }) }
+            };
+            if (card.PageType == typeof(SubtitleTranslationPage))
+                parameters.Add(nameof(SubtitleTranslationPage.ProjectRequest), this._translationRequest);
+            return parameters;
+        }
+
+        /// <summary>
+        /// Apre l'editor EditMap chiesto da un Project
+        /// </summary>
+        /// <param name="request">Record del Project da correggere</param>
+        private void HandleProjectEditMapRequested(EditMapEditorRequest request)
+        {
+            this.InvokeAsync(() =>
+            {
+                this._editMapRequest = request;
+                this.StateHasChanged();
+            });
         }
 
         /// <summary>
@@ -3275,9 +3327,7 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private void CloseEditMapEditor()
         {
-            this._showEditMapEditor = false;
-            this._editMapRecord = null;
-            this._editMapRecordIndex = -1;
+            this._editMapRequest = null;
         }
 
         /// <summary>
@@ -3286,11 +3336,11 @@ namespace RemuxForge.Web.Components.Pages
         /// <param name="request">Mappa e durate indicizzate</param>
         private void ApplyEditMap((EditMap Map, double SourceDurationMs, double LanguageDurationMs, double SourceTailToleranceMs) request)
         {
-            if (this._editMapRecord == null)
+            if (this._editMapRequest == null)
                 return;
 
-            bool applied = this.Orchestrator.UpdateEditMap(this._editMapRecordIndex, this._editMapRecord.EpisodeId, this._editMapRecord.SourceFilePath, this._editMapRecord.LangFilePath, request.Map, request.SourceDurationMs, request.LanguageDurationMs, request.SourceTailToleranceMs, out string errorMessage);
-            if (applied)
+            string errorMessage = this._editMapRequest.Apply(request);
+            if (errorMessage.Length == 0)
             {
                 this.CloseEditMapEditor();
             }
@@ -3340,14 +3390,8 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private void CloseAllDialogs()
         {
-            if (this._showMetadataRename)
-                this.DialogService.Close(false);
-
             this._showConfig = false;
-            this._showMetadataRename = false;
-            this._showEditMapEditor = false;
-            this._editMapRecord = null;
-            this._editMapRecordIndex = -1;
+            this._editMapRequest = null;
             this.CloseContextMenu();
         }
 

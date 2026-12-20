@@ -19,6 +19,7 @@ namespace RemuxForge.Core.Models
             this.FailCount = 0;
             this.ErrorMessage = "";
             this.Errors = new List<string>();
+            this.Files = new List<RenameFileOutcome>();
         }
 
         #endregion
@@ -49,6 +50,11 @@ namespace RemuxForge.Core.Models
         /// Lista errori
         /// </summary>
         public List<string> Errors { get; set; }
+
+        /// <summary>
+        /// Esito di ogni file da rinominare, nell'ordine dell'anteprima
+        /// </summary>
+        public List<RenameFileOutcome> Files { get; }
 
         #endregion
     }

@@ -1,10 +1,9 @@
-using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace RemuxForge.Web.Services
+namespace RemuxForge.Core.Models
 {
     /// <summary>Presentazione del lavoro applicato: Source esclusi e copie Lang incluse, non gli ID del motore o i preset.</summary>
     public sealed class RemuxTrackUiState
@@ -34,7 +33,7 @@ namespace RemuxForge.Web.Services
             }
             return left != null && right != null && FullPath(left.SourcePath) == FullPath(right.SourcePath) &&
                 FullPath(left.LangPath) == FullPath(right.LangPath) && left.MatchPattern == right.MatchPattern &&
-                left.Recursive == right.Recursive;
+                left.Recursive == right.Recursive && RemuxExplicitPair.SameLists(left.Pairs, right.Pairs);
         }
     }
 }

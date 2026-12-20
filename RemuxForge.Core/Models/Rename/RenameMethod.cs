@@ -171,7 +171,7 @@ namespace RemuxForge.Core.Models
         public string CatalogPattern { get; set; }
 
         /// <summary>
-        /// Titolo abbinato nel metodo Catalogo, per la descrizione
+        /// Titolo abbinato nel metodo Catalogo, mostrato accanto ad «Abbina…»
         /// </summary>
         public string CatalogTitle { get; set; }
 
@@ -265,7 +265,7 @@ namespace RemuxForge.Core.Models
             }
             else if (this.MethodType == RenameMethodType.Catalog)
             {
-                result = AppText.F("rename.method.catalogDisplay", this.CatalogTitle);
+                result = AppText.F("rename.method.catalogDisplay", this.CatalogPattern);
             }
 
             return result;

@@ -14,36 +14,29 @@ namespace RemuxForge.Core.Rename
         #region Metodi pubblici
 
         /// <summary>
-        /// Esegue rename dei file modificati
+        /// Esegue rename dei file modificati, creando le cartelle che il nome chiede. Un file che non si sposta sul nome temporaneo resta
+        /// com'è e gli altri proseguono; un errore nella seconda passata riporta indietro solo quel file. Le cartelle d'origine rimaste
+        /// vuote restano
         /// </summary>
         /// <param name="previewItems">Preview validata</param>
-        /// <returns>Risultato esecuzione</returns>
+        /// <returns>Risultato esecuzione, con l'esito di ogni file da rinominare</returns>
         public RenameExecutionResult Execute(List<RenamePreviewItem> previewItems)
         {
             RenameExecutionResult result = new RenameExecutionResult();
+            List<RenameTempEntry> tempEntries = new List<RenameTempEntry>();
+            Dictionary<RenamePreviewItem, string> errors = new Dictionary<RenamePreviewItem, string>();
+            string tempSuffix = ".remuxforge_rename_temp_" + Guid.NewGuid().ToString("N");
 
             if (!this.ValidatePreview(previewItems, result))
                 return result;
 
-            List<RenamePreviewItem> toRename = new List<RenamePreviewItem>();
             for (int i = 0; i < previewItems.Count; i++)
             {
-                if (previewItems[i].OriginalName != previewItems[i].NewName)
-                    toRename.Add(previewItems[i]);
-            }
+                RenamePreviewItem item = previewItems[i];
+                string tempPath = item.OriginalFullPath + tempSuffix;
 
-            if (toRename.Count == 0)
-                return result;
-
-            List<RenameTempEntry> tempEntries = new List<RenameTempEntry>();
-            string tempSuffix = ".remuxforge_rename_temp_" + Guid.NewGuid().ToString("N");
-
-            for (int i = 0; i < toRename.Count; i++)
-            {
-                RenamePreviewItem item = toRename[i];
-                string directory = Path.GetDirectoryName(item.OriginalFullPath);
-                string tempName = item.NewName + tempSuffix;
-                string tempPath = Path.Combine(directory, tempName);
+                if (string.Equals(item.OriginalFullPath, item.TargetFullPath, StringComparison.Ordinal))
+                    continue;
 
                 try
                 {
@@ -55,12 +48,7 @@ namespace RemuxForge.Core.Rename
                 }
                 catch (Exception ex)
                 {
-                    result.Success = false;
-                    result.FailCount++;
-                    result.ErrorMessage = AppText.F("rename.error.tempRename", item.OriginalName, ex.Message);
-                    result.Errors.Add(result.ErrorMessage);
-                    this.RollbackTempEntries(tempEntries);
-                    return result;
+                    errors[item] = AppText.F("rename.error.tempRename", item.OriginalName, ex.Message);
                 }
             }
 
@@ -69,19 +57,38 @@ namespace RemuxForge.Core.Rename
                 RenameTempEntry tempEntry = tempEntries[i];
                 try
                 {
+                    Directory.CreateDirectory(Path.GetDirectoryName(tempEntry.Item.TargetFullPath));
                     File.Move(tempEntry.TempPath, tempEntry.Item.TargetFullPath);
-                    result.SuccessCount++;
                 }
                 catch (Exception ex)
                 {
-                    result.FailCount++;
-                    string error = AppText.F("rename.error.finalRename", tempEntry.Item.NewName, ex.Message);
-                    result.Errors.Add(error);
-                    if (string.IsNullOrEmpty(result.ErrorMessage))
-                        result.ErrorMessage = error;
-
+                    errors[tempEntry.Item] = AppText.F("rename.error.finalRename", tempEntry.Item.NewName, ex.Message);
                     this.RollbackSingle(tempEntry);
                 }
+            }
+
+            for (int i = 0; i < previewItems.Count; i++)
+            {
+                RenamePreviewItem item = previewItems[i];
+                string error;
+
+                if (string.Equals(item.OriginalFullPath, item.TargetFullPath, StringComparison.Ordinal))
+                    continue;
+
+                if (errors.TryGetValue(item, out error))
+                {
+                    result.FailCount++;
+                    result.Errors.Add(error);
+                    if (result.ErrorMessage.Length == 0)
+                        result.ErrorMessage = error;
+                }
+                else
+                {
+                    result.SuccessCount++;
+                    error = "";
+                }
+
+                result.Files.Add(new RenameFileOutcome(item.OriginalFullPath, item.TargetFullPath, error));
             }
 
             result.Success = result.FailCount == 0;
@@ -120,18 +127,6 @@ namespace RemuxForge.Core.Rename
             }
 
             return true;
-        }
-
-        /// <summary>
-        /// Esegue rollback di tutte le rinomine temporanee già completate
-        /// </summary>
-        /// <param name="tempEntries">Rinomine temporanee</param>
-        private void RollbackTempEntries(List<RenameTempEntry> tempEntries)
-        {
-            for (int i = 0; i < tempEntries.Count; i++)
-            {
-                this.RollbackSingle(tempEntries[i]);
-            }
         }
 
         /// <summary>

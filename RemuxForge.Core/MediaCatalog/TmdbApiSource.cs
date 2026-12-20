@@ -183,6 +183,27 @@ namespace RemuxForge.Core.MediaCatalog
         }
 
         /// <summary>
+        /// Nell'indirizzo del sito l'ID TMDB apre il nome del titolo (tv/209867-frieren): è già la chiave, senza richieste
+        /// </summary>
+        /// <param name="url">Indirizzo della pagina della serie o del film</param>
+        /// <param name="cancellationToken">Token di annullamento</param>
+        /// <returns>Risultato con l'ID TMDB come chiave</returns>
+        public override Task<MediaCatalogSearchHit> ResolveUrlAsync(Uri url, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            (string section, string name) = MediaCatalogUrl.TitleSegments(url);
+            string id = new string(name.TakeWhile(char.IsAsciiDigit).ToArray());
+            if ((section != "tv" && section != "movie") || id.Length == 0)
+                throw new MediaCatalogException(AppText.F("mediaCatalog.error.urlNotTitle", this.DisplayName));
+
+            return Task.FromResult(new MediaCatalogSearchHit
+            {
+                Key = this.ParseKey(id),
+                Kind = section == "tv" ? MediaCatalogKind.Series : MediaCatalogKind.Movie
+            });
+        }
+
+        /// <summary>
         /// Film completo
         /// </summary>
         /// <param name="key">ID TMDB del film</param>

@@ -68,12 +68,18 @@ namespace RemuxForge.Core.Configuration
 
             needsMerge = options.ExplicitTrackSelection != null || options.TargetLanguage.Count > 0;
             needsFilter = options.KeepSourceAudioLangs.Count > 0 || options.KeepSourceAudioCodec.Count > 0 || options.KeepSourceSubtitleLangs.Count > 0;
-            needsRemux = needsMerge || needsFilter || !string.IsNullOrEmpty(options.AudioFormat);
+            needsRemux = needsMerge || needsFilter || !string.IsNullOrEmpty(options.AudioFormat) || !string.IsNullOrEmpty(options.ExternalSubtitleFolder);
             needsEncode = !string.IsNullOrEmpty(options.EncodingProfileName);
 
-            if (requireSourceFolder && !needsMerge)
+            // Con i sottotitoli esterni il remux del solo Source non chiede lingue da importare
+            if (requireSourceFolder && !needsMerge && string.IsNullOrEmpty(options.ExternalSubtitleFolder))
             {
                 result.AddError(AppText.T("validation.targetLanguageRequired"), nameof(Options.TargetLanguage), "Tracks");
+            }
+
+            if (!string.IsNullOrEmpty(options.ExternalSubtitleFolder) && validateFolderExists && !Directory.Exists(options.ExternalSubtitleFolder))
+            {
+                result.AddError(AppText.F("validation.externalSubtitleFolderMissing", options.ExternalSubtitleFolder), nameof(Options.ExternalSubtitleFolder), "Files");
             }
 
             if (options.FrameSync && options.DeepAnalysis)
@@ -195,7 +201,7 @@ namespace RemuxForge.Core.Configuration
                 result.AddError(AppText.T("remuxConfiguration.selectionIncomplete"), nameof(Options.ExplicitTrackSelection), "Tracks");
                 return;
             }
-            if (!pairs.Any(pair => pair.HasLangTracks)) result.AddError(AppText.T("remuxConfiguration.noProcessablePairs"), nameof(Options.ExplicitTrackSelection), "Tracks");
+            if (!pairs.Any(pair => pair.IsProcessable)) result.AddError(AppText.T("remuxConfiguration.noProcessablePairs"), nameof(Options.ExplicitTrackSelection), "Tracks");
             if (pairs.Any(pair => pair.SourceAudioIds.Concat(pair.SourceSubIds).Concat(pair.LangAudioIds).Concat(pair.LangSubIds).Any(id => id < 0)))
                 result.AddError(AppText.T("remuxConfiguration.selectionInvalidIds"), nameof(Options.ExplicitTrackSelection), "Tracks");
             try

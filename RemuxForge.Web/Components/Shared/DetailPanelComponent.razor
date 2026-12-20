@@ -79,6 +79,16 @@
                         {
                             @TrackGroup(AppText.T("web.detail.importTracks"), _builder.FormatImportedAudioTrackList(Record.ImportedAudioTracks, Record.AudioProcessingPreview, Options), Utils.FormatTrackList(Record.ImportedSubTracks))
                         }
+                        @if (Record.ExternalSubtitles.Count > 0)
+                        {
+                            <div class="detail-card">
+                                <div class="detail-card-title">@AppText.T("web.detail.externalSubtitles")</div>
+                                @foreach (ExternalSubtitle external in Record.ExternalSubtitles)
+                                {
+                                    @PropertyRow(external.Language, System.IO.Path.GetFileName(external.FilePath) + " · " + AppText.T("web.remux.externalSubtitleTimeBase." + external.TimeBase))
+                                }
+                            </div>
+                        }
                         @if (hasFinalTrackPlan)
                         {
                             @TrackGroup(AppText.T("web.detail.finalResult"), _builder.FormatResultAudioTrackList(Record, Options, filterAudio), Utils.FormatResultTrackList(Record.SourceSubTracks, Record.KeptSourceSubIds, Record.ImportedSubTracks, "", filterSub))
@@ -395,9 +405,11 @@
         // Con un'operazione in corso gli episodi ancora in coda non sono modificabili: la coda di AnalyzeAll e'
         // fotografata all'avvio e i record che deve ancora processare vengono mutati in place, cancellando la mappa manuale
         if (this.IsBusy)
-            return this.Record.Status == FileStatus.Analyzed || this.Record.Status == FileStatus.Error;
+            return this.Record.Status == FileStatus.Analyzed || this.Record.Status == FileStatus.Error || this.Record.Status == FileStatus.MuxError;
 
-        return this.Record.Status == FileStatus.Pending || this.Record.Status == FileStatus.Analyzed || this.Record.Status == FileStatus.Error;
+        // Un episodio completato si corregge e si rielabora solo con la cartella di destinazione
+        return this.Record.Status == FileStatus.Pending || this.Record.Status == FileStatus.Analyzed || this.Record.Status == FileStatus.Error ||
+            this.Record.Status == FileStatus.MuxError || (this.Record.Status == FileStatus.Done && this.Options != null && !this.Options.Overwrite);
     }
 
     /// <summary>

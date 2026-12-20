@@ -1,7 +1,10 @@
 using RemuxForge.Core.Audio;
 using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
+using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 
 namespace RemuxForge.Core.Models
 {
@@ -58,6 +61,7 @@ namespace RemuxForge.Core.Models
             this.Status = FileStatus.Pending;
             this.ManualAudioDelayMs = 0;
             this.ManualSubDelayMs = 0;
+            this.ExternalSubtitles = new List<ExternalSubtitle>();
             this.AnalysisLog = new List<string>();
             this.ErrorMessage = "";
             this.SourceFilePath = "";
@@ -165,22 +169,66 @@ namespace RemuxForge.Core.Models
         }
 
         /// <summary>
+        /// Mette il record in errore con un messaggio da una risorsa di testo e lo scrive nel log
+        /// </summary>
+        /// <param name="section">Sezione del log</param>
+        /// <param name="key">Risorsa di testo</param>
+        /// <param name="args">Argomenti della risorsa</param>
+        public void FailWith(LogSection section, string key, params object[] args)
+        {
+            this.Fail(section, AppText.F(key, args));
+            this.SetErrorKey(key, args);
+        }
+
+        /// <summary>
+        /// Scrive il messaggio di errore da una risorsa di testo, tenendo la risorsa
+        /// </summary>
+        /// <param name="key">Risorsa di testo</param>
+        /// <param name="args">Argomenti della risorsa</param>
+        public void SetError(string key, params object[] args)
+        {
+            // Le risorse condivise con il log possono avere il rientro della riga: nel record il messaggio non lo porta
+            this.ErrorMessage = AppText.F(key, args).Trim();
+            this.SetErrorKey(key, args);
+        }
+
+        /// <summary>
+        /// Copia il messaggio di errore di un altro record con la sua risorsa
+        /// </summary>
+        /// <param name="source">Record da cui copiare</param>
+        public void CopyErrorFrom(FileProcessingRecord source)
+        {
+            this.ErrorMessage = source.ErrorMessage;
+            this.ErrorKey = source.ErrorKey;
+            this.ErrorArgs = new List<string>(source.ErrorArgs);
+        }
+
+        /// <summary>
         /// Mette il record in errore per il piano audio dell'anteprima; l'errore è dell'anteprima solo se il record era analizzato,
         /// o se l'aveva già messo lei: un record con l'analisi fallita resta un errore dell'analisi
         /// </summary>
         /// <param name="message">Messaggio localizzato</param>
         public void FailPreview(string message)
         {
-            this.ErrorFromPreview = this.ErrorFromPreview || this.Status == FileStatus.Analyzed;
+            this.ErrorFromPreview = this.ErrorFromPreview || this.Status == FileStatus.Analyzed || this.Status == FileStatus.MuxError;
+            // Un errore di mux resta tale: l'analisi è valida e il nuovo mux ripeterà lo stesso controllo
+            if (this.Status == FileStatus.MuxError)
+            {
+                ConsoleHelper.Write(LogSection.Merge, LogLevel.Error, "  " + message);
+                this.ErrorMessage = message;
+                return;
+            }
             this.Fail(LogSection.Merge, message);
         }
 
         /// <summary>
-        /// Anteprima riuscita: azzera il messaggio e riporta ad Analyzed il record che aveva messo in errore l'anteprima
+        /// Anteprima riuscita: azzera il messaggio e riporta ad Analyzed il record che aveva messo in errore l'anteprima;
+        /// il motivo di un errore di mux resta finché il mux non riesce
         /// </summary>
         public void ClearPreviewError()
         {
-            this.ErrorMessage = "";
+            if (this.Status != FileStatus.MuxError || this.ErrorFromPreview)
+                this.ErrorMessage = "";
             if (this.ErrorFromPreview && this.Status == FileStatus.Error)
                 this.Status = FileStatus.Analyzed;
             this.ErrorFromPreview = false;
@@ -188,15 +236,64 @@ namespace RemuxForge.Core.Models
 
         /// <summary>
         /// Riporta ad Analyzed un'elaborazione interrotta, che si rilancia senza rianalizzare. Resta com'è il record saltato o
-        /// con il remux già riuscito: con la sovrascrittura il sorgente è già stato sostituito e un nuovo remux lo rielaborerebbe
+        /// con il remux già riuscito: il risultato prende il nome finale solo a elaborazione conclusa
         /// </summary>
         public void RestoreAfterCancelledProcessing()
         {
-            if (this.Success || this.Status == FileStatus.Skipped)
+            if (this.Status == FileStatus.Done || this.Status == FileStatus.Skipped)
                 return;
 
             this.Status = FileStatus.Analyzed;
+            this.Success = false;
             this.ErrorMessage = "";
+        }
+
+        /// <summary>
+        /// Chiude un'elaborazione fallita dopo l'ingresso in Processing: offset, stretch, EditMap e ritardi restano, e il mux si
+        /// ripete senza rianalizzare
+        /// </summary>
+        public void FailProcessing()
+        {
+            if (this.Status == FileStatus.Done || this.Status == FileStatus.Skipped)
+                return;
+
+            if (string.IsNullOrEmpty(this.ErrorMessage))
+                this.SetError("remux.pipeline.processingFailed");
+            this.Status = FileStatus.MuxError;
+            this.Success = false;
+        }
+
+        /// <summary>
+        /// Riporta ad Analyzed un record analizzato, elaborato o con il mux fallito, per un nuovo mux: restano offset, stretch, EditMap,
+        /// risultati d'analisi e ritardi manuali, si azzerano solo gli esiti del mux
+        /// </summary>
+        public void ReopenForRemux()
+        {
+            this.Status = FileStatus.Analyzed;
+            this.Success = false;
+            this.ErrorMessage = "";
+            this.ErrorFromPreview = false;
+            this.ResultSize = 0;
+            this.MergeTimeMs = 0;
+            this.EncodingProfileName = "";
+            this.EncodingTimeMs = 0;
+            this.EncodedSize = 0;
+            this.EncodingCommand = "";
+        }
+
+        #endregion
+
+        #region Metodi privati
+
+        /// <summary>
+        /// Tiene la risorsa del messaggio di errore appena scritto
+        /// </summary>
+        /// <param name="key">Risorsa di testo</param>
+        /// <param name="args">Argomenti della risorsa</param>
+        private void SetErrorKey(string key, object[] args)
+        {
+            this.ErrorKey = key;
+            this.ErrorArgs = args.Select(arg => Convert.ToString(arg, CultureInfo.InvariantCulture) ?? "").ToList();
         }
 
         #endregion
@@ -227,7 +324,7 @@ namespace RemuxForge.Core.Models
         public void ApplyTrackSelection(RemuxPairTrackSelection selection)
         {
             this.ExplicitTrackSelection = selection?.Clone();
-            this.ApplySelectionSkip(selection != null && !selection.HasLangTracks);
+            this.ApplySelectionSkip(selection != null && !selection.IsProcessable);
         }
 
         /// <summary>Eligibility risolta dal Core, valida anche per regole opt-in; preserva gli skip manuali.</summary>
@@ -236,7 +333,8 @@ namespace RemuxForge.Core.Models
             bool wasSelectionSkip = this.SkippedByTrackSelection;
             // Un record saltato per altri motivi non diventa uno skip derivato e non viene riattivato.
             if (this.Status == FileStatus.Skipped && !wasSelectionSkip) return;
-            this.SkippedByTrackSelection = noLangTracks;
+            // Un sottotitolo esterno basta a rendere la coppia elaborabile
+            this.SkippedByTrackSelection = noLangTracks && this.ExternalSubtitles.Count == 0;
             if (this.SkippedByTrackSelection && (this.Status != FileStatus.Skipped || wasSelectionSkip))
             {
                 this.ResetDerivedState();
@@ -404,14 +502,40 @@ namespace RemuxForge.Core.Models
         public int ManualSubDelayMs { get; set; }
 
         /// <summary>
+        /// Sottotitoli esterni abbinati all'episodio: ingresso del mux come i ritardi manuali, l'analisi non li azzera
+        /// </summary>
+        public List<ExternalSubtitle> ExternalSubtitles { get; set; }
+
+        /// <summary>
         /// Log catturato durante l'analisi del file
         /// </summary>
         public List<string> AnalysisLog { get; set; }
 
         /// <summary>
-        /// Messaggio di errore se l'elaborazione è fallita
+        /// Messaggio di errore se l'elaborazione è fallita; scriverlo toglie la risorsa da cui veniva
         /// </summary>
-        public string ErrorMessage { get; set; }
+        private string _errorMessage;
+        public string ErrorMessage
+        {
+            get { return this._errorMessage; }
+            set
+            {
+                this._errorMessage = value;
+                this.ErrorKey = "";
+                this.ErrorArgs = new List<string>();
+            }
+        }
+
+        /// <summary>
+        /// Risorsa di testo del messaggio di errore, vuota per un messaggio di uno strumento o di un'eccezione: chi mostra l'errore più
+        /// tardi la traduce nella lingua del momento
+        /// </summary>
+        public string ErrorKey { get; private set; } = "";
+
+        /// <summary>
+        /// Argomenti della risorsa del messaggio di errore
+        /// </summary>
+        public List<string> ErrorArgs { get; private set; } = new List<string>();
 
         /// <summary>
         /// Indica che l'errore corrente l'ha messo l'anteprima del comando su un record analizzato

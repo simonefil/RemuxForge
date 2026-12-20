@@ -100,6 +100,10 @@ namespace RemuxForge.Core.Metadata
             if (!document.RootElement.TryGetProperty("media", out mediaElement))
                 return result;
 
+            // MediaInfo risponde con media nullo quando non riesce ad aprire il file
+            if (mediaElement.ValueKind != JsonValueKind.Object)
+                throw new InvalidOperationException(AppText.T("metadata.reader.unreadable"));
+
             if (!mediaElement.TryGetProperty("track", out tracksElement) || tracksElement.ValueKind != JsonValueKind.Array)
                 return result;
 

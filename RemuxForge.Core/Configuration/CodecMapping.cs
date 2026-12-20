@@ -250,36 +250,6 @@ namespace RemuxForge.Core.Configuration
         }
 
         /// <summary>
-        /// Verifica se il processing audio generico deve produrre un nuovo file
-        /// </summary>
-        /// <param name="track">Traccia da verificare</param>
-        /// <param name="options">Opzioni audio correnti</param>
-        /// <returns>True se serve renderizzare la traccia</returns>
-        public static bool RequiresGenericAudioRender(TrackInfo track, Options options)
-        {
-            bool result = false;
-            bool downsampleRequired;
-
-            if (track == null || options == null || string.IsNullOrEmpty(options.AudioFormat))
-            {
-                return result;
-            }
-
-            downsampleRequired = options.AudioDownsample24To16 && (track.BitsPerSample <= 0 || track.BitsPerSample > 16);
-
-            if (options.AudioPeakNormalize || options.AudioFixedGain || downsampleRequired)
-            {
-                result = true;
-            }
-            else if (!IsTargetAudioFormat(track, options.AudioFormat))
-            {
-                result = true;
-            }
-
-            return result;
-        }
-
-        /// <summary>
         /// Verifica se la traccia è già nel formato audio target
         /// </summary>
         /// <param name="track">Traccia da verificare</param>

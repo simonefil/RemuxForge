@@ -87,7 +87,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         }
 
         /// <summary>
-        /// Prepara la richiesta da mandare: chiave di cache dal progetto, dal file, dal modello e dal tipo di chiamata, e solo i
+        /// Prepara la richiesta da mandare: chiave di cache dal lavoro, dal file, dal modello e dal tipo di chiamata, e solo i
         /// parametri facoltativi delle capacità accese
         /// </summary>
         /// <param name="request">Chiamata della traduzione</param>
@@ -101,7 +101,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
             prepared.Instructions = source.Instructions;
             prepared.Input = source.Input;
             prepared.ToolChoice = source.ToolChoice;
-            prepared.SessionId = TranslationSessionKey.Create(request.ProjectId, request.FileId, source.Model, request.Kind.GetSessionKind());
+            prepared.SessionId = TranslationSessionKey.Create(request.TaskId, request.FileId, source.Model, request.Kind.GetSessionKind());
             prepared.PromptCacheKey = this.PromptCacheKey ? prepared.SessionId : "";
             prepared.ReasoningEffort = this.Reasoning ? source.ReasoningEffort : "";
 

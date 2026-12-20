@@ -4,6 +4,7 @@ using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media;
 using RemuxForge.Core.Media.Mkv;
 using RemuxForge.Core.Models;
+using RemuxForge.Core.Toolbox.Common;
 using RemuxForge.Core.Transcoding;
 using System;
 using System.Collections.Generic;
@@ -20,40 +21,32 @@ namespace RemuxForge.Core.Pipeline
         #region Metodi pubblici
 
         /// <summary>
-        /// Prepara path temporaneo e finale per l'output
+        /// Dà al temporaneo il nome finale, sostituendo il file che c'è già (il sorgente con Sovrascrivi, o il risultato di un mux
+        /// precedente), e registra la dimensione del risultato
         /// </summary>
-        /// <param name="sourceFilePath">Path file sorgente</param>
+        /// <param name="record">Record elaborato</param>
+        /// <param name="output">Uscita scritta dal mux o dall'encoding</param>
+        /// <param name="finalOutput">Path finale</param>
         /// <param name="options">Opzioni operative</param>
-        /// <param name="tempOutput">Path temporaneo risultante</param>
-        /// <param name="finalOutput">Path finale risultante</param>
-        public void PrepareOutputPaths(string sourceFilePath, Options options, out string tempOutput, out string finalOutput)
+        public void PublishOutput(FileProcessingRecord record, StagedOutputFile output, string finalOutput, Options options)
         {
-            string sourceDir;
-            string destDir;
-
-            finalOutput = this.ComputeFinalOutputPath(sourceFilePath, options);
-            if (options.Overwrite)
+            if (File.Exists(finalOutput))
             {
-                sourceDir = Path.GetDirectoryName(sourceFilePath);
-                if (string.IsNullOrEmpty(sourceDir))
-                {
-                    sourceDir = Directory.GetCurrentDirectory();
-                }
-                tempOutput = Path.Combine(sourceDir, Path.GetFileNameWithoutExtension(sourceFilePath) + "_TEMP.mkv");
+                // Un .mkv già presente con il nome di destinazione viene sostituito anche se non è il sorgente (D04)
+                foreach (string leftover in output.CommitReplacing(finalOutput))
+                    ConsoleHelper.Write(LogSection.Merge, LogLevel.Warning, "  " + leftover);
             }
             else
             {
-                tempOutput = finalOutput;
-                destDir = Path.GetDirectoryName(finalOutput);
-                if (string.IsNullOrEmpty(destDir))
-                {
-                    destDir = Directory.GetCurrentDirectory();
-                }
-                if (!Directory.Exists(destDir))
-                {
-                    Directory.CreateDirectory(destDir);
-                }
+                output.Commit();
             }
+
+            if (options.Overwrite)
+            {
+                ConsoleHelper.Write(LogSection.Merge, LogLevel.Success, PathIdentity.IsSame(finalOutput, record.SourceFilePath) ?
+                    AppText.T("remux.pipeline.originalReplaced") : AppText.F("remux.pipeline.writtenBesideOriginal", Path.GetFileName(finalOutput)));
+            }
+            record.ResultSize = new FileInfo(finalOutput).Length;
         }
 
         /// <summary>
@@ -85,20 +78,17 @@ namespace RemuxForge.Core.Pipeline
         }
 
         /// <summary>
-        /// Esegue mkvmerge e aggiorna il record con esito e tempi
+        /// Esegue mkvmerge e aggiorna il record con esito e tempi; il file scritto resta nel temporaneo
         /// </summary>
         /// <param name="record">Record in elaborazione</param>
         /// <param name="mergeArgs">Argomenti mkvmerge</param>
-        /// <param name="tempOutput">Path temporaneo</param>
-        /// <param name="finalOutput">Path finale</param>
         /// <param name="options">Opzioni operative</param>
         /// <param name="mkvService">Servizio mkvmerge</param>
-        public void RunMergeAndRecord(FileProcessingRecord record, List<string> mergeArgs, string tempOutput, string finalOutput, Options options, MkvToolsService mkvService)
+        public void RunMergeAndRecord(FileProcessingRecord record, List<string> mergeArgs, Options options, MkvToolsService mkvService)
         {
             Stopwatch mergeStopwatch;
             string mergeOutput;
             int exitCode;
-            FileInfo resultFileInfo;
             if (options.DryRun)
             {
                 ConsoleHelper.Write(LogSection.Merge, LogLevel.Phase, "  [DRY-RUN] " + mkvService.FormatMergeCommand(mergeArgs));
@@ -122,22 +112,6 @@ namespace RemuxForge.Core.Pipeline
                 {
                     ConsoleHelper.Write(LogSection.Merge, LogLevel.Success, AppText.F("remux.pipeline.mergeCompleted", Utils.FormatDuration(record.MergeTimeMs)));
                     ConsoleHelper.Progress(LogSection.Merge, 100, AppText.T("remux.pipeline.progressMergeCompleted"));
-
-                    if (options.Overwrite)
-                    {
-                        // Un .mkv già presente con il nome di destinazione viene sostituito anche se non è il sorgente (D04)
-                        File.Delete(finalOutput);
-                        File.Move(tempOutput, finalOutput);
-                        ConsoleHelper.Write(LogSection.Merge, LogLevel.Success, PathIdentity.IsSame(finalOutput, record.SourceFilePath) ?
-                            AppText.T("remux.pipeline.originalReplaced") : AppText.F("remux.pipeline.writtenBesideOriginal", Path.GetFileName(finalOutput)));
-                    }
-
-                    if (File.Exists(finalOutput))
-                    {
-                        resultFileInfo = new FileInfo(finalOutput);
-                        record.ResultSize = resultFileInfo.Length;
-                    }
-
                     record.Success = true;
                     record.Status = FileStatus.Done;
                 }
@@ -149,9 +123,7 @@ namespace RemuxForge.Core.Pipeline
                         ConsoleHelper.Write(LogSection.Merge, LogLevel.Error, "  Output: " + mergeOutput);
                     }
 
-                    FileHelper.DeleteTempFile(tempOutput);
-
-                    record.ErrorMessage = AppText.F("remux.pipeline.mergeFailed", exitCode);
+                    record.SetError("remux.pipeline.mergeFailed", exitCode);
                     record.Status = FileStatus.Error;
                 }
             }
@@ -217,7 +189,7 @@ namespace RemuxForge.Core.Pipeline
             else
             {
                 ConsoleHelper.Write(LogSection.Encode, LogLevel.Error, AppText.T("remux.pipeline.encodingFailedLog"));
-                record.ErrorMessage = AppText.F("remux.pipeline.encodingFailed", profile.Name);
+                record.SetError("remux.pipeline.encodingFailed", profile.Name);
                 record.Status = FileStatus.Error;
             }
         }

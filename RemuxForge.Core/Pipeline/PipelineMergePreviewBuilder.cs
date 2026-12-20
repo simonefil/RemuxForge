@@ -53,13 +53,13 @@ namespace RemuxForge.Core.Pipeline
         public void Build(FileProcessingRecord record, Options options, MkvToolsService mkvService, Func<string, MkvFileInfo> fileInfoProvider, bool needsMerge, bool needsRemux, string[] codecPatterns, string[] sourceAudioCodecPatterns, string ffmpegPath)
         {
             record.MergeCommand = "";
-            if (record.ExplicitTrackSelection != null && !record.ExplicitTrackSelection.HasLangTracks)
+            if (record.ExplicitTrackSelection != null && !record.ExplicitTrackSelection.HasLangTracks && record.ExternalSubtitles.Count == 0)
             {
                 record.ApplyTrackSelection(record.ExplicitTrackSelection);
                 return;
             }
             // Anche un record fallito deve avere tracce e piano audio: l'editor EditMap serve proprio a sistemarlo a mano
-            if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error)
+            if (record.Status != FileStatus.Analyzed && record.Status != FileStatus.Error && record.Status != FileStatus.MuxError)
                 return;
             int effectiveAudioDelay = record.SyncOffsetMs + options.AudioDelay + record.ManualAudioDelayMs;
             int effectiveSubDelay = record.SyncOffsetMs + options.SubtitleDelay + record.ManualSubDelayMs;
@@ -102,7 +102,7 @@ namespace RemuxForge.Core.Pipeline
                 filterSourceAudio = resolved.FilterSourceAudio;
                 filterSourceSubs = resolved.FilterSourceSubs;
 
-                hasWork = needsMerge ? (audioTracks.Count > 0 || subtitleTracks.Count > 0) : needsRemux;
+                hasWork = needsMerge ? (audioTracks.Count > 0 || subtitleTracks.Count > 0 || record.ExternalSubtitles.Count > 0) : needsRemux;
                 if (needsMerge && langTracks != null && !hasWork && options.SkipPairsWithoutSelectedLangTracks)
                 {
                     record.ApplySelectionSkip(true);
@@ -161,6 +161,15 @@ namespace RemuxForge.Core.Pipeline
                         mergeReq.ReplaceSourceChapters = true;
                         mergeReq.ChaptersFile = "<lang-chapters.xml>";
                     }
+                    // Gli esterni da riscrivere entrano come segnaposto, come i sottotitoli Lang della EditMap
+                    for (int externalIndex = 0; externalIndex < record.ExternalSubtitles.Count; externalIndex++)
+                    {
+                        ExternalSubtitle external = record.ExternalSubtitles[externalIndex];
+                        TrackInfo externalTrack = external.ToTrack(-(externalIndex + 1));
+                        mergeReq.ExternalSubtitles.Add(external.FollowsLang && ((record.DeepAnalysisApplied && record.DeepAnalysisMap != null && record.DeepAnalysisMap.Operations.Count > 0) || options.SubtitleCanvasRewrite)
+                            ? new MergeExternalSubtitle("<processed-subtitle:external-" + (externalIndex + 1) + ">", externalTrack, true, "")
+                            : new MergeExternalSubtitle(external.FilePath, externalTrack, external.FollowsLang, external.CommandCharset()));
+                    }
                     mergeArgs = mkvService.BuildMergeArguments(mergeReq);
 
                     record.MergeCommand = mkvService.FormatMergeCommand(mergeArgs);
@@ -209,7 +218,7 @@ namespace RemuxForge.Core.Pipeline
                 return true;
             }
 
-            request = this._audioRequestBuilder.Build(record, PipelineRecordMedia.Originals(record), options, sourceInfo, langInfo, sourceTracks, sourceAudioIds, audioTracks, needsMerge, filterSourceAudio, effectiveAudioDelay);
+            request = this._audioRequestBuilder.Build(record, PipelineRecordMedia.Originals(record), options, AudioConversion.FromOptions(options), sourceInfo, langInfo, sourceTracks, sourceAudioIds, audioTracks, needsMerge, filterSourceAudio, effectiveAudioDelay);
             if (request.SourceTracksToProcess.Count == 0 && request.LangTracksToProcess.Count == 0)
             {
                 record.AudioProcessingPreview = null;
@@ -231,7 +240,7 @@ namespace RemuxForge.Core.Pipeline
                 }
             }
             record.ClearPreviewError();
-            AudioProcessingDryRunHelper.AddPlaceholders(plan, options, convertedSourceTracks, convertedLangTracks, processedSourceAudioInfo, processedLangAudioInfo, audioDelayBypassedLangIds);
+            AudioProcessingDryRunHelper.AddPlaceholders(plan, convertedSourceTracks, convertedLangTracks, processedSourceAudioInfo, processedLangAudioInfo, audioDelayBypassedLangIds);
 
             this.EnsureSourceAudioIdsForProcessedTracks(sourceTracks, sourceAudioIds, convertedSourceTracks, filterSourceAudio);
 

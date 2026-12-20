@@ -180,6 +180,11 @@ namespace RemuxForge.Core.Audio
         public bool GenericProcessing { get; set; }
 
         /// <summary>
+        /// Conversione della traccia
+        /// </summary>
+        public AudioConversion Conversion { get; set; }
+
+        /// <summary>
         /// True se il processing generico richiede un render
         /// </summary>
         public bool GenericRenderRequired { get; set; }

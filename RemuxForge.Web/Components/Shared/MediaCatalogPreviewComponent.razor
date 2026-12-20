@@ -1,0 +1,109 @@
+@using RemuxForge.Core.MediaCatalog
+
+@* Anteprima di quello che il catalogo scrive in un file, con il modello del titolo del segmento *@
+<div class="form-stack">
+    <div class="form-row">
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.titleTemplate", PlainLabels)" Component="@Context.FieldName("CatalogMatchTemplate")" />
+        <RadzenTextBox Name="@Context.FieldName("CatalogMatchTemplate")" Value="@Context.TitleTemplate" ValueChanged="@((string value) => Context.SetTitleTemplate(value))" Immediate="true" Disabled="@Context.Disabled" />
+    </div>
+    <div class="form-row">
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.fileLabel", PlainLabels)" Component="@Context.FieldName("CatalogMatchPreviewFile")" />
+        <RadzenDropDown TValue="string" Name="@Context.FieldName("CatalogMatchPreviewFile")" Data="@_files" @bind-Value="_previewFile">
+            <Template Context="file">@System.IO.Path.GetFileName((string)file)</Template>
+            <ValueTemplate Context="file">@System.IO.Path.GetFileName((string)file)</ValueTemplate>
+        </RadzenDropDown>
+    </div>
+</div>
+<RadzenTable GridLines="DataGridGridLines.Horizontal" class="metadata-preview-table catalog-match-preview">
+    <RadzenTableHeader>
+        <RadzenTableHeaderRow>
+            <RadzenTableHeaderCell class="catalog-match-preview-field">@AppText.T("web.mediaCatalogMatch.field")</RadzenTableHeaderCell>
+            <RadzenTableHeaderCell class="catalog-match-preview-level">@AppText.T("web.mediaCatalogMatch.level")</RadzenTableHeaderCell>
+            <RadzenTableHeaderCell>@AppText.T("web.mediaCatalogMatch.before")</RadzenTableHeaderCell>
+            <RadzenTableHeaderCell>@AppText.T("web.mediaCatalogMatch.after")</RadzenTableHeaderCell>
+        </RadzenTableHeaderRow>
+    </RadzenTableHeader>
+    <RadzenTableBody>
+        @foreach (MkvMetadataChange change in MediaCatalogChangeBuilder.BuildFileChanges(_match, Context.CatalogRecords, _previewFile, Context.TitleTemplate, MediaCatalogChangeBuilder.GetCoverUrl(_match, _previewFile)))
+        {
+            <RadzenTableRow>
+                <RadzenTableCell class="catalog-match-preview-field"><CellText Text="@GetFieldLabel(change)" /></RadzenTableCell>
+                <RadzenTableCell class="catalog-match-preview-level">@(change.OperationType == MkvMetadataOperationType.SetTagField ? MetadataPresetUiHelper.GetTagTargetLevelLabel(change.TagTargetTypeValue) : "")</RadzenTableCell>
+                <RadzenTableCell class="metadata-preview-before"><CellText Text="@change.BeforeValue" /></RadzenTableCell>
+                <RadzenTableCell class="metadata-preview-after"><CellText Text="@(change.OperationType == MkvMetadataOperationType.SetAttachment ? change.AfterValue + " · " + change.AttachmentSourcePath : change.AfterValue)" /></RadzenTableCell>
+            </RadzenTableRow>
+        }
+    </RadzenTableBody>
+</RadzenTable>
+
+@code {
+    #region Parametri
+
+    /// <summary>
+    /// Contesto del pannello
+    /// </summary>
+    [Parameter] public PanelContext Context { get; set; }
+
+    /// <summary>
+    /// True nelle pagine che mettono le etichette in una colonna: le etichette perdono i due punti
+    /// </summary>
+    [CascadingParameter(Name = FormLabels.PLAIN)] public bool PlainLabels { get; set; }
+
+    #endregion
+
+    #region Variabili di classe
+
+    /// <summary>
+    /// Abbinamento con i percorsi, letto a ogni disegno
+    /// </summary>
+    private MediaCatalogMatch _match;
+
+    /// <summary>
+    /// File su cui il catalogo scrive
+    /// </summary>
+    private List<string> _files = new List<string>();
+
+    /// <summary>
+    /// File mostrato nell'anteprima: il primo finché non se ne sceglie un altro
+    /// </summary>
+    private string _previewFile = "";
+
+    #endregion
+
+    #region Metodi protetti
+
+    /// <summary>
+    /// Rilegge abbinamento e file; il file dell'anteprima resta quello scelto finché c'è
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        this._match = this.Context.CatalogMatch;
+        this._files = MediaCatalogChangeBuilder.GetWrittenFiles(this._match);
+        if (!this._files.Contains(this._previewFile))
+            this._previewFile = this._files.Count > 0 ? this._files[0] : "";
+    }
+
+    #endregion
+
+    #region Metodi privati
+
+    /// <summary>
+    /// Nome del dato modificato nell'anteprima
+    /// </summary>
+    /// <param name="change">Modifica</param>
+    /// <returns>Nome</returns>
+    private static string GetFieldLabel(MkvMetadataChange change)
+    {
+        MetadataFieldDefinition field;
+
+        if (change.OperationType == MkvMetadataOperationType.SetAttachment)
+            return MetadataPresetUiHelper.GetOperationTypeLabel(change.OperationType);
+
+        if (change.OperationType == MkvMetadataOperationType.SetField && MetadataFieldRegistry.TryGet(change.FieldKey, out field))
+            return field.Label;
+
+        return change.FieldKey;
+    }
+
+    #endregion
+}

@@ -1,5 +1,6 @@
 @page "/"
 @inject MergeOrchestrator Orchestrator
+@inject ProjectOrchestrator ProjectOrchestrator
 @inject SplitOrchestrator SplitOrchestrator
 @inject MetadataOrchestrator MetadataOrchestrator
 @inject RemuxForge.Core.Ai.AiCredentialService AiCredentialService
@@ -14,12 +15,13 @@
                               Record="@_splitEditorRecord"
                               OnClose="CloseSplitEditor" />
 }
-else if (_showEditMapEditor && _editMapRecord != null)
+else if (_editMapRequest != null)
 {
-    <EditMapEditorPageComponent RecordIndex="@_editMapRecordIndex"
-                                 Record="@_editMapRecord"
-                                 CurrentOptions="@Orchestrator.CurrentOptions"
-                                 VerificationOnly="@(Orchestrator.CurrentOptions != null && Orchestrator.CurrentOptions.FrameSync && !Orchestrator.CurrentOptions.DeepAnalysis)"
+    <EditMapEditorPageComponent Host="@_editMapRequest.Host"
+                                 RecordIndex="@_editMapRequest.RecordIndex"
+                                 Record="@_editMapRequest.Record"
+                                 CurrentOptions="@_editMapRequest.Options"
+                                 VerificationOnly="@_editMapRequest.VerificationOnly"
                                  OnClose="CloseEditMapEditor"
                                  OnApply="ApplyEditMap" />
 }
@@ -37,6 +39,7 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
         }
         else
         {
+            string pageDetail = (_toolPageHost?.Instance as ToolboxPageBase)?.DetailTitle ?? "";
             <div class="rf-app-title">
                 <RadzenBreadCrumb class="rf-app-breadcrumb" AriaLabel="@AppText.T("web.toolbox.home.breadcrumb")">
                     <RadzenBreadCrumbItem>
@@ -45,9 +48,21 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
                             <span class="rf-brand-name">RemuxForge</span>
                         </a>
                     </RadzenBreadCrumbItem>
-                    <RadzenBreadCrumbItem>
-                        <span class="rf-app-title-mode" aria-current="page">@AppText.T(currentCard.TitleKey)</span>
-                    </RadzenBreadCrumbItem>
+                    @if (pageDetail.Length > 0)
+                    {
+                        <RadzenBreadCrumbItem>
+                            <a href="" class="rz-link" @onclick="CloseToolPageDetail" @onclick:preventDefault>@AppText.T(currentCard.TitleKey)</a>
+                        </RadzenBreadCrumbItem>
+                        <RadzenBreadCrumbItem>
+                            <span class="rf-app-title-mode" aria-current="page">@pageDetail</span>
+                        </RadzenBreadCrumbItem>
+                    }
+                    else
+                    {
+                        <RadzenBreadCrumbItem>
+                            <span class="rf-app-title-mode" aria-current="page">@AppText.T(currentCard.TitleKey)</span>
+                        </RadzenBreadCrumbItem>
+                    }
                 </RadzenBreadCrumb>
                 <span class="rf-app-title-description" title="@AppText.T(currentCard.DescriptionKey)">@AppText.T(currentCard.DescriptionKey)</span>
             </div>
@@ -81,9 +96,11 @@ ToolboxCard currentCard = ToolboxCatalog.Find(_currentCardId);
                 @* Area Pannelli *@
                 @if (currentCard.PageType != null)
                 {
-                    <DynamicComponent @ref="_toolPageHost"
+                    @* A card's page is a new instance: from one card page to another the host is created again and the reference follows it *@
+                    <DynamicComponent @key="currentCard.Id"
+                                      @ref="_toolPageHost"
                                       Type="@currentCard.PageType"
-                                      Parameters="@(new Dictionary<string, object> { { nameof(ToolboxPageBase.JsModule), _jsModule }, { nameof(ToolboxPageBase.OnStateChanged), EventCallback.Factory.Create(this, () => { }) } })" />
+                                      Parameters="@ToolPageParameters(currentCard)" />
                 }
                 else if (_currentCardId == RemuxForge.Core.Models.Options.MODE_METADATA)
                 {

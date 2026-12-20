@@ -5,11 +5,14 @@ using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.MediaCatalog;
 using RemuxForge.Core.Media;
+using RemuxForge.Core.Toolbox.Projects;
 using RemuxForge.Core.Toolbox.SubtitleTranslation;
 using RemuxForge.Core.Tools;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
@@ -167,11 +170,13 @@ namespace RemuxForge.Web
             builder.Services.AddSingleton(new AudioEnvelopeExtractor(ffmpegPath, ffprobePath));
             builder.Services.AddSingleton<StaticAssetVersionService>();
             builder.Services.AddSingleton<MergeOrchestrator>();
+            builder.Services.AddSingleton<IEditMapEditorHost>(provider => provider.GetRequiredService<MergeOrchestrator>());
             builder.Services.AddSingleton<SplitOrchestrator>();
             builder.Services.AddSingleton<MetadataOrchestrator>();
             builder.Services.AddSingleton<VideoToMkvOrchestrator>();
             builder.Services.AddSingleton<TrackExtractionOrchestrator>();
             builder.Services.AddSingleton<AddTracksOrchestrator>();
+            builder.Services.AddSingleton<RenameOrchestrator>();
             builder.Services.AddSingleton<ToolboxCatalog>();
             builder.Services.AddSingleton<UpdateCheckService>();
             builder.Services.AddSingleton(new AiCredentialService(AppSettingsService.Instance.ConfigFolder));
@@ -182,10 +187,14 @@ namespace RemuxForge.Web
             builder.Services.AddSingleton<MediaCatalogSourceProvider>();
             builder.Services.AddSingleton<MediaCatalogImageDownloader>();
             builder.Services.AddSingleton<TranslationModelProviderFactory>();
-            builder.Services.AddSingleton(new TranslationProjectStore(AppSettingsService.Instance.ConfigFolder));
+            builder.Services.AddSingleton(new TranslationTaskStore(AppSettingsService.Instance.ConfigFolder));
             builder.Services.AddSingleton(new TranslationJobStore(AppSettingsService.Instance.ConfigFolder));
             builder.Services.AddSingleton<SubtitleTranslationOrchestrator>();
+            builder.Services.AddSingleton(new ProjectStore(AppSettingsService.Instance.ConfigFolder));
+            builder.Services.AddSingleton<ProjectOrchestrator>();
+            builder.Services.AddSingleton<IEditMapEditorHost>(provider => provider.GetRequiredService<ProjectOrchestrator>());
             builder.Services.AddHostedService(provider => provider.GetRequiredService<UpdateCheckService>());
+            builder.Services.AddSingleton<CircuitHandler, MemoryReleaseScheduler>();
             builder.Services.AddRadzenComponents();
             builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
@@ -198,14 +207,33 @@ namespace RemuxForge.Web
 
             app.UseAntiforgery();
             app.UseStaticFiles();
-            app.MapGet("/api/edit-map-preview/{recordIndex:int}/{side}/{frameIndex:int}", (int recordIndex, string side, int frameIndex, int width, int height, int? count, Guid? sessionId, HttpContext context, MergeOrchestrator orchestrator, VideoFrameAccessService frameAccess) =>
+            // Le richieste di anteprime, audio e allegati contano come lavoro fino a risposta scritta: il payload diventa libero solo allora
+            app.Use(async (context, next) =>
             {
-                IMediaSourceResolver resolver = sessionId.HasValue ? orchestrator.ResolveEditorMedia(sessionId.Value, recordIndex) : orchestrator;
+                if (!context.Request.Path.StartsWithSegments("/api"))
+                {
+                    await next(context);
+                    return;
+                }
+
+                MemoryReleaseScheduler.EnterWork();
+                try
+                {
+                    await next(context);
+                }
+                finally
+                {
+                    MemoryReleaseScheduler.ExitWork();
+                }
+            });
+            app.MapGet("/api/edit-map-preview/{host}/{recordIndex:int}/{side}/{frameIndex:int}", (string host, int recordIndex, string side, int frameIndex, int width, int height, int? count, Guid? sessionId, HttpContext context, [FromServices] IEnumerable<IEditMapEditorHost> hosts, VideoFrameAccessService frameAccess) =>
+            {
+                IMediaSourceResolver resolver = MediaEndpoints.ResolveEditMapMedia(hosts, host, sessionId, recordIndex);
                 return resolver == null ? Task.FromResult<IResult>(Results.NotFound()) : MediaEndpoints.ServePreview(resolver, recordIndex, side, frameIndex, width, height, count, context, frameAccess);
             });
-            app.MapGet("/api/edit-map-audio/{recordIndex:int}/{side}", (int recordIndex, string side, int trackId, double durationMs, string mode, string quality, Guid? sessionId, HttpContext context, MergeOrchestrator orchestrator, AudioEnvelopeExtractor audioExtractor, VideoFrameAccessService frameAccess) =>
+            app.MapGet("/api/edit-map-audio/{host}/{recordIndex:int}/{side}", (string host, int recordIndex, string side, int trackId, double durationMs, string mode, string quality, Guid? sessionId, HttpContext context, [FromServices] IEnumerable<IEditMapEditorHost> hosts, AudioEnvelopeExtractor audioExtractor, VideoFrameAccessService frameAccess) =>
             {
-                IMediaSourceResolver resolver = sessionId.HasValue ? orchestrator.ResolveEditorMedia(sessionId.Value, recordIndex) : orchestrator;
+                IMediaSourceResolver resolver = MediaEndpoints.ResolveEditMapMedia(hosts, host, sessionId, recordIndex);
                 return resolver == null ? Task.FromResult<IResult>(Results.NotFound()) : MediaEndpoints.ServeAudioTimeline(resolver, recordIndex, side, trackId, durationMs, mode, quality, context, audioExtractor, frameAccess);
             });
             app.MapGet("/api/split-preview/{recordIndex:int}/{side}/{frameIndex:int}", (int recordIndex, string side, int frameIndex, int width, int height, int? count, Guid? sessionId, HttpContext context, SplitOrchestrator orchestrator, VideoFrameAccessService frameAccess) =>

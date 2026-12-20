@@ -19,32 +19,12 @@ namespace RemuxForge.Web.Components.Toolbox
         where TOrchestrator : ToolboxListOrchestratorBase<TRecord>
         where TRecord : ToolboxRecord
     {
-        #region Costanti
-
-        /// <summary>
-        /// Posizione dei toast delle pagine: in basso a destra, sopra il log, per non coprire uscita e risultati. Le parole lunghe
-        /// come i percorsi vanno a capo per restare nel toast
-        /// </summary>
-        private const string TOAST_STYLE = "position: fixed; inset-block-start: auto; inset-block-end: 9rem; inset-inline-end: 1rem; margin: 0; overflow-wrap: anywhere";
-
-        #endregion
-
         #region Servizi iniettati
 
         /// <summary>
         /// Orchestratore della card, singleton che sopravvive alla pagina
         /// </summary>
         [Inject] protected TOrchestrator Orchestrator { get; set; }
-
-        /// <summary>
-        /// Servizio dei dialog, per il browser dei file
-        /// </summary>
-        [Inject] protected DialogService DialogService { get; set; }
-
-        /// <summary>
-        /// Servizio dei toast
-        /// </summary>
-        [Inject] protected NotificationService NotificationService { get; set; }
 
         #endregion
 
@@ -97,24 +77,6 @@ namespace RemuxForge.Web.Components.Toolbox
 
             if (paths.Count > 0)
                 add(paths);
-        }
-
-        /// <summary>
-        /// Toast in basso a destra, sopra il log: un esito riuscito resta meno degli altri
-        /// </summary>
-        /// <param name="severity">Gravità</param>
-        /// <param name="summary">Titolo</param>
-        /// <param name="detail">Testo</param>
-        protected void Notify(NotificationSeverity severity, string summary, string detail)
-        {
-            this.NotificationService.Notify(new NotificationMessage
-            {
-                Severity = severity,
-                Summary = summary,
-                Detail = detail,
-                Duration = severity == NotificationSeverity.Success ? 6000 : 8000,
-                Style = TOAST_STYLE
-            });
         }
 
         #endregion

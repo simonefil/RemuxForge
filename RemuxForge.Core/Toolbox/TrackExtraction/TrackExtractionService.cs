@@ -25,11 +25,6 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
         #region Costanti
 
         /// <summary>
-        /// Lingua dei messaggi di mkvextract: fissa, perché gli avvisi si attribuiscono alla traccia che nominano
-        /// </summary>
-        private const string MKVEXTRACT_UI_LANGUAGE = "en_US";
-
-        /// <summary>
         /// Prefisso della posizione corrente in microsecondi nelle righe di -progress di ffmpeg
         /// </summary>
         private const string FFMPEG_PROGRESS_PREFIX = "out_time_us=";
@@ -42,6 +37,12 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
         #endregion
 
         #region Variabili statiche
+
+        /// <summary>
+        /// Lingua dei messaggi di mkvextract: fissa in inglese, perché gli avvisi si attribuiscono alla traccia che nominano.
+        /// mkvtoolnix riconosce l'inglese come "en" su Windows e come "en_US" sugli altri sistemi
+        /// </summary>
+        private static readonly string s_mkvExtractUiLanguage = OperatingSystem.IsWindows() ? "en" : "en_US";
 
         /// <summary>
         /// Contesto con cui ffmpeg apre le righe di log, ad esempio [out#0/ac3 @ 0x7f8a…]
@@ -353,7 +354,7 @@ namespace RemuxForge.Core.Toolbox.TrackExtraction
             if (source.IsMatroska)
             {
                 arguments.Add("--ui-language");
-                arguments.Add(MKVEXTRACT_UI_LANGUAGE);
+                arguments.Add(s_mkvExtractUiLanguage);
                 arguments.Add(source.Path);
                 arguments.Add("tracks");
                 for (int i = first; i < first + count; i++)

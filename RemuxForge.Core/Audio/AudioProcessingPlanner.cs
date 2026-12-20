@@ -188,6 +188,13 @@ namespace RemuxForge.Core.Audio
                 return result;
             }
 
+            result.Conversion = request.ConversionOf(track, isSource);
+            if (result.Conversion == null || string.IsNullOrEmpty(result.Conversion.Format))
+            {
+                result.ErrorMessage = AppText.T("remux.pipeline.audioFormatMissing");
+                return result;
+            }
+
             result.InitialTimelineOffsetMs = this.ResolveTrackTimelineOffsetMs(isSource ? request.SourceInfo : request.LangInfo, track) + (!isSource && request.LangEditMap != null ? request.LangEditMap.LanguageAudioOffsetMs : 0);
 
             if (CodecMapping.IsSpatialCodec(track))
@@ -262,13 +269,13 @@ namespace RemuxForge.Core.Audio
             }
             else if (genericProcessing)
             {
-                result.GenericRenderRequired = CodecMapping.RequiresGenericAudioRender(track, request.Options);
+                result.GenericRenderRequired = result.Conversion.RequiresRender(track);
                 result.RenderRequired = result.GenericRenderRequired;
             }
 
             if (genericProcessing)
             {
-                result.GenericRenderRequired = CodecMapping.RequiresGenericAudioRender(track, request.Options);
+                result.GenericRenderRequired = result.Conversion.RequiresRender(track);
                 result.RenderRequired = result.RenderRequired || result.GenericRenderRequired;
             }
 

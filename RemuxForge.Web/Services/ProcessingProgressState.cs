@@ -23,6 +23,7 @@ namespace RemuxForge.Web.Services
             this.GlobalPercent = 0;
             this.CurrentIndeterminate = false;
             this.GlobalIndeterminate = false;
+            this.IdleStatusKey = "";
         }
 
         #endregion
@@ -47,6 +48,7 @@ namespace RemuxForge.Web.Services
             result.GlobalPercent = this.GlobalPercent;
             result.CurrentIndeterminate = this.CurrentIndeterminate;
             result.GlobalIndeterminate = this.GlobalIndeterminate;
+            result.IdleStatusKey = this.IdleStatusKey;
             return result;
         }
 
@@ -108,6 +110,11 @@ namespace RemuxForge.Web.Services
         /// True se la barra globale è indeterminata
         /// </summary>
         public bool GlobalIndeterminate { get; set; }
+
+        /// <summary>
+        /// Chiave della scritta della barra globale senza operazioni in corso, tradotta nella lingua corrente; vuota per «Pronto»
+        /// </summary>
+        public string IdleStatusKey { get; set; }
 
         #endregion
     }

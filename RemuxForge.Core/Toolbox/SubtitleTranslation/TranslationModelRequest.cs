@@ -16,7 +16,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public TranslationModelRequest()
         {
             this.Kind = TranslationCallKind.B;
-            this.ProjectId = "";
+            this.TaskId = "";
             this.FileId = TranslationSessionKey.NO_FILE;
             this.Request = new AiResponseRequest();
             this.PrefixReused = false;
@@ -54,9 +54,9 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public TranslationCallKind Kind { get; set; }
 
         /// <summary>
-        /// Identificativo del progetto, parte della chiave di cache
+        /// Identificativo del lavoro, parte della chiave di cache
         /// </summary>
-        public string ProjectId { get; set; }
+        public string TaskId { get; set; }
 
         /// <summary>
         /// Identificativo del file, TranslationSessionKey.NO_FILE per le chiamate su più file

@@ -1,3 +1,4 @@
+using RemuxForge.Core.Analysis.Edit.Extraction;
 using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
@@ -59,6 +60,11 @@ namespace RemuxForge.Web.Services
         /// </summary>
         private readonly Dictionary<Guid, EditorSession> _sessions = new Dictionary<Guid, EditorSession>();
 
+        /// <summary>
+        /// Cache RAM delle visualizzazioni audio, condivisa con la card Remux e con gli endpoint audio
+        /// </summary>
+        private readonly AudioEnvelopeExtractor _audioExtractor;
+
         #endregion
 
         #region Costruttore
@@ -66,8 +72,10 @@ namespace RemuxForge.Web.Services
         /// <summary>
         /// Costruttore
         /// </summary>
-        public SplitOrchestrator() : base("web.split.ready", false)
+        /// <param name="audioExtractor">Cache RAM condivisa con gli endpoint audio</param>
+        public SplitOrchestrator(AudioEnvelopeExtractor audioExtractor) : base("web.split.ready", false)
         {
+            this._audioExtractor = audioExtractor;
             this._options = new Options();
             this._options.Mode = Options.MODE_SPLIT;
             this._records = new List<MkvSplitRecord>();
@@ -182,6 +190,7 @@ namespace RemuxForge.Web.Services
                         record.Success = false;
                         record.OutputResults.Clear();
                     }
+                this._audioExtractor.ClearTimelineCache();
             }
             this.AppendLog(AppText.T("web.split.configApplied"));
             return true;
@@ -192,7 +201,7 @@ namespace RemuxForge.Web.Services
         /// </summary>
         public void Scan()
         {
-            this.TryRunExclusive(this.ScanWorker);
+            this.TryRunExclusive(this.ScanWorker, this._audioExtractor.ClearTimelineCache);
         }
 
         /// <summary>
@@ -317,7 +326,7 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
-        /// Svuota la modalità: elenco file, montaggi applicati, sessioni editor, configurazione e log
+        /// Svuota la modalità: elenco file, montaggi applicati, sessioni editor, cache delle visualizzazioni audio, configurazione e log
         /// </summary>
         /// <returns>True se lo stato è stato svuotato, false durante un'operazione</returns>
         public bool Clear()
@@ -325,6 +334,7 @@ namespace RemuxForge.Web.Services
             lock (this.StateLock)
             {
                 if (this.BusyState) return false;
+                this._audioExtractor.ClearTimelineCache();
                 this._records.Clear();
                 this._applied.Clear();
                 // Le sessioni chiuse rilasciano il loro temporaneo

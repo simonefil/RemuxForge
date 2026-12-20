@@ -198,8 +198,16 @@ namespace RemuxForge.Web.Services
             reserved?.Invoke();
             Thread thread = new Thread(() =>
             {
-                ProcessRunner.SetOperationCancellation(cancellation);
-                worker();
+                MemoryReleaseScheduler.EnterWork();
+                try
+                {
+                    ProcessRunner.SetOperationCancellation(cancellation);
+                    worker();
+                }
+                finally
+                {
+                    MemoryReleaseScheduler.ExitWork();
+                }
             });
             thread.IsBackground = true;
             thread.Start();

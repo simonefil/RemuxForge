@@ -18,6 +18,7 @@ namespace RemuxForge.Core.Models
             this.TargetFullPath = "";
             this.HasConflict = false;
             this.HasError = false;
+            this.Skipped = false;
             this.ErrorMessage = "";
         }
 
@@ -54,6 +55,11 @@ namespace RemuxForge.Core.Models
         /// True se il nome è invalido o il target è occupato
         /// </summary>
         public bool HasError { get; set; }
+
+        /// <summary>
+        /// True se il file resta com'è perché mancano i dati tecnici che la pila chiede; non blocca gli altri
+        /// </summary>
+        public bool Skipped { get; set; }
 
         /// <summary>
         /// Dettaglio errore preview

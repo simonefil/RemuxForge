@@ -1,3 +1,4 @@
+using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Localization;
 using RemuxForge.Core.Media;
@@ -57,6 +58,9 @@ namespace RemuxForge.Core.Pipeline
         /// <returns>Record trovati</returns>
         public List<FileProcessingRecord> Scan(Options options, bool needsMerge, CancellationToken cancellationToken = default)
         {
+            if (options.ExplicitPairs != null)
+                return this.ScanExplicitPairs(options, cancellationToken);
+
             List<FileProcessingRecord> records = new List<FileProcessingRecord>();
             // Gli indici per episodio servono solo per abbinare due cartelle diverse
             Dictionary<string, List<string>> languageIndex = null;
@@ -67,7 +71,8 @@ namespace RemuxForge.Core.Pipeline
             bool singleFileMode = File.Exists(options.SourceFolder);
             // Percorso Lang vuoto: la pipeline lo riempie con la cartella Source e ogni file si abbina soltanto a sé stesso
             // Lang e Source si confrontano come cartelle sul disco, non come testo (D22)
-            bool selfPairing = !singleFileMode && (string.IsNullOrEmpty(options.LanguageFolder) || PathIdentity.IsSame(options.SourceFolder, options.LanguageFolder));
+            // Un Source a file singolo senza Lang (remux del solo Source) si abbina anch'esso a sé stesso
+            bool selfPairing = string.IsNullOrEmpty(options.LanguageFolder) || (!singleFileMode && PathIdentity.IsSame(options.SourceFolder, options.LanguageFolder));
 
             this._log(LogSection.General, LogLevel.Success, AppText.Count("remux.pipeline.sourceFilesFound", sourceFiles.Count, extList));
 
@@ -93,7 +98,7 @@ namespace RemuxForge.Core.Pipeline
                 cancellationToken.ThrowIfCancellationRequested();
                 string sourceFilePath = sourceFiles[i];
                 string sourceFileName = Path.GetFileName(sourceFilePath);
-                string episodeId = singleFileMode ? sourceFileName : this.GetEpisodeIdentifier(sourceFileName, options.MatchPattern);
+                string episodeId = singleFileMode ? sourceFileName : GetEpisodeIdentifier(sourceFileName, options.MatchPattern);
                 FileProcessingRecord record = new FileProcessingRecord();
                 record.SourceFileName = sourceFileName;
                 record.SourceFilePath = sourceFilePath;
@@ -175,9 +180,145 @@ namespace RemuxForge.Core.Pipeline
             return records;
         }
 
+        /// <summary>
+        /// Abbina i sottotitoli esterni della cartella indicata nelle opzioni agli episodi, con il pattern dei video. Con un
+        /// Source a file singolo tutti i sottotitoli vanno a quell'episodio. La lingua viene dal suffisso .lingua.estensione
+        /// </summary>
+        /// <param name="options">Opzioni con cartella, pattern, ricorsione e codifica</param>
+        /// <param name="sourceFilePaths">File Source degli episodi</param>
+        /// <param name="timeBase">Base temporale dei sottotitoli</param>
+        /// <returns>Sottotitoli per episodio e file rimasti senza episodio</returns>
+        public ExternalSubtitleMatch MatchExternalSubtitles(Options options, IEnumerable<string> sourceFilePaths, string timeBase)
+        {
+            ExternalSubtitleMatch result = new ExternalSubtitleMatch();
+            Dictionary<string, string> sourceByEpisode = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            List<string> sources = new List<string>(sourceFilePaths);
+            bool singleFileMode = File.Exists(options.SourceFolder);
+            if (string.IsNullOrEmpty(options.ExternalSubtitleFolder) || !Directory.Exists(options.ExternalSubtitleFolder))
+                return result;
+
+            foreach (string source in sources)
+            {
+                string episodeId = GetEpisodeIdentifier(Path.GetFileName(source), options.MatchPattern);
+                if (episodeId.Length > 0 && !sourceByEpisode.ContainsKey(episodeId)) sourceByEpisode[episodeId] = source;
+            }
+
+            List<string> files = new List<string>(Directory.EnumerateFiles(options.ExternalSubtitleFolder, "*",
+                options.Recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly));
+            files.Sort(StringComparer.Ordinal);
+            foreach (string file in files)
+            {
+                string codec = ExternalSubtitle.CodecForExtension(Path.GetExtension(file));
+                if (codec.Length == 0) continue;
+                string name = Path.GetFileName(file);
+                string target = "";
+                if (singleFileMode && sources.Count == 1) target = sources[0];
+                else if (!singleFileMode) sourceByEpisode.TryGetValue(GetEpisodeIdentifier(name, options.MatchPattern), out target);
+                if (string.IsNullOrEmpty(target))
+                {
+                    result.Unmatched.Add(name);
+                    continue;
+                }
+
+                // Il suffisso di lingua è come lo scrivono estrazione ed export della traduzione: nome.ita.srt
+                string stem = Path.GetFileNameWithoutExtension(name);
+                int dot = stem.LastIndexOf('.');
+                string language = dot >= 0 && LanguageValidator.TryNormalizeToIso6392(stem.Substring(dot + 1), out string normalized) ? normalized : "und";
+                result.Add(target, new ExternalSubtitle
+                {
+                    FilePath = file,
+                    Language = language,
+                    TimeBase = timeBase,
+                    Codec = codec,
+                    Charset = options.ExternalSubtitleCharset
+                });
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Estrae l'identificatore episodio dal nome file usando la regex configurata
+        /// </summary>
+        /// <param name="fileName">Nome file sorgente</param>
+        /// <param name="pattern">Pattern regex episodio</param>
+        /// <returns>Identificatore episodio, oppure stringa vuota</returns>
+        public static string GetEpisodeIdentifier(string fileName, string pattern)
+        {
+            string result = "";
+            Match match = Regex.Match(fileName, pattern, RegexOptions.IgnoreCase);
+            if (match.Success)
+            {
+                // Se la regex contiene gruppi, l'ID stabile è la concatenazione dei gruppi catturati
+                if (match.Groups.Count > 1)
+                {
+                    StringBuilder sb = new StringBuilder();
+                    for (int g = 1; g < match.Groups.Count; g++)
+                    {
+                        if (g > 1)
+                        {
+                            sb.Append("_");
+                        }
+                        sb.Append(match.Groups[g].Value);
+                    }
+                    result = sb.ToString();
+                }
+                else
+                {
+                    result = match.Value;
+                }
+            }
+
+            return result;
+        }
+
         #endregion
 
         #region Metodi privati
+
+        /// <summary>
+        /// Record delle coppie scelte da chi pilota il remux, nell'ordine dato e senza abbinamento per pattern: un Source senza Lang
+        /// resta senza abbinamento, un episodio senza identificativo prende il nome del file Source. Le collisioni d'uscita si
+        /// saltano come nella scansione per pattern
+        /// </summary>
+        /// <param name="options">Opzioni operative con le coppie</param>
+        /// <param name="cancellationToken">Token di annullamento cooperativo</param>
+        /// <returns>Un record per coppia</returns>
+        private List<FileProcessingRecord> ScanExplicitPairs(Options options, CancellationToken cancellationToken)
+        {
+            List<FileProcessingRecord> records = new List<FileProcessingRecord>();
+            this._log(LogSection.General, LogLevel.Success, AppText.Count("remux.pipeline.sourceFilesFound", options.ExplicitPairs.Count, string.Join(", ", MediaContainerFormats.Extensions)));
+
+            foreach (RemuxExplicitPair pair in options.ExplicitPairs)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                FileProcessingRecord record = new FileProcessingRecord();
+                record.SourceFileName = Path.GetFileName(pair.SourceFilePath);
+                record.SourceFilePath = pair.SourceFilePath;
+                record.SourceSize = new FileInfo(pair.SourceFilePath).Length;
+                record.EpisodeId = string.IsNullOrEmpty(pair.EpisodeId) ? record.SourceFileName : pair.EpisodeId;
+                if (string.IsNullOrEmpty(pair.LangFilePath))
+                {
+                    record.SkipCode = FileProcessingRecord.SKIP_NO_MATCH;
+                    record.Status = FileStatus.Skipped;
+                    records.Add(record);
+                    continue;
+                }
+
+                record.LangFileName = Path.GetFileName(pair.LangFilePath);
+                record.LangFilePath = pair.LangFilePath;
+                record.LangSize = new FileInfo(pair.LangFilePath).Length;
+                record.Status = FileStatus.Pending;
+                records.Add(record);
+            }
+
+            if (options.Overwrite || !string.IsNullOrEmpty(options.DestinationFolder))
+            {
+                this.SkipOutputCollisions(records, options, cancellationToken);
+            }
+
+            return records;
+        }
 
         /// <summary>
         /// Due sorgenti che producono lo stesso file di output, o un output che cade su un altro sorgente: come per D03
@@ -250,7 +391,7 @@ namespace RemuxForge.Core.Pipeline
             for (int i = 0; i < files.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string episodeId = this.GetEpisodeIdentifier(Path.GetFileName(files[i]), pattern);
+                string episodeId = GetEpisodeIdentifier(Path.GetFileName(files[i]), pattern);
                 if (!string.IsNullOrEmpty(episodeId))
                 {
                     if (!index.ContainsKey(episodeId))
@@ -260,41 +401,6 @@ namespace RemuxForge.Core.Pipeline
             }
 
             return index;
-        }
-
-        /// <summary>
-        /// Estrae l'identificatore episodio dal nome file usando la regex configurata
-        /// </summary>
-        /// <param name="fileName">Nome file sorgente</param>
-        /// <param name="pattern">Pattern regex episodio</param>
-        /// <returns>Identificatore episodio, oppure stringa vuota</returns>
-        private string GetEpisodeIdentifier(string fileName, string pattern)
-        {
-            string result = "";
-            Match match = Regex.Match(fileName, pattern, RegexOptions.IgnoreCase);
-            if (match.Success)
-            {
-                // Se la regex contiene gruppi, l'ID stabile è la concatenazione dei gruppi catturati
-                if (match.Groups.Count > 1)
-                {
-                    StringBuilder sb = new StringBuilder();
-                    for (int g = 1; g < match.Groups.Count; g++)
-                    {
-                        if (g > 1)
-                        {
-                            sb.Append("_");
-                        }
-                        sb.Append(match.Groups[g].Value);
-                    }
-                    result = sb.ToString();
-                }
-                else
-                {
-                    result = match.Value;
-                }
-            }
-
-            return result;
         }
 
         /// <summary>

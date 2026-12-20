@@ -31,7 +31,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         public const string FILE_INVALID = "GLOSSARY_FILE_INVALID";
 
         /// <summary>
-        /// Lingue del file diverse da quelle del progetto
+        /// Lingue del file diverse da quelle del lavoro
         /// </summary>
         public const string LANGUAGE_MISMATCH = "GLOSSARY_LANGUAGE_MISMATCH";
 
@@ -137,14 +137,14 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
         /// Legge un glossario dal contenuto di un file .xlsx: il primo problema ferma la lettura
         /// </summary>
         /// <param name="content">Contenuto del file</param>
-        /// <param name="sourceLanguage">Lingua d'origine del progetto</param>
-        /// <param name="targetLanguage">Lingua d'arrivo del progetto</param>
+        /// <param name="sourceLanguage">Lingua d'origine del lavoro</param>
+        /// <param name="targetLanguage">Lingua d'arrivo del lavoro</param>
         /// <returns>Voci con origine Import e testi del file, oppure il problema</returns>
         public static GlossaryImportResult Import(byte[] content, string sourceLanguage, string targetLanguage)
         {
             GlossaryImportResult result = new GlossaryImportResult();
-            string projectSource = LanguageValidator.NormalizeToIso6392(sourceLanguage);
-            string projectTarget = LanguageValidator.NormalizeToIso6392(targetLanguage);
+            string taskSource = LanguageValidator.NormalizeToIso6392(sourceLanguage);
+            string taskTarget = LanguageValidator.NormalizeToIso6392(targetLanguage);
             string[] forms = TranslationRequestBuilder.GetAddressForms(targetLanguage);
             XLWorkbook workbook;
 
@@ -200,7 +200,7 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                 fields.TryGetValue("Lingua d'arrivo", out fileTarget);
                 fileSource = LanguageValidator.NormalizeToIso6392(fileSource ?? "");
                 fileTarget = LanguageValidator.NormalizeToIso6392(fileTarget ?? "");
-                if (fileSource != projectSource || fileTarget != projectTarget)
+                if (fileSource != taskSource || fileTarget != taskTarget)
                 {
                     result.SourceLanguage = fileSource;
                     result.TargetLanguage = fileTarget;
@@ -211,8 +211,8 @@ namespace RemuxForge.Core.Toolbox.SubtitleTranslation
                 string tone;
                 string registerRules;
                 Glossary glossary = new Glossary();
-                glossary.SourceLanguage = projectSource;
-                glossary.TargetLanguage = projectTarget;
+                glossary.SourceLanguage = taskSource;
+                glossary.TargetLanguage = taskTarget;
                 glossary.Series = fields.TryGetValue("Serie", out seriesText) ? seriesText : "";
                 glossary.Tone = fields.TryGetValue("Tono", out tone) ? tone : "";
                 glossary.RegisterRules = fields.TryGetValue("Regole di registro", out registerRules) ? registerRules : "";

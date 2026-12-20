@@ -1,0 +1,187 @@
+@using RemuxForge.Core.MediaCatalog
+@inject MediaCatalogSourceProvider SourceProvider
+@inject MediaCatalogSettingsService SettingsService
+@inject NotificationService NotificationService
+
+<div class="form-stack">
+    <div class="form-row">
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.catalog", PlainLabels)" Component="CatalogMatchProvider" />
+        <RadzenDropDown TValue="MediaCatalogProvider" Name="CatalogMatchProvider" Data="@s_providers" @bind-Value="State.Provider">
+            <Template Context="provider">@MediaCatalogProviderNames.GetCatalogName((MediaCatalogProvider)provider)</Template>
+            <ValueTemplate Context="provider">@MediaCatalogProviderNames.GetCatalogName((MediaCatalogProvider)provider)</ValueTemplate>
+        </RadzenDropDown>
+    </div>
+    @if (KindEditable)
+    {
+        <div class="form-row">
+            <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.kind", PlainLabels)" Component="CatalogMatchKind" />
+            <RadzenDropDown TValue="MediaCatalogKind" Name="CatalogMatchKind" Data="@s_kinds" @bind-Value="State.Kind" @bind-Value:after="@(() => Changed.InvokeAsync())">
+                <Template Context="kind">@GetKindLabel((MediaCatalogKind)kind)</Template>
+                <ValueTemplate Context="kind">@GetKindLabel((MediaCatalogKind)kind)</ValueTemplate>
+            </RadzenDropDown>
+        </div>
+    }
+    <div class="form-row">
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.url", PlainLabels)" Component="CatalogMatchUrl" />
+        <div class="form-field catalog-match-url">
+            <RadzenTextBox Name="CatalogMatchUrl" @bind-Value="State.Url" Immediate="true" Placeholder="https://thetvdb.com/series/…" />
+            <RadzenButton Text="@AppText.T("web.mediaCatalogMatch.openUrl")" Icon="link" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
+                          Disabled="@(State.Busy || string.IsNullOrWhiteSpace(State.Url))" Click="@OpenUrlAsync" />
+        </div>
+    </div>
+    <div class="form-row">
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.query", PlainLabels)" Component="CatalogMatchQuery" />
+        <RadzenTextBox Name="CatalogMatchQuery" @bind-Value="State.Query" Immediate="true" />
+    </div>
+    <div class="form-row">
+        <RadzenLabel class="form-label" Text="@FormLabels.Text("web.mediaCatalogMatch.yearLabel", PlainLabels)" Component="CatalogMatchYear" />
+        <RadzenNumeric TValue="int?" Name="CatalogMatchYear" @bind-Value="State.Year" Min="1870" Max="2200" ShowUpDown="false" />
+    </div>
+    <div class="form-row">
+        <span class="form-label">@FormLabels.Text("web.mediaCatalogMatch.languageLabel", PlainLabels)</span>
+        <div class="form-field">
+            <LanguageChipsComponent Multiple="false" Label="@AppText.T("web.mediaCatalogMatch.language")" Value="@State.Language" ValueChanged="@(value => State.Language = value)" />
+        </div>
+    </div>
+    <div class="form-row form-row-offset">
+        <RadzenButton Text="@AppText.T("web.mediaCatalogMatch.search")" Icon="search" Disabled="@(State.Busy || string.IsNullOrWhiteSpace(State.Query))" Click="@SearchAsync" />
+    </div>
+</div>
+@if (State.Busy)
+{
+    <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" ShowValue="false" />
+}
+@if (State.Hits.Count > 0)
+{
+    <RadzenDataGrid TItem="MediaCatalogSearchHit" Data="@State.Hits" class="rf-data-grid catalog-match-grid catalog-match-stacked catalog-match-hits" AllowPaging="false" AllowSorting="false" AllowColumnResize="false"
+                    Density="Density.Compact" GridLines="DataGridGridLines.Horizontal" SelectionMode="DataGridSelectionMode.Single" RowSelect="@((MediaCatalogSearchHit hit) => HitSelected.InvokeAsync(hit))">
+        <Columns>
+            <RadzenDataGridColumn TItem="MediaCatalogSearchHit" Title="@AppText.T("web.mediaCatalogMatch.resultTitle")" Width="28%">
+                <Template Context="hit"><CellText Text="@hit.Title" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="MediaCatalogSearchHit" Title="@AppText.T("web.mediaCatalogMatch.resultOriginal")" Width="22%">
+                <Template Context="hit"><CellText Text="@hit.OriginalTitle" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="MediaCatalogSearchHit" Title="@AppText.T("web.mediaCatalogMatch.year")" Width="6rem">
+                <Template Context="hit"><CellText Text="@(hit.Year.HasValue ? hit.Year.Value.ToString() : "")" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="MediaCatalogSearchHit" Title="@AppText.T("web.mediaCatalogMatch.resultOverview")">
+                <Template Context="hit"><CellText Text="@hit.Overview" /></Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+}
+
+@code {
+    /// <summary>
+    /// Cataloghi selezionabili
+    /// </summary>
+    private static readonly List<MediaCatalogProvider> s_providers = new List<MediaCatalogProvider> { MediaCatalogProvider.Tvdb, MediaCatalogProvider.Tmdb };
+
+    /// <summary>
+    /// Tipi di titolo selezionabili
+    /// </summary>
+    private static readonly List<MediaCatalogKind> s_kinds = new List<MediaCatalogKind> { MediaCatalogKind.Series, MediaCatalogKind.Movie };
+
+    /// <summary>
+    /// Stato dell'abbinamento, tenuto dall'ospite
+    /// </summary>
+    [Parameter] public MediaCatalogMatchState State { get; set; }
+
+    /// <summary>
+    /// True quando il tipo di titolo si sceglie qui; altrimenti lo dà l'ospite nello stato
+    /// </summary>
+    [Parameter] public bool KindEditable { get; set; } = true;
+
+    /// <summary>
+    /// Titolo scelto fra i risultati o aperto dall'indirizzo, con catalogo e tipo già nello stato
+    /// </summary>
+    [Parameter] public EventCallback<MediaCatalogSearchHit> HitSelected { get; set; }
+
+    /// <summary>
+    /// Cambio dello stato che l'ospite mostra: tipo di titolo, inizio e fine di una ricerca
+    /// </summary>
+    [Parameter] public EventCallback Changed { get; set; }
+
+    /// <summary>
+    /// True nelle pagine che mettono le etichette in una colonna: le etichette perdono i due punti
+    /// </summary>
+    [CascadingParameter(Name = FormLabels.PLAIN)] public bool PlainLabels { get; set; }
+
+    /// <summary>
+    /// Etichetta del tipo di titolo
+    /// </summary>
+    /// <param name="kind">Tipo</param>
+    /// <returns>Etichetta localizzata</returns>
+    public static string GetKindLabel(MediaCatalogKind kind)
+    {
+        return AppText.T(kind == MediaCatalogKind.Movie ? "web.mediaCatalogMatch.kindMovie" : "web.mediaCatalogMatch.kindSeries");
+    }
+
+
+    /// <summary>
+    /// Cerca sul catalogo scelto
+    /// </summary>
+    private async Task SearchAsync()
+    {
+        this.State.Busy = true;
+        this.State.Hits = new List<MediaCatalogSearchHit>();
+        this.State.HitsProvider = this.State.Provider;
+        await this.Changed.InvokeAsync();
+        try
+        {
+            this.State.Hits = await this.SourceProvider.GetSource(this.State.Provider).SearchAsync(this.State.Kind, this.State.Query.Trim(), this.State.Year, this.State.GetLanguage(this.SettingsService), CancellationToken.None);
+            if (this.State.Hits.Count == 0)
+                this.NotificationService.Notify(NotificationSeverity.Info, AppText.T("web.mediaCatalogMatch.noResults"), "", 4000);
+        }
+        catch (MediaCatalogException ex)
+        {
+            this.NotificationService.Notify(NotificationSeverity.Error, AppText.T("web.mediaCatalogMatch.searchFailed"), ex.Message, 8000);
+        }
+        finally
+        {
+            this.State.Busy = false;
+        }
+        await this.Changed.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Apre il titolo dall'indirizzo della sua pagina, senza ricerca: il catalogo e il tipo si ricavano dall'indirizzo e si prosegue come
+    /// con la scelta di un risultato
+    /// </summary>
+    private async Task OpenUrlAsync()
+    {
+        MediaCatalogSearchHit hit = null;
+
+        if (!MediaCatalogUrl.TryParse(this.State.Url, out MediaCatalogProvider provider, out Uri url))
+        {
+            this.NotificationService.Notify(NotificationSeverity.Error, AppText.T("web.mediaCatalogMatch.loadFailed"), AppText.T("web.mediaCatalogMatch.urlInvalid"), 8000);
+            return;
+        }
+
+        this.State.Provider = provider;
+        this.State.HitsProvider = provider;
+        this.State.Busy = true;
+        await this.Changed.InvokeAsync();
+        try
+        {
+            hit = await this.SourceProvider.GetSource(provider).ResolveUrlAsync(url, CancellationToken.None);
+        }
+        catch (MediaCatalogException ex)
+        {
+            this.NotificationService.Notify(NotificationSeverity.Error, AppText.T("web.mediaCatalogMatch.loadFailed"), ex.Message, 8000);
+        }
+        finally
+        {
+            this.State.Busy = false;
+        }
+
+        if (hit == null)
+        {
+            await this.Changed.InvokeAsync();
+            return;
+        }
+        this.State.Kind = hit.Kind;
+        await this.HitSelected.InvokeAsync(hit);
+    }
+}

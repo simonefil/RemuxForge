@@ -206,6 +206,7 @@ namespace RemuxForge.Core.Infrastructure
             else if (status == FileStatus.Encoding) { result = AppText.T("status.encoding"); }
             else if (status == FileStatus.Done) { result = AppText.T("status.done"); }
             else if (status == FileStatus.Error) { result = AppText.T("status.error"); }
+            else if (status == FileStatus.MuxError) { result = AppText.T("status.muxError"); }
             else if (status == FileStatus.Skipped) { result = AppText.T("status.skipped"); }
 
             return result;
