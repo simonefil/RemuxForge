@@ -15,10 +15,10 @@ For questions, feedback and ideas, join the RemuxForge [Discord](https://discord
 
 - [MKVToolNix](https://mkvtoolnix.download/) (`mkvmerge`, `mkvextract`, `mkvpropedit`)
 - [ffmpeg](https://ffmpeg.org/) (`ffmpeg`, `ffprobe`)
-- [MediaInfo CLI](https://mediaarea.net/en/MediaInfo) (`mediainfo`), required by Split, Automatic sync and Edit alignment
+- [MediaInfo CLI](https://mediaarea.net/en/MediaInfo) (`mediainfo`), required by Split and Automatic sync
 - UTF-8 locale on Linux
 
-The optional Vulkan SIFT backend for Deep Analysis requires a Vulkan 1.2 loader and a compatible compute device with timeline semaphore support. CPU SIFT is the default and does not require Vulkan. On macOS, Vulkan is provided through MoltenVK.
+The optional Vulkan SIFT backend for Automatic sync requires a Vulkan 1.2 loader and a compatible compute device with timeline semaphore support. CPU SIFT is the default and does not require Vulkan. On macOS, Vulkan is provided through MoltenVK.
 
 Tool paths are auto-detected or configurable from the WebUI under **Settings ▸ Tool paths**. On Windows and Linux, FFmpeg 9 stable and ffprobe are downloaded automatically when missing; on macOS install the FFmpeg 9 full build with `brew install ffmpeg-full`.
 
@@ -67,13 +67,24 @@ docker run -d \
   draknodd/remuxforge:latest
 ```
 
-Paths typed in the WebUI are resolved inside the container. See [Docker](https://github.com/simonefil/RemuxForge/wiki/Docker) for Compose, permissions and GPU acceleration, [Settings](https://github.com/simonefil/RemuxForge/wiki/Settings#data-and-environment) for the data directory, and [CLI](https://github.com/simonefil/RemuxForge/wiki/CLI#environment-variables) for the environment variables.
+Paths typed in the WebUI are resolved inside the container.
+
+The CLI has its own image, `draknodd/remuxforge-cli`, which runs one command and exits. Mount `/data` as for the WebUI: with `--user` it is required.
+
+```bash
+docker run --rm --user 1000:1000 \
+  -v /path/to/config:/data \
+  -v /path/to/media:/media \
+  draknodd/remuxforge-cli --mode remux -s /media/Show.ENG -l /media/Show.ITA -t ita -d /media/out
+```
+
+See [Docker](https://github.com/simonefil/RemuxForge/wiki/Docker) for Compose, permissions, GPU acceleration and the CLI image, [Settings](https://github.com/simonefil/RemuxForge/wiki/Settings#data-and-environment) for the data directory, and [CLI](https://github.com/simonefil/RemuxForge/wiki/CLI#environment-variables) for the environment variables.
 
 ### Container environment variables
 
 | Variable | Applies to | Default | Purpose |
 |---|---|---|---|
-| `REMUXFORGE_DATA_DIR` | CLI, WebUI | Executable directory; `/data` in the Docker image | Parent directory of `.remux-forge`, which holds settings, presets and temporary files. Mount it as a volume. |
+| `REMUXFORGE_DATA_DIR` | CLI, WebUI | Executable directory; `/data` in the Docker images | Parent directory of `.remux-forge`, which holds settings, presets and temporary files. Mount it as a volume. |
 | `REMUXFORGE_PORT` | WebUI | `5000` | HTTP port. Takes precedence over `--port`; a value outside 1-65535 falls back to `5000`. |
 | `REMUXFORGE_LOG_FILE` | CLI, WebUI | Disabled | Append log lines to this file. |
 | `REMUXFORGE_LANG` | CLI, WebUI | `Ui.Language`, else `en` | Interface, log and console language at start-up, `en` or `it`, in place of the saved one. `--lang` takes precedence in the CLI. |
@@ -99,7 +110,7 @@ RemuxForge.Cli --mode remux|split|metadata [options]
 RemuxForge.Cli --help
 ```
 
-Every option, its defaults, the validation rules and ready-to-use recipes are on the [CLI](https://github.com/simonefil/RemuxForge/wiki/CLI) wiki page.
+Every option, its defaults, the validation rules and ready-to-use recipes are on the [CLI](https://github.com/simonefil/RemuxForge/wiki/CLI) wiki page. In Docker, use the `draknodd/remuxforge-cli` image described above.
 
 ## Documentation
 
@@ -125,6 +136,7 @@ dotnet build RemuxForge.Cli -c Release
 dotnet build RemuxForge.Web -c Release
 
 docker build -t remuxforge .
+docker build -f Dockerfile.cli -t remuxforge-cli .
 
 cd RemuxForge.Desktop
 npm install
