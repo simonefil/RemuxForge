@@ -399,7 +399,7 @@
 }
 
 .rf-project .rf-project-proc-choice {
-    width: 9.5rem;
+    width: 10.5rem;
 }
 
 .rf-project .rf-project-proc-choice .rz-dropdown {
@@ -634,23 +634,33 @@
 /* Episodi di Sorgenti: Source e ogni Lang hanno la stessa larghezza, almeno quanto basta a etichetta, percorso leggibile, Sfoglia
    e cestino; oltre la larghezza del contenitore la tabella scorre in orizzontale con Episodio e Abbinamento fermi */
 /* Lo spazio in fondo tiene la barra di scorrimento fuori dall'ultima riga; la barra resta visibile, così si vede che la tabella scorre */
-.rf-project .rf-project-content .rf-project-sources .rz-data-grid-data {
+.rf-project .rf-project-content .rf-project-sources .rz-data-grid-data,
+.rf-project .rf-project-content .rf-project-tracks .rz-data-grid-data {
     overflow-x: auto;
     padding-bottom: 0.5rem;
 }
 
-.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar {
+.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar,
+.rf-project .rf-project-tracks .rz-data-grid-data::-webkit-scrollbar {
     height: 0.625rem;
 }
 
-.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar-track {
+.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar-track,
+.rf-project .rf-project-tracks .rz-data-grid-data::-webkit-scrollbar-track {
     background: color-mix(in srgb, var(--rz-text-color) 6%, transparent);
     border-radius: 0.3125rem;
 }
 
-.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar-thumb {
+.rf-project .rf-project-sources .rz-data-grid-data::-webkit-scrollbar-thumb,
+.rf-project .rf-project-tracks .rz-data-grid-data::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--rz-text-color) 35%, transparent);
     border-radius: 0.3125rem;
+}
+
+/* Tracce: ogni colonna è larga quanto basta al suo contenuto nel tema più largo, Nome almeno 15rem; sotto la somma delle colonne
+   fisse (89.5rem) più Nome la tabella scorre in orizzontale come gli episodi di Sorgenti */
+.rf-project .rf-project-tracks .rz-grid-table {
+    min-width: 104.5rem;
 }
 
 .rf-project .rf-project-sources .rz-grid-table {

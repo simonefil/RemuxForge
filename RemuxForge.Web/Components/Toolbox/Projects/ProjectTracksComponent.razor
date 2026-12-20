@@ -27,7 +27,7 @@
 <RadzenDataGrid @ref="_grid"
                 TItem="TrackLine"
                 Data="@kept"
-                class="rf-data-grid"
+                class="rf-data-grid rf-project-tracks"
                 AllowAlternatingRows="false"
                 AllowPaging="false"
                 AllowSorting="false"
@@ -97,7 +97,7 @@
         }
     </Template>
     <Columns>
-        <RadzenDataGridColumn TItem="TrackLine" Width="2rem" TextAlign="TextAlign.Center">
+        <RadzenDataGridColumn TItem="TrackLine" Width="3rem" TextAlign="TextAlign.Center">
             <Template Context="line">
                 @if (line.Row != null && line.Row.Kind != ProjectRowKind.Video)
                 {
@@ -112,10 +112,10 @@
         <RadzenDataGridColumn TItem="TrackLine" Title="#" Width="1.75rem" TextAlign="TextAlign.Right">
             <Template Context="line">@(line.Row != null ? kept.IndexOf(line).ToString(CultureInfo.CurrentCulture) : "")</Template>
         </RadzenDataGridColumn>
-        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnType")" Width="6.25rem">
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnType")" Width="7.5rem">
             <Template Context="line">@TypeCell(line)</Template>
         </RadzenDataGridColumn>
-        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnOrigin")" Width="6.5rem">
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnOrigin")" Width="7.75rem">
             <Template Context="line">
                 @if (line.Row == null)
                 {
@@ -170,7 +170,7 @@
                 }
             </Template>
         </RadzenDataGridColumn>
-        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnForced")" Width="3.5rem" TextAlign="TextAlign.Center">
+        <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnForced")" Width="4.25rem" TextAlign="TextAlign.Center">
             <Template Context="line">
                 @if (line.Row != null && (line.Row.Kind == ProjectRowKind.Translation || (line.Group != null && line.Group.Group.Type == "subtitles")))
                 {
@@ -296,19 +296,19 @@
     <div class="rf-project-table-title">@AppText.T("web.toolbox.project.tracksExcluded")</div>
     <RadzenDataGrid TItem="TrackLine"
                     Data="@excluded"
-                    class="rf-data-grid"
+                    class="rf-data-grid rf-project-tracks"
                     AllowAlternatingRows="false"
                     AllowPaging="false"
                     AllowSorting="false"
                     Density="Density.Compact"
                     GridLines="DataGridGridLines.Horizontal">
         <Columns>
-            <RadzenDataGridColumn TItem="TrackLine" Width="2rem" />
+            <RadzenDataGridColumn TItem="TrackLine" Width="3rem" />
             <RadzenDataGridColumn TItem="TrackLine" Title="#" Width="1.75rem" TextAlign="TextAlign.Right" />
-            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnType")" Width="6.25rem">
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnType")" Width="7.5rem">
                 <Template Context="line">@TypeCell(line)</Template>
             </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnOrigin")" Width="6.5rem">
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnOrigin")" Width="7.75rem">
                 <Template Context="line">@OriginChip(line.Row.InputId)</Template>
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnLanguage")" Width="4.25rem">
@@ -326,7 +326,7 @@
                 <Template Context="line"><span class="rf-project-muted" title="@line.Row.Name">@line.Row.Name</span></Template>
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnDefault")" Width="5rem" TextAlign="TextAlign.Center" />
-            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnForced")" Width="3.5rem" TextAlign="TextAlign.Center" />
+            <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnForced")" Width="4.25rem" TextAlign="TextAlign.Center" />
             <RadzenDataGridColumn TItem="TrackLine" Title="@AppText.T("web.toolbox.project.columnProcessing")" Width="31rem" CssClass="rf-project-proc-cell">
                 <Template Context="line">@TranslateCell(line)</Template>
             </RadzenDataGridColumn>
