@@ -900,7 +900,7 @@
     "",
     "EXAMPLES:",
     "  RemuxForge --mode remux -s \"D:\\EN\" -l \"D:\\IT\" -t ita -d \"D:\\Out\" -da --constant-delay-first --audio-format flac",
-    "  RemuxForge --mode remux -s \"D:\\EN\" -l \"D:\\IT\" -t ita -d \"D:\\Out\" -da",
+    "  RemuxForge --mode remux -s \"D:\\EN\" -l \"D:\\IT\" -t ita -d \"D:\\Out\" -da --audio-format flac --audio-scope lang",
     "  RemuxForge --mode split -s \"D:\\Movie\\source.mkv\" --pattern \"5,5,5\" --output-dir \"D:\\Out\"",
     "",
     "LANGUAGE CODES:",
