@@ -435,6 +435,9 @@ namespace RemuxForge.Core.Pipeline
             record.FrameSyncTimeMs = this._frameSyncService.FrameSyncTimeMs;
             record.FrameSyncResult = this._frameSyncService.LastResult;
 
+            // Lo Stop ferma i processi di FrameSync, che legge la decodifica interrotta come un errore: l'esito non vale e l'analisi si annulla
+            run.CancellationToken.ThrowIfCancellationRequested();
+
             int acceptedFrameSyncPoints = 0;
             if (record.FrameSyncResult != null && record.FrameSyncResult.Points != null)
             {
