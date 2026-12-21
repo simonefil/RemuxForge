@@ -180,7 +180,14 @@ namespace RemuxForge.Cli
                         // Analisi ed elaborazione di seguito: il temporaneo normalizzato del record resta fra le due, poi sparisce
                         using (pipeline.RetainMedia(records[i]))
                         {
-                            pipeline.AnalyzeFile(records[i], cancellation.Token);
+                            // Ctrl+C annulla l'analisi in corso: il record torna com'era e il ciclo si chiude
+                            try
+                            {
+                                pipeline.AnalyzeFile(records[i], cancellation.Token);
+                            }
+                            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                            {
+                            }
 
                             if (records[i].Status == FileStatus.Analyzed && !cancellation.IsCancellationRequested)
                             {
