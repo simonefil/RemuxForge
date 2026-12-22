@@ -714,6 +714,57 @@
     height: var(--rz-input-height);
 }
 
+/* Eventi delle notifiche: una riga per lavoro, una colonna di caselle per esito; l'etichetta resta all'altezza dell'intestazione */
+.form-row.rf-notification-events-row {
+    align-items: flex-start;
+}
+
+.rf-notification-events-row > .form-label {
+    padding-top: 0.35rem;
+}
+
+.rf-notification-events {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.rf-notification-events th,
+.rf-notification-events td {
+    padding: 0.35rem 1ch;
+    border-bottom: var(--rz-border-normal);
+    white-space: nowrap;
+    text-align: center;
+}
+
+.rf-notification-events th:first-child,
+.rf-notification-events td:first-child {
+    padding-inline-start: 0;
+    text-align: left;
+}
+
+.rf-notification-events th {
+    color: var(--rz-text-secondary-color);
+    font-weight: normal;
+}
+
+/* Colonne degli esiti larghe uguali */
+.rf-notification-events th:not(:first-child) {
+    width: 22%;
+}
+
+/* Esito della notifica di prova, sotto il pulsante */
+.form-row.rf-notification-test-result {
+    column-gap: calc(var(--rz-gap) * 0.5);
+}
+
+.rf-notification-test-ok {
+    color: var(--rz-success);
+}
+
+.rf-notification-test-failed {
+    color: var(--rz-danger);
+}
+
 .config-help-pane {
     border-left: 1px solid var(--rz-text-disabled-color);
     padding-left: 2ch;

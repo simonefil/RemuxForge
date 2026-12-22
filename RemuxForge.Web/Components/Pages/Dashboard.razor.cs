@@ -198,6 +198,11 @@ namespace RemuxForge.Web.Components.Pages
         private bool _showMediaCatalogSettings;
 
         /// <summary>
+        /// Flag: mostra dialog impostazioni delle notifiche
+        /// </summary>
+        private bool _showNotificationSettings;
+
+        /// <summary>
         /// Flag: mostra dialog di abbinamento al catalogo media
         /// </summary>
         private bool _showMediaCatalogMatch;
@@ -307,6 +312,7 @@ namespace RemuxForge.Web.Components.Pages
             this._showToolPaths = false;
             this._showAiSettings = false;
             this._showMediaCatalogSettings = false;
+            this._showNotificationSettings = false;
             this._showMediaCatalogMatch = false;
             this._showMetadataAiWizard = false;
             this._showAudioSettings = false;
@@ -1243,7 +1249,7 @@ namespace RemuxForge.Web.Components.Pages
         /// </summary>
         private bool IsBlockingOverlayOpen()
         {
-            return this._showConfig || this._showSplitEditor || this._showMetadataPathBrowse || this._showMetadataPreset || this._showMetadataMappedInfo || this._showMetadataManualEdit || this._showToolPaths || this._showAiSettings || this._showMediaCatalogSettings || this._showMediaCatalogMatch || this._showMetadataAiWizard || this._showAudioSettings || this._showAdvancedSettings || this._showDelay || this._editMapRequest != null || this._showEncodingProfiles || this._showInfo || this._showLicenses || this._showMediaInfo || this._showSplitJoin;
+            return this._showConfig || this._showSplitEditor || this._showMetadataPathBrowse || this._showMetadataPreset || this._showMetadataMappedInfo || this._showMetadataManualEdit || this._showToolPaths || this._showAiSettings || this._showMediaCatalogSettings || this._showNotificationSettings || this._showMediaCatalogMatch || this._showMetadataAiWizard || this._showAudioSettings || this._showAdvancedSettings || this._showDelay || this._editMapRequest != null || this._showEncodingProfiles || this._showInfo || this._showLicenses || this._showMediaInfo || this._showSplitJoin;
         }
 
         /// <summary>
@@ -2213,6 +2219,14 @@ namespace RemuxForge.Web.Components.Pages
                     UiCommandMenuSection.Settings,
                     busy,
                     null) { AsyncCallback = this.ShowMediaCatalogSettingsAsync });
+                result.Add(new UiCommandDefinition(
+                    AppText.T("web.menu.notifications"),
+                    "",
+                    "",
+                    UiCommandPlacement.Menu,
+                    UiCommandMenuSection.Settings,
+                    busy,
+                    null) { AsyncCallback = this.ShowNotificationSettingsAsync });
             }
             // Il Project aggiunge audio, avanzate e profili di codifica delle librerie globali
             if (this._toolPageHost?.Instance is ProjectPage)
@@ -2452,6 +2466,7 @@ namespace RemuxForge.Web.Components.Pages
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.toolPaths"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowToolPathsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.ai"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAiSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.mediaCatalog"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowMediaCatalogSettingsAsync });
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.notifications"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowNotificationSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.audio"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAudioSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.advancedSettings"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAdvancedSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.encodingProfiles"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowEncodingProfilesAsync });
@@ -2957,6 +2972,15 @@ namespace RemuxForge.Web.Components.Pages
         private async Task ShowMediaCatalogSettingsAsync()
         {
             await this.OpenAppDialogAsync<MediaCatalogSettingsDialogComponent>(open => this._showMediaCatalogSettings = open, AppText.T("web.mediaCatalogSettings.title"), null,
+                AppDialogs.CreateOptions(AppDialogs.WIDTH_AI_SETTINGS, null, this._jsModule));
+        }
+
+        /// <summary>
+        /// Mostra dialog impostazioni delle notifiche
+        /// </summary>
+        private async Task ShowNotificationSettingsAsync()
+        {
+            await this.OpenAppDialogAsync<NotificationSettingsDialogComponent>(open => this._showNotificationSettings = open, AppText.T("web.notificationSettings.title"), null,
                 AppDialogs.CreateOptions(AppDialogs.WIDTH_AI_SETTINGS, null, this._jsModule));
         }
 

@@ -1,0 +1,168 @@
+@inherits AppDialogContentBase
+@using RemuxForge.Core.Notifications
+@inject NotificationSettingsService SettingsService
+@inject AppriseClient AppriseClient
+@inject NotificationService NotificationService
+
+<div class="rf-dialog" @ref="DialogContent">
+    <div class="rf-dialog-body form-stack">
+        <div class="form-row form-row-offset">
+            <LabeledSwitchComponent Label="@AppText.T("web.notificationSettings.enabled")" Value="@_settings.Enabled" ValueChanged="@(value => _settings.Enabled = value)" />
+        </div>
+        <div class="form-row">
+            <RadzenLabel class="form-label" Text="@AppText.T("web.notificationSettings.appriseUrl")" Component="NotificationAppriseUrl" />
+            <RadzenTextBox Name="NotificationAppriseUrl" AutoCompleteType="AutoCompleteType.Off" Placeholder="http://apprise:8000/notify/remuxforge"
+                           @bind-Value="_settings.AppriseUrl" Immediate="true" />
+        </div>
+        <div class="form-row">
+            <RadzenLabel class="form-label" Text="@AppText.T("web.notificationSettings.username")" Component="NotificationUsername" />
+            <RadzenTextBox Name="NotificationUsername" AutoCompleteType="AutoCompleteType.Off" @bind-Value="_settings.AuthUsername" Immediate="true" />
+        </div>
+        <div class="form-row">
+            <RadzenLabel class="form-label" Text="@AppText.T("web.notificationSettings.password")" Component="NotificationPassword" />
+            <RadzenPassword Name="NotificationPassword" AutoCompleteType="AutoCompleteType.Off"
+                            Placeholder="@(_settings.AuthPassword.Length > 0 ? AppText.T("web.notificationSettings.credentialSaved") : "")"
+                            @bind-Value="_passwordInput" Immediate="true" />
+            @if (_settings.AuthPassword.Length > 0)
+            {
+                <RadzenButton Text="@AppText.T("web.notificationSettings.remove")" Icon="delete" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Click="@(() => _settings.AuthPassword = "")" />
+            }
+        </div>
+        <div class="form-row rf-notification-events-row">
+            <span class="form-label">@AppText.T("web.notificationSettings.events")</span>
+            <div class="form-field">
+                <table class="rf-notification-events">
+                    <thead>
+                        <tr>
+                            <th>@AppText.T("web.notificationSettings.job")</th>
+                            @foreach (NotificationOutcome outcome in s_outcomes)
+                            {
+                                <th>@AppText.T("web.notificationSettings.outcome." + outcome)</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (NotificationJob job in s_jobs)
+                        {
+                            <tr>
+                                <td>@AppText.T("web.notificationSettings.job." + job)</td>
+                                @foreach (NotificationOutcome outcome in s_outcomes)
+                                {
+                                    <td>
+                                        @if (NotificationSettings.IsApplicable(job, outcome))
+                                        {
+                                            <RadzenCheckBox TValue="bool" Value="@_settings.IsSelected(job, outcome)" Change="@(value => _settings.Select(job, outcome, value))"
+                                                            aria-label="@(AppText.T("web.notificationSettings.job." + job) + " · " + AppText.T("web.notificationSettings.outcome." + outcome))" />
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="form-row form-row-offset">
+            <RadzenButton Text="@AppText.T("web.notificationSettings.test")" Icon="send" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base"
+                          IsBusy="@_testing" BusyText="@AppText.T("web.notificationSettings.test")" Disabled="@string.IsNullOrWhiteSpace(_settings.AppriseUrl)" Click="@SendTestAsync" />
+        </div>
+        @if (_testResult != null)
+        {
+            <div class="form-row form-row-offset rf-notification-test-result @(_testResult.Succeeded ? "rf-notification-test-ok" : "rf-notification-test-failed")">
+                <RadzenIcon Icon="@(_testResult.Succeeded ? "check_circle" : "error")" />
+                <span>@_testResult.Message</span>
+            </div>
+        }
+    </div>
+    <div class="rf-dialog-footer">
+        <RadzenButton Text="@AppText.T("web.notificationSettings.save")" Icon="save" Click="@Save" />
+        <RadzenButton Text="@AppText.T("web.common.cancel")" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Click="@(() => CloseDialog())" />
+    </div>
+</div>
+
+@code {
+    /// <summary>
+    /// Lavori nelle righe della tabella degli eventi
+    /// </summary>
+    private static readonly NotificationJob[] s_jobs = { NotificationJob.RemuxAnalysis, NotificationJob.RemuxMerge, NotificationJob.Translation, NotificationJob.Project };
+
+    /// <summary>
+    /// Esiti nelle colonne della tabella degli eventi
+    /// </summary>
+    private static readonly NotificationOutcome[] s_outcomes = { NotificationOutcome.Finished, NotificationOutcome.Errors, NotificationOutcome.ActionRequired };
+
+    /// <summary>
+    /// Impostazioni in modifica
+    /// </summary>
+    private NotificationSettings _settings = new NotificationSettings();
+
+    /// <summary>
+    /// Password digitata, mai precompilata con quella salvata
+    /// </summary>
+    private string _passwordInput = "";
+
+    /// <summary>
+    /// True mentre la notifica di prova è in invio
+    /// </summary>
+    private bool _testing;
+
+    /// <summary>
+    /// Esito dell'ultima notifica di prova, null prima della prima
+    /// </summary>
+    private AppriseSendResult _testResult;
+
+    /// <summary>
+    /// Legge le impostazioni correnti
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        this._settings = this.SettingsService.Load();
+    }
+
+    /// <summary>
+    /// Manda una notifica di prova con i valori scritti, anche se non salvati: la password digitata, altrimenti quella salvata se non
+    /// rimossa
+    /// </summary>
+    private async Task SendTestAsync()
+    {
+        NotificationSettings test = this._settings.Clone();
+        test.AppriseUrl = test.AppriseUrl.Trim();
+        test.AuthUsername = test.AuthUsername.Trim();
+        if (!string.IsNullOrWhiteSpace(this._passwordInput))
+            test.AuthPassword = this._passwordInput;
+
+        this._testing = true;
+        this._testResult = null;
+        try
+        {
+            this._testResult = await this.AppriseClient.SendAsync(test, AppText.T("notifications.test.title"), AppText.T("notifications.test.body"),
+                AppriseNotificationType.Success, CancellationToken.None);
+        }
+        finally
+        {
+            this._testing = false;
+        }
+    }
+
+    /// <summary>
+    /// Salva le impostazioni e chiude il dialog
+    /// </summary>
+    private void Save()
+    {
+        if (!string.IsNullOrWhiteSpace(this._passwordInput))
+            this._settings.AuthPassword = this._passwordInput;
+
+        try
+        {
+            this.SettingsService.Save(this._settings);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
+        {
+            this.NotificationService.Notify(NotificationSeverity.Error, AppText.T("web.notificationSettings.saveFailed"), ex.Message, 8000);
+            return;
+        }
+
+        this.NotificationService.Notify(NotificationSeverity.Success, AppText.T("web.notificationSettings.savedToast"), "", 4000);
+        this.CloseDialog();
+    }
+}
