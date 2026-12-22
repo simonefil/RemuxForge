@@ -1114,24 +1114,9 @@
     {
         this.InvokeAsync(async () =>
         {
-            TranslationTask task = this.Orchestrator.CurrentTask;
-            if (analysis.Status == TranslationAnalysisStatus.Completed && task != null && task.Glossary != null)
-            {
-                this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyProposed"),
-                    AppText.Count("web.toolbox.subtitleTranslation.termsCount", task.Glossary.Terms.Count) + " · " + AppText.Count("web.toolbox.subtitleTranslation.charactersCount", task.Glossary.Characters.Count));
-            }
-            else if (analysis.Stop != null && analysis.Stop.Reason == TranslationStopReason.Stop)
-            {
-                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.subtitleTranslation.notifyStopped"), AppText.T("web.toolbox.subtitleTranslation.notifyResumable"));
-            }
-            else if (analysis.Stop != null && analysis.Stop.Reason == TranslationStopReason.UsageLimit)
-            {
-                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.subtitleTranslation.analysisPaused"), analysis.Stop.Message);
-            }
-            else if (analysis.Stop != null)
-            {
-                this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notifyFailed"), analysis.Stop.Message);
-            }
+            TranslationOutcome outcome = TranslationOutcome.FromAnalysis(analysis, this.Orchestrator.CurrentTask);
+            if (outcome != null)
+                this.Notify(outcome.Severity, outcome.Title, outcome.Detail);
 
             await this.OnStateChanged.InvokeAsync();
         });
@@ -1340,49 +1325,11 @@
     {
         this.InvokeAsync(async () =>
         {
-            TranslationJob job = result.Job;
-            TranslationStop stop = result.Stop;
-            string name = result.Phase == TranslationJobPhase.Review ? "Review" : "Translation";
-            if (stop != null && stop.Reason == TranslationStopReason.Stop)
-            {
-                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.subtitleTranslation.notify" + name + "Stopped"), AppText.T("web.toolbox.subtitleTranslation.notifyJobResumable"));
-            }
-            else if (stop != null && stop.Reason == TranslationStopReason.UsageLimit)
-            {
-                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.subtitleTranslation.notify" + name + "Paused"), stop.Message);
-            }
-            else if (stop != null)
-            {
-                this.Notify(NotificationSeverity.Error, AppText.T("web.toolbox.subtitleTranslation.notify" + name + "Failed"), stop.Message);
-            }
-            else if (result.Phase == TranslationJobPhase.Translation && job.Phase == TranslationJobPhase.Translation)
-            {
-                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.subtitleTranslation.notifyBlocked"), AppText.T("web.toolbox.subtitleTranslation.notifyBlockedDetail"));
-            }
-            else if (job.Phase == result.Phase)
-            {
-                // Fase non passata oltre senza fermata: file bloccati, che dopo la traduzione non si ricominciano
-                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.subtitleTranslation.notify" + name + "Blocked"), AppText.T("web.toolbox.subtitleTranslation.notifyBlockedAfterDetail"));
-            }
-            else if (result.Phase == TranslationJobPhase.Translation)
-            {
-                this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyTranslated"), AppText.Count("web.toolbox.subtitleTranslation.filesCount", job.FileIds.Count));
-            }
-            else if (result.Phase == TranslationJobPhase.Review && result.NotReviewed > 0)
-            {
-                this.Notify(NotificationSeverity.Warning, AppText.T("web.toolbox.subtitleTranslation.notifyReviewedPartial"),
-                    AppText.Count("web.toolbox.subtitleTranslation.notReviewedCount", result.NotReviewed, AppText.Count("web.toolbox.subtitleTranslation.correctedCount", result.Corrected)));
-            }
-            else if (result.Phase == TranslationJobPhase.Review && result.ReviewBlocks > 0)
-            {
-                this.Notify(NotificationSeverity.Success, AppText.T("web.toolbox.subtitleTranslation.notifyReviewed"), AppText.Count("web.toolbox.subtitleTranslation.correctedCount", result.Corrected));
-            }
-            else if (result.Phase == TranslationJobPhase.Review)
-            {
-                this.Notify(NotificationSeverity.Info, AppText.T("web.toolbox.subtitleTranslation.notifyReviewed"), AppText.T("web.toolbox.subtitleTranslation.notifyNothingToReview"));
-            }
+            TranslationOutcome outcome = TranslationOutcome.FromPhase(result);
+            if (outcome != null)
+                this.Notify(outcome.Severity, outcome.Title, outcome.Detail);
 
-            if (stop == null)
+            if (result.Stop == null)
                 this._step = this.TaskStep();
 
             await this.OnStateChanged.InvokeAsync();

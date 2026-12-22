@@ -162,9 +162,9 @@ namespace RemuxForge.Core.Toolbox.Projects
         #region Eventi
 
         /// <summary>
-        /// Fermata o fine del giro da mostrare all'utente: titolo e dettaglio con gli episodi
+        /// Fermata o fine del giro da mostrare all'utente: stato, titolo e dettaglio con gli episodi
         /// </summary>
-        public event Action<string, string> Notice;
+        public event Action<ProjectRunNotice> Notice;
 
         #endregion
 
@@ -1614,7 +1614,9 @@ namespace RemuxForge.Core.Toolbox.Projects
                 {
                     string reason = string.Join(" · ", init.Errors.Select(issue => issue.Message));
                     this._log(AppText.F("toolbox.project.langNotReady", this._project.LangLabel(lang), reason));
-                    this.Notice?.Invoke(AppText.T("web.toolbox.project.run.Stopped"), AppText.F("toolbox.project.langNotReady", this._project.LangLabel(lang), reason));
+                    // Il giro qui è ancora in lavorazione: lo stato dell'avviso è la fermata che segue
+                    this.Notice?.Invoke(new ProjectRunNotice(ProjectRunState.Stopped, AppText.T("web.toolbox.project.run.Stopped"),
+                        new List<string> { AppText.F("toolbox.project.langNotReady", this._project.LangLabel(lang), reason) }, ""));
                     return false;
                 }
                 this._langs[lang.Id] = (options, pipeline);
@@ -2618,7 +2620,8 @@ namespace RemuxForge.Core.Toolbox.Projects
         private void Finish(ProjectRunState state, bool notify)
         {
             string title = "";
-            string detail = "";
+            List<string> items = new List<string>();
+            string separator = "";
             lock (this._lock)
             {
                 this._project.RunState = state;
@@ -2651,25 +2654,28 @@ namespace RemuxForge.Core.Toolbox.Projects
                             .Where(item => item.state != null).Select(item => AppText.F("toolbox.project.waitingStep", this.ElementLabel(item.element),
                                 AppText.T("web.toolbox.project.stepName." + item.state.Step), AppText.T("web.toolbox.project.status." + item.state.Status))));
                     title = AppText.T("web.toolbox.project.run.WaitingForUser");
-                    detail = parts.Count > 0 ? string.Join(" · ", parts) : AppText.Count("toolbox.project.waitingAnalyzed", analyzed);
+                    items = parts.Count > 0 ? parts : new List<string> { AppText.Count("toolbox.project.waitingAnalyzed", analyzed) };
+                    separator = " · ";
                 }
                 else if (state == ProjectRunState.FinishedWithStuck)
                 {
                     title = AppText.T("toolbox.project.finishedStuckTitle");
-                    detail = string.Join(", ", stuck.Select(this.ElementLabel));
+                    items = stuck.Select(this.ElementLabel).ToList();
+                    separator = ", ";
                 }
                 else if (state == ProjectRunState.Finished)
                 {
                     title = AppText.T("toolbox.project.finishedTitle");
-                    detail = AppText.F("toolbox.project.finished", this._project.Elements.Count(element => element.Included && !IsExcluded(element)),
-                        this._project.Elements.Count(element => element.Included && IsExcluded(element)));
+                    items.Add(AppText.F("toolbox.project.finished", this._project.Elements.Count(element => element.Included && !IsExcluded(element)),
+                        this._project.Elements.Count(element => element.Included && IsExcluded(element))));
                 }
             }
             this._changed();
             if (!notify || title.Length == 0)
                 return;
-            this._log(title + (detail.Length > 0 ? ": " + detail : ""));
-            this.Notice?.Invoke(title, detail);
+            ProjectRunNotice notice = new ProjectRunNotice(state, title, items, separator);
+            this._log(title + (notice.Detail.Length > 0 ? ": " + notice.Detail : ""));
+            this.Notice?.Invoke(notice);
         }
 
         /// <summary>

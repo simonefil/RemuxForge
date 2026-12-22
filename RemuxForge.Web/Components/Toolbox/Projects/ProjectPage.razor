@@ -916,12 +916,11 @@
     /// <summary>
     /// Toast di una fermata o della fine del giro
     /// </summary>
-    /// <param name="title">Titolo</param>
-    /// <param name="detail">Testo</param>
-    private void HandleRunNotice(string title, string detail)
+    /// <param name="notice">Avviso del giro</param>
+    private void HandleRunNotice(ProjectRunNotice notice)
     {
-        this.InvokeAsync(() => this.Notify(this.Orchestrator.CurrentProject?.RunState == ProjectRunState.Finished ? NotificationSeverity.Success : NotificationSeverity.Warning,
-            title, detail));
+        this.InvokeAsync(() => this.Notify(notice.State == ProjectRunState.Finished ? NotificationSeverity.Success : NotificationSeverity.Warning,
+            notice.Title, notice.Detail));
     }
 
     /// <summary>

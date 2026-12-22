@@ -67,6 +67,15 @@ namespace RemuxForge.Web.Services
 
         #endregion
 
+        #region Eventi
+
+        /// <summary>
+        /// Analisi o mux finiti, fermati o interrotti da un errore, con l'esito degli episodi del lotto; emesso a card libera
+        /// </summary>
+        public event Action<RemuxOperationSummary> OnOperationFinished;
+
+        #endregion
+
         #region Costruttore
 
         /// <summary>
@@ -847,9 +856,11 @@ namespace RemuxForge.Web.Services
             {
                 bool stopped = false;
                 bool failed = false;
+                string failureMessage = "";
+                System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
+                RemuxOperationSummary summary;
                 try
                 {
-                    System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
                     this.BeginProgress(AppText.T(operationKey), records.Count, false);
                     try
                     {
@@ -874,6 +885,7 @@ namespace RemuxForge.Web.Services
                     catch (Exception ex)
                     {
                         failed = true;
+                        failureMessage = ex.Message;
                         this.AppendLog(AppText.F(errorLogKey, ex.Message));
                         this.CompleteProgress(AppText.T(errorProgressKey));
                     }
@@ -892,8 +904,14 @@ namespace RemuxForge.Web.Services
                 }
                 finally
                 {
+                    lock (this.StateLock)
+                    {
+                        // Lo stop richiesto conta anche quando l'annullamento è arrivato come errore di un processo
+                        summary = RemuxOperationSummary.Of(RemuxOperationKind.Analysis, records, stopped || this.IsStopRequested(), failureMessage, batchStopwatch.ElapsedMilliseconds);
+                    }
                     this.SetBusy(false);
                 }
+                this.OnOperationFinished?.Invoke(summary);
             });
         }
 
@@ -915,10 +933,12 @@ namespace RemuxForge.Web.Services
             return this.TryRunExclusive(() =>
             {
                 bool stopped = false;
+                string failureMessage = "";
+                System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
+                RemuxOperationSummary summary;
                 try
                 {
                     this.BeginProgress(AppText.T(operationKey), records.Count, false);
-                    System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
                         for (int i = 0; i < records.Count && !this.IsStopRequested(); i++)
@@ -941,14 +961,21 @@ namespace RemuxForge.Web.Services
                     }
                     catch (Exception ex)
                     {
+                        failureMessage = ex.Message;
                         this.AppendLog(AppText.F(errorLogKey, ex.Message));
                         this.CompleteProgress(AppText.T(errorProgressKey));
                     }
                 }
                 finally
                 {
+                    lock (this.StateLock)
+                    {
+                        // Lo stop richiesto conta anche quando l'annullamento è arrivato come errore di un processo
+                        summary = RemuxOperationSummary.Of(RemuxOperationKind.Merge, records, stopped || this.IsStopRequested(), failureMessage, batchStopwatch.ElapsedMilliseconds);
+                    }
                     this.SetBusy(false);
                 }
+                this.OnOperationFinished?.Invoke(summary);
             });
         }
 

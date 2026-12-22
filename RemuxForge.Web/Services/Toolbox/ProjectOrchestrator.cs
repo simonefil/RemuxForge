@@ -101,9 +101,14 @@ namespace RemuxForge.Web.Services.Toolbox
         #region Eventi
 
         /// <summary>
-        /// Fermata o fine del giro da mostrare all'utente: titolo e dettaglio
+        /// Fermata o fine del giro da mostrare all'utente: stato, titolo e dettaglio
         /// </summary>
-        public event Action<string, string> RunNotice;
+        public event Action<ProjectRunNotice> RunNotice;
+
+        /// <summary>
+        /// Giro interrotto da un errore imprevisto, non dallo stop: nome del Project e messaggio dell'errore
+        /// </summary>
+        public event Action<string, string> RunFailed;
 
         /// <summary>
         /// Richiesta di aprire l'editor EditMap su un episodio del Project
@@ -939,7 +944,7 @@ namespace RemuxForge.Web.Services.Toolbox
                     }
                     this.NotifyRecordsChanged();
                 }, ex => this._logger.LogError(ex, "Project step failed"), this._translator, this._downloader);
-                this._run.Notice += (title, detail) => this.RunNotice?.Invoke(title, detail);
+                this._run.Notice += notice => this.RunNotice?.Invoke(notice);
             }
             lock (this._editorSessions)
             {
@@ -1098,9 +1103,10 @@ namespace RemuxForge.Web.Services.Toolbox
             }
             catch (Exception ex)
             {
-                if (!this.IsOperationStopped(ex))
+                bool stopped = this.IsOperationStopped(ex);
+                if (!stopped)
                     this._logger.LogError(ex, "Project run failed");
-                this.AppendLog(this.IsOperationStopped(ex) ? AppText.T("toolbox.project.runStopped") : AppText.F(TEXT_PREFIX + ".runFailed", ex.Message));
+                this.AppendLog(stopped ? AppText.T("toolbox.project.runStopped") : AppText.F(TEXT_PREFIX + ".runFailed", ex.Message));
                 lock (this.StateLock)
                 {
                     if (this._project == project)
@@ -1109,6 +1115,8 @@ namespace RemuxForge.Web.Services.Toolbox
                         this._store.Save(project);
                     }
                 }
+                if (!stopped)
+                    this.RunFailed?.Invoke(project.Name, ex.Message);
             }
             finally
             {
