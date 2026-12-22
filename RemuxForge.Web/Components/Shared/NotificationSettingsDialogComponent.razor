@@ -52,7 +52,7 @@
                                         @if (NotificationSettings.IsApplicable(job, outcome))
                                         {
                                             <RadzenCheckBox TValue="bool" Value="@_settings.IsSelected(job, outcome)" Change="@(value => _settings.Select(job, outcome, value))"
-                                                            aria-label="@(AppText.T("web.notificationSettings.job." + job) + " · " + AppText.T("web.notificationSettings.outcome." + outcome))" />
+                                                            AriaLabel="@(AppText.T("web.notificationSettings.job." + job) + " · " + AppText.T("web.notificationSettings.outcome." + outcome))" />
                                         }
                                     </td>
                                 }
