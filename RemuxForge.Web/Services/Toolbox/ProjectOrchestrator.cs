@@ -106,7 +106,7 @@ namespace RemuxForge.Web.Services.Toolbox
         public event Action<ProjectRunNotice> RunNotice;
 
         /// <summary>
-        /// Giro interrotto da un errore imprevisto, non dallo stop: nome del Project e messaggio dell'errore
+        /// Giro interrotto da un errore imprevisto, non dallo stop, in un'operazione sull'intero giro: nome del Project e messaggio dell'errore
         /// </summary>
         public event Action<string, string> RunFailed;
 
@@ -218,7 +218,11 @@ namespace RemuxForge.Web.Services.Toolbox
             this.NotifyRecordsChanged();
             // Un giro avviato riprende alla riapertura: le sincronizzazioni perse con la chiusura si rifanno
             if (project.RunState != ProjectRunState.NotStarted)
-                this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.Resume(cancellation)));
+            {
+                // Solo la ripresa di un giro che era in corso è un'operazione sull'intero giro
+                bool running = project.RunState == ProjectRunState.Working;
+                this.TryRunExclusive(() => this.RunExclusiveStep(project, running, (projectRun, cancellation) => projectRun.Resume(cancellation)));
+            }
             return "";
         }
 
@@ -527,7 +531,7 @@ namespace RemuxForge.Web.Services.Toolbox
             }
             if (error.Length > 0)
                 return error;
-            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.Start(cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, true, (projectRun, cancellation) => projectRun.Start(cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -549,7 +553,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 return error;
             if (this.CurrentRun.GlossaryPending)
                 return AppText.T(TEXT_PREFIX + ".glossaryFirst");
-            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.Proceed(cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, true, (projectRun, cancellation) => projectRun.Proceed(cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -563,7 +567,7 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.Retry(elementId, cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, false, (projectRun, cancellation) => projectRun.Retry(elementId, cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -578,7 +582,7 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.RetryFinishing(elementId, step, cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, false, (projectRun, cancellation) => projectRun.RetryFinishing(elementId, step, cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -593,7 +597,7 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.RetryExtraction(elementId, rowId, cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, false, (projectRun, cancellation) => projectRun.RetryExtraction(elementId, rowId, cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -608,7 +612,7 @@ namespace RemuxForge.Web.Services.Toolbox
             Project project = this.CurrentProject;
             if (project == null)
                 return AppText.T(TEXT_PREFIX + ".noProject");
-            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, (projectRun, cancellation) => projectRun.ProceedWithoutSubtitle(elementId, rowId, cancellation)));
+            bool started = this.TryRunExclusive(() => this.RunExclusiveStep(project, false, (projectRun, cancellation) => projectRun.ProceedWithoutSubtitle(elementId, rowId, cancellation)));
             return started ? "" : AppText.T(TEXT_PREFIX + ".busy");
         }
 
@@ -714,7 +718,7 @@ namespace RemuxForge.Web.Services.Toolbox
             if (this.IsBusy)
                 return AppText.T(TEXT_PREFIX + ".busy");
             if (projectRun.UpdateDelay(elementId, langId, audioDelayMs, subDelayMs))
-                this.TryRunExclusive(() => this.RunExclusiveStep(project, (current, cancellation) => current.RedoPieces(elementId, langId, cancellation)));
+                this.TryRunExclusive(() => this.RunExclusiveStep(project, false, (current, cancellation) => current.RedoPieces(elementId, langId, cancellation)));
             return "";
         }
 
@@ -743,7 +747,7 @@ namespace RemuxForge.Web.Services.Toolbox
                 string error = projectRun.UpdateEditMap(elementId, langId, request.Map, request.SourceDurationMs, request.LanguageDurationMs, request.SourceTailToleranceMs,
                     out bool redo);
                 if (error.Length == 0 && redo)
-                    this.TryRunExclusive(() => this.RunExclusiveStep(project, (running, cancellation) => running.RedoPieces(elementId, langId, cancellation)));
+                    this.TryRunExclusive(() => this.RunExclusiveStep(project, false, (running, cancellation) => running.RedoPieces(elementId, langId, cancellation)));
                 return error;
             }));
         }
@@ -1071,8 +1075,10 @@ namespace RemuxForge.Web.Services.Toolbox
         /// lavorare il giro
         /// </summary>
         /// <param name="project">Project aperto alla partenza</param>
+        /// <param name="wholeRun">True per un'operazione sull'intero giro, che notifica l'errore imprevisto; false per un comando sul singolo
+        /// episodio</param>
         /// <param name="body">Lavoro del giro</param>
-        private void RunExclusiveStep(Project project, Action<ProjectRun, CancellationToken> body)
+        private void RunExclusiveStep(Project project, bool wholeRun, Action<ProjectRun, CancellationToken> body)
         {
             this.SetBusy(true, AppText.T(TEXT_PREFIX + ".running"));
             try
@@ -1115,7 +1121,7 @@ namespace RemuxForge.Web.Services.Toolbox
                         this._store.Save(project);
                     }
                 }
-                if (!stopped)
+                if (!stopped && wholeRun)
                     this.RunFailed?.Invoke(project.Name, ex.Message);
             }
             finally
