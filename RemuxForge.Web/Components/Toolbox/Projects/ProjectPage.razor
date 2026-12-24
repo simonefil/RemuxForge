@@ -792,12 +792,12 @@
                 <span class="rf-project-step-extra">
                     @if (errors.TryGetValue(key, out string error))
                     {
-                        <span class="rf-project-step-dot rf-project-step-dot-danger" role="img" aria-label="@AppText.T("web.toolbox.project.status.Error")" title="@error"></span>
+                        <span class="rf-status-dot rf-project-step-dot-danger" role="img" aria-label="@AppText.T("web.toolbox.project.status.Error")" title="@error"></span>
                     }
                     else if (key == RUN && (Orchestrator.CurrentProject?.RunState == ProjectRunState.WaitingForUser || Orchestrator.CurrentProject?.Elements.Exists(element =>
                         element.Included && !ProjectRun.IsExcluded(element) && element.States.Exists(state => state.Status == ProjectStepStatus.WaitingForUser)) == true))
                     {
-                        <span class="rf-project-step-dot rf-project-step-dot-warning" role="img" aria-label="@AppText.T("web.toolbox.project.status.WaitingForUser")"></span>
+                        <span class="rf-status-dot rf-project-step-dot-warning" role="img" aria-label="@AppText.T("web.toolbox.project.status.WaitingForUser")"></span>
                     }
                 </span>
             </span>

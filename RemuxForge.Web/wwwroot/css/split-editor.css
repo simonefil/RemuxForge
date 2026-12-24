@@ -257,11 +257,7 @@
 
 /* Centrato nella colonna dei numeri dei segmenti: nome del file e tempi partono dalla stessa x */
 .split-editor-dot {
-    width: .625rem;
-    height: .625rem;
     margin-inline: .3125rem;
-    flex: 0 0 auto;
-    border-radius: 50%;
     background: var(--c);
 }
 

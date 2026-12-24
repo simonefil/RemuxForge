@@ -131,7 +131,7 @@
                         <div class="split-editor-drop split-editor-drop-output" data-drop="output" @ondrop="@(() => DropOutputAsync(outputIndex))"></div>
                         <div @key="output.Id" class="split-editor-card @(active ? "is-active" : "") @(errors > 0 ? "has-error" : "")" style="--c: @SplitEditorLayout.OutputColor(outputIndex)">
                             <div class="split-editor-card-head" draggable="@(_renamingId == output.Id ? "false" : "true")" data-drag-kind="output" data-drag-label="@FileName(output.Id)" title="@T("outputDragHelp")" @ondragstart="@(() => BeginOutputDrag(output.Id))" @onclick="@(() => SelectOutputAsync(output.Id))" @oncontextmenu="@(args => OpenOutputMenu(output.Id, args))" @oncontextmenu:preventDefault="true">
-                                <span class="split-editor-dot" aria-hidden="true"></span>
+                                <span class="rf-status-dot split-editor-dot" aria-hidden="true"></span>
                                 @if (_renamingId == output.Id)
                                 {
                                     <input class="split-editor-name-input" value="@_name" data-model="@FileName(output.Id)" aria-label="@T("name")" aria-invalid="@(NameInvalid ? "true" : "false")" @oninput="NameInput" @onkeydown="@(args => NameKeyAsync(output.Id, args))" @onblur="@(() => CommitRenameAsync(output.Id))" @onclick:stopPropagation="true" />

@@ -75,13 +75,6 @@
 }
 
 /* Lo stato nella navigazione è un pallino del colore del suo badge: il testo sta in testa alla sezione */
-.rf-project .rf-project-step-dot {
-    width: 0.625rem;
-    height: 0.625rem;
-    flex: 0 0 auto;
-    border-radius: 50%;
-}
-
 .rf-project .rf-project-step-dot-warning {
     background: var(--rz-warning);
 }

@@ -86,6 +86,14 @@ table {
     color: var(--rz-text-selection-color);
 }
 
+/* Pallino di stato: colore e margini li dà chi lo usa */
+.rf-status-dot {
+    width: 0.625rem;
+    height: 0.625rem;
+    flex: 0 0 auto;
+    border-radius: 50%;
+}
+
 /* Lingua singola (LanguageChipsComponent): il chip compatto sta nell'altezza degli altri input */
 .rf-language-single .rz-chip {
     max-width: 100%;
