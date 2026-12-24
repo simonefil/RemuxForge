@@ -9,6 +9,7 @@ using RemuxForge.Core.Media;
 using RemuxForge.Core.Pipeline;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -852,66 +853,53 @@ namespace RemuxForge.Web.Services
         /// <returns>True se l'analisi è partita</returns>
         private bool RunAnalysis(List<FileProcessingRecord> records, string operationKey, string completedKey, string stoppedLogKey, string timeLogKey, string errorLogKey, string errorProgressKey)
         {
-            return this.TryRunExclusive(() =>
+            return this.RunOperation(RemuxOperationKind.Analysis, records, operationKey, stopwatch =>
             {
                 bool stopped = false;
                 bool failed = false;
                 string failureMessage = "";
-                System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
-                RemuxOperationSummary summary;
+
                 try
                 {
-                    this.BeginProgress(AppText.T(operationKey), records.Count, false);
-                    try
+                    for (int i = 0; i < records.Count && !stopped; i++)
                     {
-                        for (int i = 0; i < records.Count && !stopped; i++)
+                        if (this.IsStopRequested())
                         {
-                            if (this.IsStopRequested())
-                            {
-                                stopped = true;
-                                break;
-                            }
-
-                            this.UpdateProgress(records[i].SourceFileName, i + 1, i, 5, AppText.T("web.progress.analysis"), false, false);
-                            this._pipeline.AnalyzeFile(records[i], this.OperationCancellationToken);
-                            this.NotifyRecordsChanged();
-                            this.UpdateProgress(records[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
+                            stopped = true;
+                            break;
                         }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        stopped = true;
-                    }
-                    catch (Exception ex)
-                    {
-                        failed = true;
-                        failureMessage = ex.Message;
-                        this.AppendLog(AppText.F(errorLogKey, ex.Message));
-                        this.CompleteProgress(AppText.T(errorProgressKey));
-                    }
 
-                    if (stopped)
-                    {
-                        this.AppendLog(AppText.T(stoppedLogKey));
-                        this.CompleteProgress(AppText.T("web.progress.analysisStopped"));
-                    }
-                    else if (!failed)
-                    {
-                        if (timeLogKey.Length > 0)
-                            this.AppendLog(AppText.F(timeLogKey, Utils.FormatDuration(batchStopwatch.ElapsedMilliseconds)));
-                        this.CompleteProgress(AppText.T(completedKey));
+                        this.UpdateProgress(records[i].SourceFileName, i + 1, i, 5, AppText.T("web.progress.analysis"), false, false);
+                        this._pipeline.AnalyzeFile(records[i], this.OperationCancellationToken);
+                        this.NotifyRecordsChanged();
+                        this.UpdateProgress(records[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
                     }
                 }
-                finally
+                catch (OperationCanceledException)
                 {
-                    lock (this.StateLock)
-                    {
-                        // Lo stop richiesto conta anche quando l'annullamento è arrivato come errore di un processo
-                        summary = RemuxOperationSummary.Of(RemuxOperationKind.Analysis, records, stopped || this.IsStopRequested(), failureMessage, batchStopwatch.ElapsedMilliseconds);
-                    }
-                    this.SetBusy(false);
+                    stopped = true;
                 }
-                this.OnOperationFinished?.Invoke(summary);
+                catch (Exception ex)
+                {
+                    failed = true;
+                    failureMessage = ex.Message;
+                    this.AppendLog(AppText.F(errorLogKey, ex.Message));
+                    this.CompleteProgress(AppText.T(errorProgressKey));
+                }
+
+                if (stopped)
+                {
+                    this.AppendLog(AppText.T(stoppedLogKey));
+                    this.CompleteProgress(AppText.T("web.progress.analysisStopped"));
+                }
+                else if (!failed)
+                {
+                    if (timeLogKey.Length > 0)
+                        this.AppendLog(AppText.F(timeLogKey, Utils.FormatDuration(stopwatch.ElapsedMilliseconds)));
+                    this.CompleteProgress(AppText.T(completedKey));
+                }
+
+                return (stopped, failureMessage);
             });
         }
 
@@ -930,48 +918,70 @@ namespace RemuxForge.Web.Services
         /// <returns>True se il merge è partito</returns>
         private bool RunMerge(List<FileProcessingRecord> records, bool rewriteDone, string operationKey, string stoppedLogKey, string completedKey, string completedLogKey, string errorLogKey, string errorProgressKey)
         {
+            return this.RunOperation(RemuxOperationKind.Merge, records, operationKey, stopwatch =>
+            {
+                bool stopped = false;
+                string failureMessage = "";
+
+                try
+                {
+                    for (int i = 0; i < records.Count && !this.IsStopRequested(); i++)
+                    {
+                        if (rewriteDone && records[i].Status == FileStatus.Done && !this._options.Overwrite)
+                            records[i].ReopenForRemux();
+                        this.UpdateProgress(records[i].SourceFileName, i + 1, i, 10, AppText.T("web.progress.merge"), false, false);
+                        this._pipeline.MergeFile(records[i], this.OperationCancellationToken);
+                        this.NotifyRecordsChanged();
+                        this.UpdateProgress(records[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
+                    }
+
+                    // Lo stop si controlla anche dopo l'ultima coppia, che il controllo in testa al ciclo non rivede
+                    stopped = this.IsStopRequested();
+                    if (stopped && stoppedLogKey.Length > 0)
+                        this.AppendLog(AppText.T(stoppedLogKey));
+                    else if (!stopped && completedLogKey.Length > 0)
+                        this.AppendLog(AppText.F(completedLogKey, Utils.FormatDuration(stopwatch.ElapsedMilliseconds)));
+                    this.CompleteProgress(AppText.T(stopped ? "web.progress.mergeStopped" : completedKey));
+                }
+                catch (Exception ex)
+                {
+                    failureMessage = ex.Message;
+                    this.AppendLog(AppText.F(errorLogKey, ex.Message));
+                    this.CompleteProgress(AppText.T(errorProgressKey));
+                }
+
+                return (stopped, failureMessage);
+            });
+        }
+
+        /// <summary>
+        /// Esegue in background un'operazione sul lotto e ne chiude lo stato: riepilogo sotto il lock, card libera, poi l'evento di fine
+        /// </summary>
+        /// <param name="kind">Operazione</param>
+        /// <param name="records">Record del lotto</param>
+        /// <param name="operationKey">Testo dell'operazione nell'avanzamento</param>
+        /// <param name="body">Lavoro sul lotto, con il cronometro dell'operazione: dice se è stato fermato e il messaggio dell'errore che
+        /// l'ha interrotto, vuoto senza</param>
+        /// <returns>True se l'operazione è partita</returns>
+        private bool RunOperation(RemuxOperationKind kind, List<FileProcessingRecord> records, string operationKey, Func<Stopwatch, (bool Stopped, string FailureMessage)> body)
+        {
             return this.TryRunExclusive(() =>
             {
                 bool stopped = false;
                 string failureMessage = "";
-                System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
+                Stopwatch stopwatch = Stopwatch.StartNew();
                 RemuxOperationSummary summary;
                 try
                 {
                     this.BeginProgress(AppText.T(operationKey), records.Count, false);
-                    try
-                    {
-                        for (int i = 0; i < records.Count && !this.IsStopRequested(); i++)
-                        {
-                            if (rewriteDone && records[i].Status == FileStatus.Done && !this._options.Overwrite)
-                                records[i].ReopenForRemux();
-                            this.UpdateProgress(records[i].SourceFileName, i + 1, i, 10, AppText.T("web.progress.merge"), false, false);
-                            this._pipeline.MergeFile(records[i], this.OperationCancellationToken);
-                            this.NotifyRecordsChanged();
-                            this.UpdateProgress(records[i].SourceFileName, i + 1, i + 1, 100, AppText.T("web.progress.completed"), false, false);
-                        }
-
-                        // Lo stop si controlla anche dopo l'ultima coppia, che il controllo in testa al ciclo non rivede
-                        stopped = this.IsStopRequested();
-                        if (stopped && stoppedLogKey.Length > 0)
-                            this.AppendLog(AppText.T(stoppedLogKey));
-                        else if (!stopped && completedLogKey.Length > 0)
-                            this.AppendLog(AppText.F(completedLogKey, Utils.FormatDuration(batchStopwatch.ElapsedMilliseconds)));
-                        this.CompleteProgress(AppText.T(stopped ? "web.progress.mergeStopped" : completedKey));
-                    }
-                    catch (Exception ex)
-                    {
-                        failureMessage = ex.Message;
-                        this.AppendLog(AppText.F(errorLogKey, ex.Message));
-                        this.CompleteProgress(AppText.T(errorProgressKey));
-                    }
+                    (stopped, failureMessage) = body(stopwatch);
                 }
                 finally
                 {
                     lock (this.StateLock)
                     {
                         // Lo stop richiesto conta anche quando l'annullamento è arrivato come errore di un processo
-                        summary = RemuxOperationSummary.Of(RemuxOperationKind.Merge, records, stopped || this.IsStopRequested(), failureMessage, batchStopwatch.ElapsedMilliseconds);
+                        summary = RemuxOperationSummary.Of(kind, records, stopped || this.IsStopRequested(), failureMessage, stopwatch.ElapsedMilliseconds);
                     }
                     this.SetBusy(false);
                 }
