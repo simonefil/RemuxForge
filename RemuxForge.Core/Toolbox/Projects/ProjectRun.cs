@@ -1874,7 +1874,7 @@ namespace RemuxForge.Core.Toolbox.Projects
                     FileStatus.Analyzed => (ProjectStepStatus.Analyzed, ProjectReason.None),
                     FileStatus.Skipped => (ProjectStepStatus.Error, skip),
                     // Un'analisi rifiutata con la mappa candidata attende l'utente nell'editor
-                    FileStatus.Error when record.DeepAnalysisMap != null => (ProjectStepStatus.WaitingForUser, failure),
+                    _ when record.IsWaitingForMapReview => (ProjectStepStatus.WaitingForUser, failure),
                     _ => (ProjectStepStatus.Error, failure)
                 };
                 lock (this._lock)

@@ -113,7 +113,7 @@ namespace RemuxForge.Web.Services
                     summary.Completed++;
                 else if (kind == RemuxOperationKind.Analysis && record.Status == FileStatus.Skipped)
                     summary.Skipped++;
-                else if (kind == RemuxOperationKind.Analysis && record.Status == FileStatus.Error && record.DeepAnalysisMap != null)
+                else if (kind == RemuxOperationKind.Analysis && record.IsWaitingForMapReview)
                     summary.Waiting.Add(record.SourceFileName);
                 else if (record.Status == FileStatus.Skipped || record.Status == FileStatus.Error || record.Status == FileStatus.MuxError)
                 {

@@ -633,6 +633,11 @@ namespace RemuxForge.Core.Models
         public bool DeepAnalysisApplied { get; set; }
 
         /// <summary>
+        /// True quando l'analisi è stata rifiutata ma ha lasciato una mappa candidata: il record attende l'utente nell'editor
+        /// </summary>
+        public bool IsWaitingForMapReview { get { return this.Status == FileStatus.Error && this.DeepAnalysisMap != null; } }
+
+        /// <summary>
         /// Indica che la EditMap attiva è stata sostituita manualmente dopo lo scan
         /// </summary>
         public bool DeepAnalysisMapManuallyEdited { get; set; }
