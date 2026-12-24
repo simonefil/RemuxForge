@@ -48,7 +48,7 @@ namespace RemuxForge.Web.Services
         {
             this._httpClient = new HttpClient();
             this._httpClient.Timeout = TimeSpan.FromSeconds(20);
-            this._httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("RemuxForge", NormalizeVersion(Utils.GetVersion())));
+            this._httpClient.DefaultRequestHeaders.UserAgent.Add(Utils.CreateUserAgent());
             this._httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
             this._latestVersion = "";
             this._releaseUrl = "";
@@ -132,10 +132,10 @@ namespace RemuxForge.Web.Services
             }
 
             if (string.IsNullOrEmpty(tagName) || string.IsNullOrEmpty(htmlUrl) ||
-                !Version.TryParse(NormalizeVersion(tagName), out latest) || !Version.TryParse(NormalizeVersion(Utils.GetVersion()), out current))
+                !Version.TryParse(Utils.NormalizeVersion(tagName), out latest) || !Version.TryParse(Utils.NormalizeVersion(Utils.GetVersion()), out current))
                 return;
 
-            string latestVersion = latest > current ? NormalizeVersion(tagName) : "";
+            string latestVersion = latest > current ? Utils.NormalizeVersion(tagName) : "";
             string releaseUrl = latest > current ? htmlUrl : "";
             if (string.Equals(latestVersion, this._latestVersion, StringComparison.Ordinal) && string.Equals(releaseUrl, this._releaseUrl, StringComparison.Ordinal))
                 return;
@@ -143,23 +143,6 @@ namespace RemuxForge.Web.Services
             this._latestVersion = latestVersion;
             this._releaseUrl = releaseUrl;
             this.OnUpdateChanged?.Invoke();
-        }
-
-        /// <summary>
-        /// Riduce tag e versione informativa alla parte numerica: v5.6.1 e 5.6.1+abc diventano 5.6.1
-        /// </summary>
-        /// <param name="version">Tag o versione da normalizzare</param>
-        /// <returns>Versione numerica</returns>
-        private static string NormalizeVersion(string version)
-        {
-            string result = version != null ? version.Trim() : "";
-            int suffix = result.IndexOfAny(new char[] { '+', '-' });
-            if (suffix >= 0)
-                result = result.Substring(0, suffix);
-            if (result.StartsWith("v", StringComparison.OrdinalIgnoreCase))
-                result = result.Substring(1);
-
-            return result;
         }
 
         #endregion

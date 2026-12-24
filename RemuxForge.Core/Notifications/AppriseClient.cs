@@ -55,12 +55,9 @@ namespace RemuxForge.Core.Notifications
         /// </summary>
         public AppriseClient()
         {
-            string version = Utils.GetVersion();
-            int metadata = version.IndexOf('+');
-
             this._httpClient = new HttpClient();
             this._httpClient.Timeout = REQUEST_TIMEOUT;
-            this._httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("RemuxForge", metadata >= 0 ? version.Substring(0, metadata) : version));
+            this._httpClient.DefaultRequestHeaders.UserAgent.Add(Utils.CreateUserAgent());
         }
 
         #endregion

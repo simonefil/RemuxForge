@@ -4,6 +4,7 @@ using RemuxForge.Core.Models;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
 
@@ -189,6 +190,32 @@ namespace RemuxForge.Core.Infrastructure
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Riduce tag e versione informativa alla parte numerica: v5.6.1 e 5.6.1+abc diventano 5.6.1
+        /// </summary>
+        /// <param name="version">Tag o versione da normalizzare</param>
+        /// <returns>Versione numerica</returns>
+        public static string NormalizeVersion(string version)
+        {
+            string result = version != null ? version.Trim() : "";
+            int suffix = result.IndexOfAny(new char[] { '+', '-' });
+            if (suffix >= 0)
+                result = result.Substring(0, suffix);
+            if (result.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+                result = result.Substring(1);
+
+            return result;
+        }
+
+        /// <summary>
+        /// Prodotto e versione numerica dichiarati nello User-Agent delle richieste HTTP
+        /// </summary>
+        /// <returns>Valore «RemuxForge/versione»</returns>
+        public static ProductInfoHeaderValue CreateUserAgent()
+        {
+            return new ProductInfoHeaderValue("RemuxForge", NormalizeVersion(GetVersion()));
         }
 
         /// <summary>
