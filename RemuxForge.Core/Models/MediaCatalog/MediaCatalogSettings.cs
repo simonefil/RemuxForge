@@ -1,3 +1,5 @@
+using RemuxForge.Core.Infrastructure;
+
 namespace RemuxForge.Core.Models
 {
     /// <summary>
@@ -15,7 +17,7 @@ namespace RemuxForge.Core.Models
     /// <summary>
     /// Contenuto del file privato delle impostazioni dei cataloghi media
     /// </summary>
-    public class MediaCatalogSettings
+    public class MediaCatalogSettings : IPrivateSettings<MediaCatalogSettings>
     {
         #region Costruttore
 

@@ -1,17 +1,14 @@
 using RemuxForge.Core.Configuration;
 using RemuxForge.Core.Infrastructure;
-using RemuxForge.Core.Localization;
 using RemuxForge.Core.Models;
 using System;
-using System.IO;
-using System.Text.Json;
 
 namespace RemuxForge.Core.MediaCatalog
 {
     /// <summary>
     /// Impostazioni dei cataloghi media: file privato nella cartella di configurazione, tenuto in memoria dopo la prima lettura
     /// </summary>
-    public class MediaCatalogSettingsService
+    public class MediaCatalogSettingsService : PrivateSettingsService<MediaCatalogSettings>
     {
         #region Costanti
 
@@ -27,96 +24,26 @@ namespace RemuxForge.Core.MediaCatalog
 
         #endregion
 
-        #region Variabili di classe
-
-        /// <summary>
-        /// File delle impostazioni
-        /// </summary>
-        private readonly PrivateJsonFile<MediaCatalogSettings> _file;
-
-        /// <summary>
-        /// Serializza lettura e scrittura
-        /// </summary>
-        private readonly object _fileLock;
-
-        /// <summary>
-        /// Impostazioni correnti, null finché non lette
-        /// </summary>
-        private MediaCatalogSettings _current;
-
-        #endregion
-
         #region Costruttore
 
         /// <summary>
         /// Costruttore
         /// </summary>
         /// <param name="configFolder">Cartella configurazione RemuxForge</param>
-        public MediaCatalogSettingsService(string configFolder)
+        public MediaCatalogSettingsService(string configFolder) : base(configFolder, FILE_NAME, "mediaCatalog.settingsLoadError")
         {
-            this._file = new PrivateJsonFile<MediaCatalogSettings>(configFolder, FILE_NAME);
-            this._fileLock = new object();
         }
 
         #endregion
 
-        #region Metodi pubblici
-
-        /// <summary>
-        /// Restituisce una copia delle impostazioni correnti, leggendo il file al primo uso; un file illeggibile vale come assente
-        /// </summary>
-        /// <returns>Impostazioni</returns>
-        public MediaCatalogSettings Load()
-        {
-            lock (this._fileLock)
-            {
-                if (this._current == null)
-                {
-                    MediaCatalogSettings read = null;
-                    try
-                    {
-                        read = this._file.Read();
-                    }
-                    catch (Exception ex) when (ex is JsonException || ex is IOException || ex is UnauthorizedAccessException)
-                    {
-                        ConsoleHelper.Write(LogSection.Config, LogLevel.Warning, AppText.F("mediaCatalog.settingsLoadError", FILE_NAME, ex.Message));
-                    }
-
-                    this._current = Normalize(read != null ? read : new MediaCatalogSettings());
-                }
-
-                return this._current.Clone();
-            }
-        }
-
-        /// <summary>
-        /// Salva le impostazioni con scrittura atomica e le rende correnti
-        /// </summary>
-        /// <param name="settings">Impostazioni da salvare</param>
-        public void Save(MediaCatalogSettings settings)
-        {
-            if (settings == null)
-                throw new ArgumentNullException(nameof(settings));
-
-            MediaCatalogSettings normalized = Normalize(settings.Clone());
-
-            lock (this._fileLock)
-            {
-                this._file.Write(normalized);
-                this._current = normalized;
-            }
-        }
-
-        #endregion
-
-        #region Metodi privati
+        #region Metodi protetti
 
         /// <summary>
         /// Ripulisce le credenziali e completa la lingua di default
         /// </summary>
         /// <param name="settings">Impostazioni da normalizzare</param>
         /// <returns>Le stesse impostazioni</returns>
-        private static MediaCatalogSettings Normalize(MediaCatalogSettings settings)
+        protected override MediaCatalogSettings Normalize(MediaCatalogSettings settings)
         {
             string language;
 

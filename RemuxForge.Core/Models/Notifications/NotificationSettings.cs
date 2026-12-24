@@ -1,3 +1,4 @@
+using RemuxForge.Core.Infrastructure;
 using System.Collections.Generic;
 
 namespace RemuxForge.Core.Models
@@ -58,7 +59,7 @@ namespace RemuxForge.Core.Models
     /// <summary>
     /// Contenuto del file privato delle impostazioni delle notifiche Apprise
     /// </summary>
-    public class NotificationSettings
+    public class NotificationSettings : IPrivateSettings<NotificationSettings>
     {
         #region Costruttore
 
