@@ -235,6 +235,14 @@ namespace RemuxForge.Core.Toolbox.Panels
         }
 
         /// <summary>
+        /// Lingue dell'audio Source letto, vuote finché le tracce non sono lette
+        /// </summary>
+        public virtual List<string> SourceAudioLanguages
+        {
+            get { return new List<string>(); }
+        }
+
+        /// <summary>
         /// Lingue fra cui si sceglie la lingua di riempimento, null per tutte
         /// </summary>
         public virtual List<string> SourceFillLanguages

@@ -46,7 +46,11 @@
     private async Task ChangeEnabled(bool enabled)
     {
         if (this.IsBlocked) return;
-        if (!enabled) this.Context.EditSync(IRemuxLangSettings.ClearSourceFill);
+        if (!enabled)
+            this.Context.EditSync(IRemuxLangSettings.ClearSourceFill);
+        else if (this.Context.SourceAudioLanguages is [string onlyLanguage])
+            // Con una sola lingua nell'audio Source la scelta è già fatta
+            this.Context.EditSync(settings => settings.AudioSourceFillLanguage = onlyLanguage);
         await this.EnabledChanged.InvokeAsync(enabled);
     }
 

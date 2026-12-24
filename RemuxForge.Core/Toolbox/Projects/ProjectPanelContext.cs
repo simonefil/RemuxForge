@@ -596,13 +596,15 @@ namespace RemuxForge.Core.Toolbox.Projects
         }
 
         /// <inheritdoc />
+        public override List<string> SourceAudioLanguages
+        {
+            get { return RemuxTrackGroup.AudioLanguages(this._set.Inventory.Groups.Where(group => group.InputId == Project.SOURCE_INPUT_ID).Select(group => group.Group)); }
+        }
+
+        /// <inheritdoc />
         public override List<string> SourceFillLanguages
         {
-            get
-            {
-                return this._set.Inventory.Groups.Where(group => group.InputId == Project.SOURCE_INPUT_ID && group.Group.Type == "audio" && !string.IsNullOrEmpty(group.Group.Language))
-                    .Select(group => group.Group.Language).Distinct(StringComparer.Ordinal).ToList();
-            }
+            get { return this.SourceAudioLanguages; }
         }
 
         /// <inheritdoc />

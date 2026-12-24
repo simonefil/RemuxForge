@@ -302,6 +302,12 @@ namespace RemuxForge.Web.Services
         }
 
         /// <inheritdoc />
+        public override List<string> SourceAudioLanguages
+        {
+            get { return this._draft.SourceAudioLanguages(); }
+        }
+
+        /// <inheritdoc />
         public override PanelFieldState CanvasState
         {
             get { return this._draft.Options.DeepAnalysis ? PanelFieldState.Editable : PanelFieldState.ReadOnly; }

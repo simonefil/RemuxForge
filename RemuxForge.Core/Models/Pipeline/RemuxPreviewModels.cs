@@ -31,6 +31,11 @@ namespace RemuxForge.Core.Models
     {
         public int CoveredPairs => this.Members.Select(member => member.PairKey).Distinct(StringComparer.Ordinal).Count();
         public bool IsPartial => this.CoveredPairs != this.TotalPairs;
+
+        /// <summary>Lingue distinte dei gruppi audio, nell'ordine in cui compaiono</summary>
+        public static List<string> AudioLanguages(IEnumerable<RemuxTrackGroup> groups) =>
+            groups.Where(group => group.Type == "audio" && !string.IsNullOrEmpty(group.Language))
+                .Select(group => group.Language).Distinct(StringComparer.Ordinal).ToList();
     }
 
     public sealed record RemuxPreviewProgress(int CompletedFiles, int TotalFiles);

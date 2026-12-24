@@ -176,6 +176,10 @@ namespace RemuxForge.Web.Services
         /// <summary>Tracce lette da tutti i file degli ingressi correnti, senza errori</summary>
         public bool InventoryReady => this.HasCurrentSnapshot && this.Snapshot?.InventoryComplete == true;
 
+        /// <summary>Lingue dell'audio Source che resta nel risultato, vuote finché le tracce non sono tutte lette</summary>
+        public List<string> SourceAudioLanguages() => !this.InventoryReady ? new List<string>() :
+            RemuxTrackGroup.AudioLanguages(this.Snapshot.Groups.Where(group => group.Side == RemuxTrackSide.Source && !this.ExcludedGroups.Contains(group.Key)));
+
         public static bool SameRequest(RemuxPreviewRequest left, RemuxPreviewRequest right) =>
             left.SourcePath == right.SourcePath && left.LangPath == right.LangPath && left.MatchPattern == right.MatchPattern &&
             left.Recursive == right.Recursive && RemuxExplicitPair.SameLists(left.Pairs, right.Pairs);
