@@ -2193,69 +2193,7 @@ namespace RemuxForge.Web.Components.Pages
                 DangerToolbar = true,
                 ToolbarOrder = 20
             });
-            if (this._currentCardId != Options.MODE_REMUX)
-            {
-                result.Add(new UiCommandDefinition(
-                    AppText.T("web.menu.toolPaths"),
-                    "",
-                    "",
-                    UiCommandPlacement.Menu,
-                    UiCommandMenuSection.Settings,
-                    busy,
-                    null) { AsyncCallback = this.ShowToolPathsAsync });
-                result.Add(new UiCommandDefinition(
-                    AppText.T("web.menu.ai"),
-                    "",
-                    "",
-                    UiCommandPlacement.Menu,
-                    UiCommandMenuSection.Settings,
-                    busy,
-                    null) { AsyncCallback = this.ShowAiSettingsAsync });
-                result.Add(new UiCommandDefinition(
-                    AppText.T("web.menu.mediaCatalog"),
-                    "",
-                    "",
-                    UiCommandPlacement.Menu,
-                    UiCommandMenuSection.Settings,
-                    busy,
-                    null) { AsyncCallback = this.ShowMediaCatalogSettingsAsync });
-                result.Add(new UiCommandDefinition(
-                    AppText.T("web.menu.notifications"),
-                    "",
-                    "",
-                    UiCommandPlacement.Menu,
-                    UiCommandMenuSection.Settings,
-                    busy,
-                    null) { AsyncCallback = this.ShowNotificationSettingsAsync });
-            }
-            // Il Project aggiunge audio, avanzate e profili di codifica delle librerie globali
-            if (this._toolPageHost?.Instance is ProjectPage)
-            {
-                result.Add(new UiCommandDefinition(
-                    AppText.T("web.menu.audio"),
-                    "",
-                    "",
-                    UiCommandPlacement.Menu,
-                    UiCommandMenuSection.Settings,
-                    busy,
-                    null) { AsyncCallback = this.ShowAudioSettingsAsync });
-                result.Add(new UiCommandDefinition(
-                    AppText.T("web.menu.advancedSettings"),
-                    "",
-                    "",
-                    UiCommandPlacement.Menu,
-                    UiCommandMenuSection.Settings,
-                    busy,
-                    null) { AsyncCallback = this.ShowAdvancedSettingsAsync });
-                result.Add(new UiCommandDefinition(
-                    AppText.T("web.menu.encodingProfiles"),
-                    "",
-                    "",
-                    UiCommandPlacement.Menu,
-                    UiCommandMenuSection.Settings,
-                    busy,
-                    null) { AsyncCallback = this.ShowEncodingProfilesAsync });
-            }
+            this.AddSettingsUiCommands(result, busy);
 
             result.Add(new UiCommandDefinition(
                 AppText.T("web.menu.info"),
@@ -2463,13 +2401,26 @@ namespace RemuxForge.Web.Components.Pages
             {
                 ToolbarOrder = 60
             });
+        }
+
+        /// <summary>
+        /// Aggiunge le voci del menu Impostazioni: quelle comuni a ogni card e, per Remux e Project, audio, avanzate e profili di
+        /// codifica delle librerie globali
+        /// </summary>
+        /// <param name="commands">Comandi da completare</param>
+        /// <param name="busy">True quando un'elaborazione è in corso</param>
+        private void AddSettingsUiCommands(List<UiCommandDefinition> commands, bool busy)
+        {
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.toolPaths"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowToolPathsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.ai"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAiSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.mediaCatalog"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowMediaCatalogSettingsAsync });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.notifications"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowNotificationSettingsAsync });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.audio"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAudioSettingsAsync });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.advancedSettings"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAdvancedSettingsAsync });
-            commands.Add(new UiCommandDefinition(AppText.T("web.menu.encodingProfiles"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowEncodingProfilesAsync });
+            if (this._currentCardId == Options.MODE_REMUX || this._toolPageHost?.Instance is ProjectPage)
+            {
+                commands.Add(new UiCommandDefinition(AppText.T("web.menu.audio"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAudioSettingsAsync });
+                commands.Add(new UiCommandDefinition(AppText.T("web.menu.advancedSettings"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowAdvancedSettingsAsync });
+                commands.Add(new UiCommandDefinition(AppText.T("web.menu.encodingProfiles"), "", "", UiCommandPlacement.Menu, UiCommandMenuSection.Settings, busy, null) { AsyncCallback = this.ShowEncodingProfilesAsync });
+            }
         }
 
         /// <summary>
