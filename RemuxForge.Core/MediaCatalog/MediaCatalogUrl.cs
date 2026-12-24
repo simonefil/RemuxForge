@@ -1,3 +1,4 @@
+using RemuxForge.Core.Infrastructure;
 using RemuxForge.Core.Models;
 using System;
 
@@ -24,7 +25,7 @@ namespace RemuxForge.Core.MediaCatalog
             url = null;
             if (value.Length > 0 && !value.Contains("://", StringComparison.Ordinal))
                 value = "https://" + value;
-            if (!Uri.TryCreate(value, UriKind.Absolute, out Uri parsed) || (parsed.Scheme != Uri.UriSchemeHttps && parsed.Scheme != Uri.UriSchemeHttp))
+            if (!Utils.TryParseHttpUrl(value, out Uri parsed))
                 return false;
 
             string host = parsed.Host.ToLowerInvariant();

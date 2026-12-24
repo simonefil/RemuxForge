@@ -219,6 +219,21 @@ namespace RemuxForge.Core.Infrastructure
         }
 
         /// <summary>
+        /// Legge un indirizzo assoluto http o https
+        /// </summary>
+        /// <param name="text">Indirizzo scritto</param>
+        /// <param name="url">Indirizzo letto, null se non valido</param>
+        /// <returns>True se l'indirizzo è assoluto e di schema http o https</returns>
+        public static bool TryParseHttpUrl(string text, out Uri url)
+        {
+            if (Uri.TryCreate(text, UriKind.Absolute, out url) && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps))
+                return true;
+
+            url = null;
+            return false;
+        }
+
+        /// <summary>
         /// Restituisce il testo di stato per un FileStatus
         /// </summary>
         /// <param name="status">Stato del file</param>

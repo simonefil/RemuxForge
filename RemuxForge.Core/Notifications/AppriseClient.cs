@@ -76,7 +76,7 @@ namespace RemuxForge.Core.Notifications
         /// <returns>Esito con il codice HTTP o l'errore di rete</returns>
         public async Task<AppriseSendResult> SendAsync(NotificationSettings settings, string title, string body, AppriseNotificationType type, CancellationToken cancellationToken)
         {
-            if (!Uri.TryCreate(settings.AppriseUrl, UriKind.Absolute, out Uri uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            if (!Utils.TryParseHttpUrl(settings.AppriseUrl, out Uri uri))
                 return AppriseSendResult.InvalidUrl();
 
             JsonObject payload = new JsonObject();
