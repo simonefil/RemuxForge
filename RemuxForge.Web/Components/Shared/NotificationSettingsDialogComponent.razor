@@ -24,18 +24,18 @@
                     <thead>
                         <tr>
                             <th>@AppText.T("web.notificationSettings.job")</th>
-                            @foreach (NotificationOutcome outcome in s_outcomes)
+                            @foreach (NotificationOutcome outcome in NotificationSettings.Outcomes)
                             {
                                 <th>@AppText.T("web.notificationSettings.outcome." + outcome)</th>
                             }
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (NotificationJob job in s_jobs)
+                        @foreach (NotificationJob job in NotificationSettings.Jobs)
                         {
                             <tr>
                                 <td>@AppText.T("web.notificationSettings.job." + job)</td>
-                                @foreach (NotificationOutcome outcome in s_outcomes)
+                                @foreach (NotificationOutcome outcome in NotificationSettings.Outcomes)
                                 {
                                     <td>
                                         @if (NotificationSettings.IsApplicable(job, outcome))
@@ -70,16 +70,6 @@
 </div>
 
 @code {
-    /// <summary>
-    /// Lavori nelle righe della tabella degli eventi
-    /// </summary>
-    private static readonly NotificationJob[] s_jobs = { NotificationJob.RemuxAnalysis, NotificationJob.RemuxMerge, NotificationJob.Translation, NotificationJob.Project };
-
-    /// <summary>
-    /// Esiti nelle colonne della tabella degli eventi
-    /// </summary>
-    private static readonly NotificationOutcome[] s_outcomes = { NotificationOutcome.Finished, NotificationOutcome.Errors, NotificationOutcome.ActionRequired };
-
     /// <summary>
     /// True mentre la notifica di prova è in invio
     /// </summary>

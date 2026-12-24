@@ -1,4 +1,5 @@
 using RemuxForge.Core.Infrastructure;
+using System;
 using System.Collections.Generic;
 
 namespace RemuxForge.Core.Models
@@ -73,9 +74,9 @@ namespace RemuxForge.Core.Models
             this.AuthUsername = "";
             this.AuthPassword = "";
             this.Events = new List<NotificationEvent>();
-            foreach (NotificationJob job in new[] { NotificationJob.RemuxAnalysis, NotificationJob.RemuxMerge, NotificationJob.Translation, NotificationJob.Project })
+            foreach (NotificationJob job in Jobs)
             {
-                foreach (NotificationOutcome outcome in new[] { NotificationOutcome.Finished, NotificationOutcome.Errors, NotificationOutcome.ActionRequired })
+                foreach (NotificationOutcome outcome in Outcomes)
                 {
                     if (IsApplicable(job, outcome))
                         this.Events.Add(new NotificationEvent { Job = job, Outcome = outcome });
@@ -86,6 +87,16 @@ namespace RemuxForge.Core.Models
         #endregion
 
         #region Proprietà
+
+        /// <summary>
+        /// Lavori che mandano le notifiche, nell'ordine in cui si mostrano
+        /// </summary>
+        public static IReadOnlyList<NotificationJob> Jobs { get; } = Enum.GetValues<NotificationJob>();
+
+        /// <summary>
+        /// Esiti che si possono notificare, nell'ordine in cui si mostrano
+        /// </summary>
+        public static IReadOnlyList<NotificationOutcome> Outcomes { get; } = Enum.GetValues<NotificationOutcome>();
 
         /// <summary>
         /// True per mandare le notifiche
