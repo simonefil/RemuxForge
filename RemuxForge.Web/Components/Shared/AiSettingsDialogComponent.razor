@@ -44,12 +44,12 @@
         <div class="form-row">
             <RadzenLabel class="form-label" Text="@AppText.T("web.aiSettings.apiKey")" Component="AiSettingsApiKey" />
             <RadzenPassword Name="AiSettingsApiKey" AutoCompleteType="AutoCompleteType.Off"
-                            Placeholder="@(IsApiKeyConfigured() ? AppText.T("web.aiSettings.apiKeyConfigured") : "sk-...")"
+                            Placeholder="@(IsApiKeyConfigured() ? AppText.T("web.common.secretSaved") : "sk-...")"
                             Disabled="@(_busy || IsAccountConnected())" @bind-Value="_apiKeyInput" Immediate="true" />
             <RadzenButton Text="@AppText.T("web.aiSettings.saveApiKey")" Icon="save" Disabled="@(_busy || IsAccountConnected() || string.IsNullOrWhiteSpace(_apiKeyInput))" Click="@RequestSaveApiKey" />
             @if (IsApiKeyConfigured())
             {
-                <RadzenButton Text="@AppText.T("web.aiSettings.removeApiKey")" Icon="delete" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@_busy" Click="@RemoveApiKey" />
+                <RadzenButton Text="@AppText.T("web.common.remove")" Icon="delete" Variant="Variant.Outlined" ButtonStyle="ButtonStyle.Base" Disabled="@_busy" Click="@RemoveApiKey" />
             }
         </div>
         @if (IsAccountConnected())
